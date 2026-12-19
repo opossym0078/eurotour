@@ -584,16 +584,28 @@ html[data-theme=dark] #pop::-webkit-scrollbar-thumb {
     width: calc(100vw - 32px);
     max-width: calc(100vw - 32px);
     min-width: 0;
-    min-height: var(--eqH, 0px);
     pointer-events: auto;
   }
   /* Skip paint & GPU blur compositing on offscreen carousel cards */
   #cards > .card2:not(.cur):not(:only-child) {
     content-visibility: auto;
-    contain-intrinsic-size: auto 244px;
+    contain-intrinsic-size: auto 204px;
+  }
+  #sheet {
+    top: calc(max(env(safe-area-inset-top, 0px), var(--sat, 0px)) + 12px);
+  }
+  body.sheet-open #top {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s;
+  }
+  body.pop-open #gps,
+  body.pop-open .leaflet-bottom {
+    opacity: 0;
+    pointer-events: none;
   }
   #gps {
-    transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .2s, color .2s, bottom .2s cubic-bezier(.2, 0, 0, 1);
+    transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .2s, color .2s, bottom .2s cubic-bezier(.2, 0, 0, 1), opacity .18s;
   }
   .leaflet-bottom,
   #gtoast {
@@ -651,24 +663,19 @@ html[data-theme=dark] #pop::-webkit-scrollbar-thumb {
 
 @media (max-width: 400px) {
   #strip {
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-    gap: 5px;
+    overflow: visible;
+    gap: 3px;
     padding-bottom: 1px;
   }
-  #strip::-webkit-scrollbar {
-    display: none;
-  }
   #strip .sg {
-    flex: var(--n) 0 auto;
+    gap: 1.5px;
   }
   #strip .dy {
-    min-width: 18px;
-    height: 22px;
+    min-width: 0;
+    height: 18px;
   }
   #strip .dy::before {
-    top: 3px;
+    top: 1px;
   }
 }
 
@@ -707,7 +714,7 @@ html[data-theme=dark] #pop::-webkit-scrollbar-thumb {
     cursor: pointer;
     scroll-snap-align: none;
     content-visibility: auto;
-    contain-intrinsic-size: auto 246px;
+    contain-intrinsic-size: auto 206px;
   }
   #cards > .trip-bar-inline {
     display: grid;
@@ -790,6 +797,9 @@ html[data-theme=dark] #pop::-webkit-scrollbar-thumb {
   .trip-bar-inline .btn-icon {
     width: 30px;
     height: 30px;
+  }
+  .card2 .nm {
+    font-size: 17px;
   }
   #top.has-today #todayBtn {
     padding: 0 8px;

@@ -1217,7 +1217,7 @@ export function initSheetEvents() {
         clearTimeout(_sheetPopTimer);
         _sheetPopTimer = setTimeout(() => {
           _sheetPopTimer = null;
-          showPop({ vp: 1, v: it.v, d: it.d, ll: it.v.ll, n: it.v.n });
+          showPop({ vp: 1, v: it.v, d: it.d, ll: it.v.ll, n: it.v.n, keepZoom: true });
         }, 120);
         return;
       }
@@ -1229,7 +1229,7 @@ export function initSheetEvents() {
         clearTimeout(_sheetPopTimer);
         _sheetPopTimer = setTimeout(() => {
           _sheetPopTimer = null;
-          showPop(pb, j);
+          showPop(pb, j, { keepZoom: true });
         }, 120);
         return;
       }

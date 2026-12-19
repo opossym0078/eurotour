@@ -163,6 +163,9 @@ html[data-theme=dark] .num.numc {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.card2 .nm {
+  font-size: clamp(16.5px, 4.4vw, 18.5px);
+}
 .nm.one {
   font-size: clamp(16px, 5.2vw, 20px);
 }
@@ -330,27 +333,24 @@ html[data-theme=dark] .offb-ov.paused {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.card2.ov-card,
-.card2.base-card {
-  min-height: 246px;
-}
 .card2.ov-card {
   padding: 14px 16px;
-  gap: 9px;
+  gap: 10px;
 }
 .card2.base-card {
-  padding: 15px 16px 14px;
-  gap: 13px;
+  padding: 14px 16px;
+  gap: 12px;
 }
-.card2.base-card .row.dr2 > div {
-  height: 60px;
+.card2.base-card .sub {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .card2.base-card .dts .dtc {
-  padding: 9px 8px;
-}
-.card2.ov-card .acts,
-.card2.base-card .acts {
-  margin-top: auto;
+  padding: 8px 4px;
+  gap: 3px;
+  font-size: clamp(13.5px, 3.8vw, 15px);
+  justify-content: center;
 }
 .ov-stats {
   display: grid;
@@ -542,6 +542,7 @@ html[data-theme=dark] .wxl .ic {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
+  align-items: stretch;
 }
 .row > div {
   background: var(--lg-chip);
@@ -571,12 +572,13 @@ html[data-theme=dark] .row .ic {
   gap: 8px;
 }
 .row.dr2 > div {
-  height: 58px;
+  height: auto;
+  min-height: 54px;
   align-items: center;
   position: relative;
   min-width: 0;
-  padding: 0 12px;
-  gap: 8px;
+  padding: 8px 10px;
+  gap: 7px;
 }
 .row.dr2 > div > span {
   min-width: 0;
@@ -586,26 +588,28 @@ html[data-theme=dark] .row .ic {
 }
 .row.dr2 .v,
 .row.dr2 b {
-  display: block;
-  font: 700 16px/1.15 var(--font-heading);
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+  font: 700 clamp(13px, 3.5vw, 15px)/1.2 var(--font-heading);
+  white-space: normal;
   color: var(--color-neutral-900);
 }
 .row.dr2 small {
-  display: block;
-  font-size: 11px;
-  line-height: 1.2;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 11px;
+  line-height: 1.25;
+  white-space: normal;
 }
 .row.dr2 .ic {
   margin: 0;
-  width: 18px;
-  height: 18px;
-  flex: 0 0 18px;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
 }
 .wxd {
   position: absolute;
@@ -665,7 +669,7 @@ html[data-theme=dark] .flt > div + div {
 /* Day buttons inside base card */
 .dts {
   display: flex;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: nowrap;
 }
 .dtc {
@@ -692,9 +696,9 @@ html[data-theme=dark] .dtc {
   box-shadow: none;
 }
 .dtc small {
-  font: 600 10px/1 var(--font-body);
+  font: 600 9.5px/1 var(--font-body);
   text-transform: uppercase;
-  letter-spacing: .06em;
+  letter-spacing: .04em;
   color: var(--color-neutral-600);
 }
 .dtc svg {

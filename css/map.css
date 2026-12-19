@@ -7,7 +7,7 @@
   transition: transform .36s cubic-bezier(.22, 1, .36, 1);
 }
 #map.trip-zoom-anim .leaflet-zoom-anim .leaflet-zoom-animated {
-  transition: transform .52s cubic-bezier(.25, .8, .25, 1);
+  transition: transform .48s cubic-bezier(.25, .8, .25, 1);
 }
 @media (prefers-reduced-motion: reduce) {
   .leaflet-zoom-anim .leaflet-zoom-animated,

@@ -863,6 +863,7 @@ export function animateRoutePlan(
     if (movedBeforeTm1) settledBeforeTm1 = true;
   };
   const onMoveEnd = () => {
+    map.off('flightend', onMoveEnd);
     run();
   };
   const onUserInterrupt = () => {
@@ -891,6 +892,7 @@ export function animateRoutePlan(
     map.off('moveend', onEarlyMoveEnd);
     map.off('moveend', onMoveEnd);
     map.off('zoomend', onMoveEnd);
+    map.off('flightend', onMoveEnd);
     map.off('zoomstart', onUserInterrupt);
     map.off('movestart', onUserInterrupt);
     map.off('move', onUserInterrupt);
@@ -929,6 +931,11 @@ export function animateRoutePlan(
       destroy(true);
       return;
     }
+    if (map._tripFlightActive) {
+      map.off('flightend', onMoveEnd);
+      map.once('flightend', onMoveEnd);
+      return;
+    }
     if (map._animatingZoom) {
       map.off('zoomend', onMoveEnd);
       map.once('zoomend', onMoveEnd);
@@ -951,6 +958,7 @@ export function animateRoutePlan(
     map.off('moveend', onEarlyMoveEnd);
     map.off('moveend', onMoveEnd);
     map.off('zoomend', onMoveEnd);
+    map.off('flightend', onMoveEnd);
 
     if (typeof onBeforeRun === 'function') onBeforeRun();
 
@@ -1195,6 +1203,11 @@ export function animateRoutePlan(
     map.off('movestart', onEarlyMove);
     map.off('zoomstart', onEarlyMove);
     map.off('moveend', onEarlyMoveEnd);
+    if (map._tripFlightActive) {
+      map.once('flightend', onMoveEnd);
+      tm2 = setTimeout(run, 1700);
+      return;
+    }
     const flyActive = !!(map._animatingZoom || (map._panAnim && map._panAnim._inProgress));
     if ((!movedBeforeTm1 || settledBeforeTm1) && !flyActive) {
       run();
