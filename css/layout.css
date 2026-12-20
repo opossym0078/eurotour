@@ -87,10 +87,15 @@ body.map-moving #sheet,
 html.theme-snap #top,
 html.theme-snap #gps,
 html.theme-snap #pop > .pop-in,
-html.theme-snap #sheet {
+html.theme-snap #sheet,
+#pop.pop-anim > .pop-in {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   background: var(--lg-moving);
+}
+#pop.pop-anim > .pop-in {
+  will-change: scale, opacity;
+  contain: layout paint;
 }
 
 /* Top floating header capsule */
@@ -311,15 +316,6 @@ html[data-theme=dark] #strip .sg.on .dy::before,
 html[data-theme=dark] .ib-strip .sg.on .dy::before {
   opacity: 1;
 }
-#strip .sg.has-sel .dy:not(.sel)::before,
-.ib-strip .sg.has-sel .dy:not(.sel)::before {
-  opacity: .46;
-  transform: scaleY(.42);
-}
-html[data-theme=dark] #strip .sg.has-sel .dy:not(.sel)::before,
-html[data-theme=dark] .ib-strip .sg.has-sel .dy:not(.sel)::before {
-  opacity: .46;
-}
 #strip .dy.past::before,
 .ib-strip .dy.past::before {
   opacity: .28;
@@ -352,7 +348,7 @@ html[data-theme=dark] .ib-strip .sg.has-sel .dy:not(.sel)::before {
   transform: none;
   border-radius: 99px;
   filter: brightness(1.1);
-  box-shadow: 0 0 0 1.5px var(--lg-card), 0 0 0 3px var(--color-neutral-900);
+  box-shadow: none;
   outline: none;
 }
 html[data-theme=dark] #strip .sg.has-sel .dy.sel::before,

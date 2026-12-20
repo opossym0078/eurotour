@@ -45,7 +45,19 @@ const BASE_GAP_X = 6;
 const BASE_GAP_Y = 4;
 const ANIM_DUR = 0.36;
 const HUB_ICONS = new Set(['trn', 'car', 'bus', 'pln', 'cbl', 'boat', 'shp']);
-const BOAT_COL = () => (DARK() ? '#58c4dc' : '#0e7490');
+
+function xferIcon(x, hub) {
+  if (hub && hub.s && hub.s[3]) return hub.s[3];
+  const txt = `${(x && x.n) || ''} ${(x && x.d) || ''} ${(x && x.ds) || ''}`;
+  if (/(?:аэропорт|\bcdg\b|\bist\b|\bbud\b)/i.test(txt) && !/(?:cdgval|\brer\b)/i.test(txt)) return 'pln';
+  if (/(?:sixt|выдача авто|сдача авто|авто\s+de)/i.test(txt)) return 'car';
+  if (/(?:причал|паром|adalar|şehir hatları|sehir hatlari|кораблик)/i.test(txt)) return 'boat';
+  if (/(?:канатка|гондол|firstbahn|männlichenbahn|gondelbahn|mittelstation|furnes|schönbergalm|фуникулёр|f2\s*tünel)/i.test(txt)) return 'cbl';
+  if (/(?:авт\.|автобус|ски-бас|\b100e\b)/i.test(txt)) return 'bus';
+  if (/(?:метро|трамвай|\bm\d+\b|\bu\d+\b|\bt[135]\b|\brer\b|cdgval|marmaray|châtelet|stalingrad|étoile|clemenceau|südtiroler)/i.test(txt)) return 'metro';
+  if (/(?:tgv|rjx|railjet|sbb|hbf|gare|bahnhof|вокзал|s-bahn|\bs[36]\b|\bwab\b|\bbob\b|kelenföld|stetten|zweilütschinen|поезд|электрич)/i.test(txt)) return 'trn';
+  return 'xf';
+}
 
 let _popSeq = 0;
 let _dotClickSeq = 0;
@@ -57,6 +69,11 @@ let _mcRect = null;
 let _placePopRaf = 0;
 let _popAnimRaf = 0;
 let _popZoomAnim = false;
+let _popBlooming = false;
+let _popAnimEndTimer = null;
+let _popMoreTimer = null;
+let _popMoreRaf = 0;
+let _popMoreRaf2 = 0;
 let _popHiddenTipEl = null;
 let _suppressFlyForPop = false;
 let _pendingPrev = null;
@@ -216,7 +233,8 @@ export function cancelTripFlight() {
 function stopMapAnim(map) {
   cancelTripFlight();
   if (!map) return;
-  map.stop();
+  if (typeof map._stop === 'function') map._stop();
+  else map.stop();
   if (map._animatingZoom && typeof map._onZoomTransitionEnd === 'function') {
     map._onZoomTransitionEnd();
   }
@@ -254,6 +272,7 @@ function hideBgRoutes(map) {
 }
 
 export function resetMapForTrip() {
+  S.OV_CTRY = null;
   clearScheduleHighlight();
   clearProgressiveReveal();
   clearRouteScrubCanvas();
@@ -1612,7 +1631,7 @@ export function initMap() {
     clearTimeout(movingTimer);
     movingTimer = setTimeout(() => {
       movingTimer = null;
-      document.body.classList.remove('map-moving');
+      if (!_popBlooming) document.body.classList.remove('map-moving');
     }, 100);
   };
 
@@ -1627,7 +1646,7 @@ export function initMap() {
       _popZoomAnim = false;
       if (WIDE() && S.POPLL) placePop();
     }
-    schedDeclutter(40);
+    if (!_popBlooming) schedDeclutter(40);
   });
   map.on('move zoom', schedPlacePop);
   map.on('dragstart', cancelTripFlight);
@@ -1904,7 +1923,7 @@ function glideMap(map, target, { anim = true, onDone = null } = {}) {
     map._moveEnd(true);
     map.fire('flightend');
     if (typeof onDone === 'function') onDone();
-    schedDeclutter(40);
+    if (!_popBlooming) schedDeclutter(40);
   };
 
   rafId = requestAnimationFrame(step);
@@ -1977,6 +1996,7 @@ export function renderViewpoints() {
   if (!S.VP_ON) return;
   if (!S.map.hasLayer(S.lyrView)) S.lyrView.addTo(S.map);
   const isMini = !S.DAY && S.cur === 0;
+  const filterCtry = isMini && !isSingleBase() && S.OV_CTRY ? S.OV_CTRY : null;
   vpItemsForView().forEach(({ v, d, ids }) => {
     const cc =
       v.cc ||
@@ -1984,12 +2004,13 @@ export function renderViewpoints() {
         ? ctB(D.DAYPLAN[S.DAY].b)
         : S.cur > 0
           ? ctB(Math.min(S.cur - 1, Math.max(0, D.B.length - 1)))
-          : (S.TRIP && S.TRIP.cc) || 'it');
+          : d && D.DAYPLAN && D.DAYPLAN[d]
+            ? ctB(D.DAYPLAN[d].b)
+            : (S.TRIP && S.TRIP.cc) || 'it');
+    if (filterCtry && cc !== filterCtry) return;
     const cls = 'vp ' + (v.t === 'quick' ? 'quick' : 'opt') + (isMini ? ' mini' : '');
-    const sz = isMini ? 13 : 24;
-    const html = isMini
-      ? `<div class="${cls}" data-vp="${ids.join(',')}" style="--cc:var(--c-${cc})" title="${esc(v.n)}"></div>`
-      : `<div class="${cls}" data-vp="${ids.join(',')}" style="--cc:var(--c-${cc})" title="${esc(v.n)}">${svgI('cam', '')}</div>`;
+    const sz = isMini ? 18 : 24;
+    const html = `<div class="${cls}" data-vp="${ids.join(',')}" style="--cc:var(--c-${cc})" title="${esc(v.n)}">${svgI('cam', '')}</div>`;
     const m = L.marker(v.ll, {
       icon: L.divIcon({ className: '', html, iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2] }),
       zIndexOffset: isMini ? 350 : v.t === 'quick' ? 480 : 440
@@ -2021,7 +2042,7 @@ export function syncVpBtn(render = true) {
 
 export function toggleViewpoints() {
   S.VP_ON = !S.VP_ON;
-  lsSet('eurotour_vp', S.VP_ON ? '1' : '0');
+  lsSet('eurotour_vp_v2', S.VP_ON ? '1' : '0');
   syncVpBtn();
 }
 
@@ -2249,7 +2270,7 @@ export function render(anim = true) {
       const lcc = lf.cc || cc0;
       const isBoat = lf.kind === 'boat';
       const past = isPast(lf.d);
-      const col = past ? S.GREY : isBoat ? BOAT_COL() : CC(lcc);
+      const col = past ? S.GREY : CC(lcc);
       L.polyline(lf.c, {
         ...rOpt,
         color: CAS(),
@@ -2321,137 +2342,353 @@ export function render(anim = true) {
     return;
   }
 
+  const ovCtry = !S.LEG && S.cur === 0 && S.OV_CTRY ? S.OV_CTRY : null;
   const act = S.cur > 0 ? D.B[S.cur - 1] : null;
   const mergedEnIdx = new Set();
   let activeLegAnim = null;
 
-  [...D.B]
-    .sort((a, b) => (a === act) - (b === act))
-    .forEach(b => {
-      const li = D.B.indexOf(b);
-      const segs = rtSegs(b.route);
-      if (!segs.length) return;
-      const on = act === b && S.LEG;
-      const hi = !S.LEG || on;
-      const past = isPast(b.days[0].d);
-      const rOpt = { renderer: rdStatic };
+  if (ovCtry) {
+    const rOpt = { renderer: rdStatic };
+    const legDayKeys = new Set(D.B.slice(1).map(b => b.days && b.days[0] && b.days[0].d).filter(Boolean));
+    const hiItems = [];
 
-      if (on) {
-        const casL = [];
-        const fgL = [];
-        const ovL = [];
-        segs.forEach(sg => {
-          addStyledSeg(sg, ctB(li), { lyrRoute: null, rOpt, on: true, hi: true, past, cls: '', casL, fgL, ovL });
-        });
-        const routeGrp = stageRouteGroup(casL, fgL, ovL);
-        const legKey = 'L' + li;
-        const plan = buildSegsTimeline(segs, { key: legKey, fallbackCc: ctB(li), past });
-        activeLegAnim = { key: legKey, routeGrp, plan };
-        const xfs = (!Array.isArray(b.route) && b.route.xf) || [];
-        const d0 = b.days[0] && b.days[0].d;
-        const dayXfers = (d0 && D.XFER[d0]) || [];
-        // Render ALL Leg View transfer rings at zIndexOffset 2200; merge duplicate station .sm hubs <= 60 m
-        xfs.forEach(item => {
-          const ll = Array.isArray(item) ? [item[0], item[1]] : item.ll;
-          if (!ll) return;
-          let matchXf = null;
-          let bestXfD = 0.35;
-          dayXfers.forEach(x => {
-            if (!x || !x.ll) return;
-            const d = hv(ll, x.ll);
-            if (d < bestXfD) {
-              bestXfD = d;
-              matchXf = x;
-            }
-          });
-          let hubEn = null;
-          let bestEnD = XFER_HUB_KM;
-          b.en.forEach((s, si) => {
-            if (mergedEnIdx.has(si) || !HUB_ICONS.has(s[3] || '')) return;
-            const d = hv(ll, [s[1], s[2]]);
-            if (d <= bestEnD) {
-              bestEnD = d;
-              hubEn = { bi: li, si, s, n: s[0] };
-            }
-          });
-          if (hubEn) mergedEnIdx.add(hubEn.si);
-          const cc =
-            (!Array.isArray(item) && item.cc) ||
-            (matchXf && matchXf.cc) ||
-            ccForCoord(ll, segs, dayXfers, ctB(li));
-          const diAttr = hubEn ? ` data-i="${hubEn.bi}_${hubEn.si}"` : '';
-          const m = L.marker(ll, {
-            icon: L.divIcon({
-              className: '',
-              html: `<div class="xf"${diAttr} style="--cc:var(--c-${cc})"></div>`,
-              iconSize: [16, 16],
-              iconAnchor: [8, 8]
-            }),
-            zIndexOffset: 2200,
-            interactive: true
-          }).addTo(lyrSights);
-          if (hubEn) {
-            m.bindTooltip(nm(hubEn.n), { permanent: true, direction: 'right', offset: [11, 0], className: 'lb ls' });
-          }
-          if (matchXf || hubEn) {
-            m.on('click', e => {
-              L.DomEvent.stop(e);
-              showPop({
-                xf: 1,
-                n: 'Пересадка · ' + ((matchXf && matchXf.n) || nm(hubEn.n)),
-                ll: (matchXf && matchXf.ll) || ll,
-                d: d0 || (hubEn && hubEn.s[4]) || '',
-                dr: (matchXf && matchXf.d) || (hubEn && hubEn.s[5]) || 'Пересадочный узел',
-                ds: (matchXf && matchXf.ds) || '',
-                u: matchXf && matchXf.u,
-                hub: hubEn,
-                cc
-              });
-            });
+    // Pass 1: dimmed non-selected country slices for geographic context
+    D.B.forEach((b, li) => {
+      rtSegs(b.route).forEach(sg => {
+        segCountrySlices(sg, ctB(li)).forEach(sl => {
+          if (sl.c === ovCtry) {
+            hiItems.push({ p: sl.p, kind: sg.kind || '', clickLeg: li > 0 ? li : 0, clickDay: null });
+          } else {
+            L.polyline(sl.p, {
+              ...rOpt,
+              color: S.GREY,
+              weight: 3,
+              opacity: 0.4,
+              interactive: false,
+              lineJoin: 'round'
+            }).addTo(lyrRoute);
           }
         });
-        // Render clickable route pills for active Leg view (L1..L7) with zoom-proportional metadata
-        (d0 && D.LEGL[d0] ? D.LEGL[d0] : []).forEach(l => {
-          const lcc = l.cc || ctB(li);
-          const isTrn = !!(l.trn || l.ico === 'trn' || l.ico === 'bus' || l.ico === 'metro');
-          const tt = L.tooltip({
-            permanent: true,
-            direction: 'center',
-            className: 'lb lleg' + (isTrn ? ' trn' : '') + (l.sh ? ' sh' : ''),
-            interactive: true
+      });
+    });
+
+    // Collect matching non-transfer day routes (excursions + 8.02)
+    (D.DKEYS || []).forEach(dk => {
+      if (legDayKeys.has(dk)) return;
+      const dp = D.DAYPLAN[dk];
+      const fallbackCc = dp ? ctB(dp.b) : ovCtry;
+      daySegs(D.DAYR[dk]).forEach(sg => {
+        segCountrySlices(sg, fallbackCc).forEach(sl => {
+          if (sl.c === ovCtry) {
+            hiItems.push({ p: sl.p, kind: sg.kind || '', clickLeg: 0, clickDay: dk });
+          }
+        });
+      });
+    });
+
+    // Pass 2: highlighted selected-country routes on top (casing -> stroke -> rail/metro overlay -> click hit)
+    const ovCas = [];
+    const ovFg = [];
+    const ovTie = [];
+    const ovHits = [];
+    const cCol = CC(ovCtry);
+
+    hiItems.forEach(it => {
+      const isRail = it.kind === 'rail';
+      const isMetro = it.kind === 'metro';
+      const isBus = it.kind === 'bus';
+      const isXfer = it.kind === 'xfer';
+      if (isXfer) {
+        ovCas.push(
+          L.polyline(it.p, {
+            ...rOpt,
+            color: CAS(),
+            weight: 6.5,
+            opacity: 0.9,
+            interactive: false,
+            lineJoin: 'round',
+            lineCap: 'round'
           })
-            .setLatLng(l.ll)
-            .setContent(
-              `<span class="mpill" style="--cc:var(--c-${lcc})">${svgI(l.ico || (l.trn ? 'trn' : 'car'), '')}${l.t}</span>`
-            )
-            .addTo(lyrSights);
-          const refIdx = matchLeglSegIdx(l, segs);
-          const refPts = refIdx >= 0 && segs[refIdx] ? segs[refIdx].p : null;
-          registerRoutePill(tt, computeSegMeta(refPts, 'leg', 's', refIdx), l.ll);
-        });
+        );
+        ovFg.push(
+          L.polyline(it.p, {
+            ...rOpt,
+            color: cCol,
+            weight: 3,
+            dashArray: '3 6',
+            interactive: false,
+            lineJoin: 'round',
+            lineCap: 'round'
+          })
+        );
       } else {
-        segs.forEach(sg => {
-          addStyledSeg(sg, ctB(li), { lyrRoute, rOpt, on: false, hi, past, cls: '' });
-        });
+        ovCas.push(
+          L.polyline(it.p, {
+            ...rOpt,
+            color: CAS(),
+            weight: isRail ? 10.5 : 9.5,
+            interactive: false,
+            lineJoin: 'round'
+          })
+        );
+        ovFg.push(
+          L.polyline(it.p, {
+            ...rOpt,
+            color: cCol,
+            weight: isRail ? 5.6 : isMetro ? 4.6 : 5.2,
+            opacity: 1,
+            dashArray: isBus ? '12 4' : null,
+            interactive: false,
+            lineJoin: 'round'
+          })
+        );
+        if (isRail) {
+          ovTie.push(
+            L.polyline(it.p, {
+              ...rOpt,
+              color: DARK() ? '#1c1917' : '#fff',
+              weight: 2.8,
+              opacity: 0.92,
+              dashArray: '8 8',
+              interactive: false,
+              lineJoin: 'round',
+              lineCap: 'butt'
+            })
+          );
+        } else if (isMetro) {
+          ovTie.push(
+            L.polyline(it.p, {
+              ...rOpt,
+              color: DARK() ? '#1c1917' : '#fff',
+              weight: 1.5,
+              opacity: 0.75,
+              dashArray: '4 5',
+              interactive: false,
+              lineJoin: 'round'
+            })
+          );
+        }
       }
-
-      if (li > 0) {
-        segs.forEach(sg =>
-          L.polyline(sg.p, {
-            renderer: rdStatic,
+      if (it.clickLeg > 0 || it.clickDay) {
+        ovHits.push(
+          L.polyline(it.p, {
+            ...rOpt,
             color: '#000',
             opacity: 0,
             weight: 22,
             lineJoin: 'round'
+          }).on('click', e => {
+            L.DomEvent.stop(e);
+            if (it.clickDay) S.actions.selectDay && S.actions.selectDay(it.clickDay);
+            else S.actions.openLeg && S.actions.openLeg(it.clickLeg);
           })
-            .on('click', e => {
-              L.DomEvent.stop(e);
-              S.actions.openLeg && S.actions.openLeg(li);
-            })
-            .addTo(lyrRoute)
         );
       }
     });
+
+    // Matching lifts / boats / snow routes in selected country
+    (D.LIFT || []).forEach(lf => {
+      const dp = D.DAYPLAN[lf.d];
+      const lcc = lf.cc || (dp ? ctB(dp.b) : '');
+      if (lcc !== ovCtry || !Array.isArray(lf.c) || lf.c.length < 2) return;
+      const isBoat = lf.kind === 'boat';
+      const isSnow = lf.kind === 'snow';
+      ovCas.push(
+        L.polyline(lf.c, {
+          ...rOpt,
+          color: CAS(),
+          weight: 6.5,
+          opacity: 0.88,
+          interactive: false,
+          lineJoin: 'round',
+          lineCap: 'round'
+        })
+      );
+      if (isBoat || isSnow) {
+        ovFg.push(
+          L.polyline(lf.c, {
+            ...rOpt,
+            color: cCol,
+            weight: 3.2,
+            opacity: 0.95,
+            dashArray: isBoat ? '6 5 2 5' : '8 6',
+            interactive: false,
+            lineJoin: 'round',
+            lineCap: 'round'
+          })
+        );
+      } else {
+        ovFg.push(
+          L.polyline(lf.c, {
+            ...rOpt,
+            color: cCol,
+            weight: 2.2,
+            opacity: 0.95,
+            interactive: false,
+            lineJoin: 'round',
+            lineCap: 'round'
+          })
+        );
+        ovTie.push(
+          L.polyline(lf.c, {
+            ...rOpt,
+            color: cCol,
+            weight: 5.4,
+            opacity: 0.95,
+            dashArray: '0.1 14',
+            interactive: false,
+            lineCap: 'round'
+          })
+        );
+      }
+      if (lf.d) {
+        ovHits.push(
+          L.polyline(lf.c, {
+            ...rOpt,
+            color: '#000',
+            opacity: 0,
+            weight: 18,
+            lineJoin: 'round'
+          }).on('click', e => {
+            L.DomEvent.stop(e);
+            S.actions.selectDay && S.actions.selectDay(lf.d);
+          })
+        );
+      }
+    });
+
+    [...ovCas, ...ovFg, ...ovTie, ...ovHits].forEach(pl => pl.addTo(lyrRoute));
+  } else {
+    [...D.B]
+      .sort((a, b) => (a === act) - (b === act))
+      .forEach(b => {
+        const li = D.B.indexOf(b);
+        const segs = rtSegs(b.route);
+        if (!segs.length) return;
+        const on = act === b && S.LEG;
+        const hi = !S.LEG || on;
+        const past = isPast(b.days[0].d);
+        const rOpt = { renderer: rdStatic };
+
+        if (on) {
+          const casL = [];
+          const fgL = [];
+          const ovL = [];
+          segs.forEach(sg => {
+            addStyledSeg(sg, ctB(li), { lyrRoute: null, rOpt, on: true, hi: true, past, cls: '', casL, fgL, ovL });
+          });
+          const routeGrp = stageRouteGroup(casL, fgL, ovL);
+          const legKey = 'L' + li;
+          const plan = buildSegsTimeline(segs, { key: legKey, fallbackCc: ctB(li), past });
+          activeLegAnim = { key: legKey, routeGrp, plan };
+          const xfs = (!Array.isArray(b.route) && b.route.xf) || [];
+          const d0 = b.days[0] && b.days[0].d;
+          const dayXfers = (d0 && D.XFER[d0]) || [];
+          // Render ALL Leg View transfer rings at zIndexOffset 2200; merge duplicate station .sm hubs <= 60 m
+          xfs.forEach(item => {
+            const ll = Array.isArray(item) ? [item[0], item[1]] : item.ll;
+            if (!ll) return;
+            let matchXf = null;
+            let bestXfD = 0.35;
+            dayXfers.forEach(x => {
+              if (!x || !x.ll) return;
+              const d = hv(ll, x.ll);
+              if (d < bestXfD) {
+                bestXfD = d;
+                matchXf = x;
+              }
+            });
+            let hubEn = null;
+            let bestEnD = XFER_HUB_KM;
+            b.en.forEach((s, si) => {
+              if (mergedEnIdx.has(si) || !HUB_ICONS.has(s[3] || '')) return;
+              const d = hv(ll, [s[1], s[2]]);
+              if (d <= bestEnD) {
+                bestEnD = d;
+                hubEn = { bi: li, si, s, n: s[0] };
+              }
+            });
+            if (hubEn) mergedEnIdx.add(hubEn.si);
+            const cc =
+              (!Array.isArray(item) && item.cc) ||
+              (matchXf && matchXf.cc) ||
+              ccForCoord(ll, segs, dayXfers, ctB(li));
+            const diAttr = hubEn ? ` data-i="${hubEn.bi}_${hubEn.si}"` : '';
+            const xIc = xferIcon(matchXf, hubEn);
+            const m = L.marker(ll, {
+              icon: L.divIcon({
+                className: '',
+                html: `<div class="xf"${diAttr} style="--cc:var(--c-${cc})">${svgI(xIc, '')}</div>`,
+                iconSize: [24, 24],
+                iconAnchor: [12, 12]
+              }),
+              zIndexOffset: 2200,
+              interactive: true
+            }).addTo(lyrSights);
+            if (hubEn) {
+              m.bindTooltip(nm(hubEn.n), { permanent: true, direction: 'right', offset: [14, 0], className: 'lb ls' });
+            }
+            if (matchXf || hubEn) {
+              m.on('click', e => {
+                L.DomEvent.stop(e);
+                showPop({
+                  xf: 1,
+                  ic: xIc,
+                  n: 'Пересадка · ' + ((matchXf && matchXf.n) || nm(hubEn.n)),
+                  ll: (matchXf && matchXf.ll) || ll,
+                  d: d0 || (hubEn && hubEn.s[4]) || '',
+                  dr: (matchXf && matchXf.d) || (hubEn && hubEn.s[5]) || 'Пересадочный узел',
+                  ds: (matchXf && matchXf.ds) || '',
+                  u: matchXf && matchXf.u,
+                  hub: hubEn,
+                  cc
+                });
+              });
+            }
+          });
+          // Render clickable route pills for active Leg view (L1..L7) with zoom-proportional metadata
+          (d0 && D.LEGL[d0] ? D.LEGL[d0] : []).forEach(l => {
+            const lcc = l.cc || ctB(li);
+            const isTrn = !!(l.trn || l.ico === 'trn' || l.ico === 'bus' || l.ico === 'metro');
+            const tt = L.tooltip({
+              permanent: true,
+              direction: 'center',
+              className: 'lb lleg' + (isTrn ? ' trn' : '') + (l.sh ? ' sh' : ''),
+              interactive: true
+            })
+              .setLatLng(l.ll)
+              .setContent(
+                `<span class="mpill" style="--cc:var(--c-${lcc})">${svgI(l.ico || (l.trn ? 'trn' : 'car'), '')}${l.t}</span>`
+              )
+              .addTo(lyrSights);
+            const refIdx = matchLeglSegIdx(l, segs);
+            const refPts = refIdx >= 0 && segs[refIdx] ? segs[refIdx].p : null;
+            registerRoutePill(tt, computeSegMeta(refPts, 'leg', 's', refIdx), l.ll);
+          });
+        } else {
+          segs.forEach(sg => {
+            addStyledSeg(sg, ctB(li), { lyrRoute, rOpt, on: false, hi, past, cls: '' });
+          });
+        }
+
+        if (li > 0) {
+          segs.forEach(sg =>
+            L.polyline(sg.p, {
+              renderer: rdStatic,
+              color: '#000',
+              opacity: 0,
+              weight: 22,
+              lineJoin: 'round'
+            })
+              .on('click', e => {
+                L.DomEvent.stop(e);
+                S.actions.openLeg && S.actions.openLeg(li);
+              })
+              .addTo(lyrRoute)
+          );
+        }
+      });
+  }
 
   if (activeLegAnim) {
     const { key: legKey, routeGrp, plan } = activeLegAnim;
@@ -2480,16 +2717,75 @@ export function render(anim = true) {
     }
   }
 
+  const ovCtryHasBase = ovCtry ? D.B.some((b, bi) => ctB(bi) === ovCtry) : false;
+
   D.B.forEach((b, i) => {
     const on = act === b;
     b.all.forEach((s, j) => {
       if (on && S.LEG && mergedEnIdx.has(j)) return;
       const ll = [s[1], s[2]];
+      const scc = ctP(s, i);
+      if (ovCtry) {
+        if (scc === ovCtry && !ovCtryHasBase) {
+          const m = L.marker(ll, {
+            icon: L.divIcon({
+              className: '',
+              html: `<div class="sm" data-i="${i}_${j}" style="--cc:var(--c-${ovCtry})">${svgI(s[3], '')}</div>`,
+              iconSize: [28, 28],
+              iconAnchor: [14, 14]
+            }),
+            zIndexOffset: 500
+          }).addTo(lyrSights);
+          tagMarkerNames(m, [s[0], nm(s[0])]);
+          m.bindTooltip(nm(s[0]), { permanent: true, direction: 'right', offset: [12, 0], className: 'lb ls' });
+          m.on('click', e => {
+            L.DomEvent.stop(e);
+            showPop(i, j);
+          });
+        } else if (scc === ovCtry) {
+          const m = L.circleMarker(ll, {
+            renderer: rdStatic,
+            radius: 5.5,
+            color: CAS(),
+            weight: 1.6,
+            fillColor: CC(ovCtry),
+            fillOpacity: 1
+          }).addTo(lyrSights);
+          m.on('click', e => {
+            L.DomEvent.stop(e);
+            showPop(i, j);
+          });
+        } else {
+          const m = L.circleMarker(ll, {
+            renderer: rdStatic,
+            radius: 3.5,
+            color: CAS(),
+            weight: 1,
+            opacity: 0.3,
+            fillColor: S.GREY,
+            fillOpacity: 0.35
+          }).addTo(lyrSights);
+          m.on('click', e => {
+            L.DomEvent.stop(e);
+            const tok = ++_dotClickSeq;
+            const isEn = i > 0 && j < b.en.length;
+            _pendingPrev = null;
+            _suppressFlyForPop = true;
+            try {
+              S.actions.goCard && S.actions.goCard(i + 1, isEn);
+            } finally {
+              _suppressFlyForPop = false;
+            }
+            if (tok === _dotClickSeq) showPop(i, j);
+          });
+        }
+        return;
+      }
       if (on && (i === 0 || (S.LEG ? j < b.en.length : j >= b.en.length || ownB(s, i)))) {
         if ((j >= b.en.length || i === 0) && !S.LEG) {
           L.polyline([b.ll, ll], {
             renderer: rdStatic,
-            color: CC(ctP(s, i)),
+            color: CC(scc),
             opacity: 0.5,
             weight: 2,
             dashArray: '2 6',
@@ -2500,7 +2796,7 @@ export function render(anim = true) {
         const m = L.marker(ll, {
           icon: L.divIcon({
             className: '',
-            html: `<div class="sm" data-i="${i}_${j}" style="--cc:var(--c-${ctP(s, i)})">${svgI(s[3], '')}</div>`,
+            html: `<div class="sm" data-i="${i}_${j}" style="--cc:var(--c-${scc})">${svgI(s[3], '')}</div>`,
             iconSize: [28, 28],
             iconAnchor: [14, 14]
           }),
@@ -2539,18 +2835,20 @@ export function render(anim = true) {
   });
 
   D.B.forEach((b, i) => {
-    const on = act === b;
+    const bcc = ctB(i);
+    const on = ovCtry ? bcc === ovCtry : act === b;
+    const dim = !!ovCtry && !on;
     const lab = String(i + 1);
-    const hh = on ? 32 : 26;
+    const hh = on ? 32 : dim ? 24 : 26;
     const w = hh;
     const m = L.marker(b.ll, {
       icon: L.divIcon({
         className: '',
-        html: `<div class="bm${on ? ' on' : ''}" style="width:${w}px;height:${hh}px;--cc:var(--c-${ctB(i)})">${lab}</div>`,
+        html: `<div class="bm${on ? ' on' : dim ? ' dim' : ''}" style="width:${w}px;height:${hh}px;--cc:var(--c-${bcc})">${lab}</div>`,
         iconSize: [w, hh],
         iconAnchor: [w / 2, hh / 2]
       }),
-      zIndexOffset: on ? 2000 : 1000
+      zIndexOffset: on ? 2000 : dim ? 800 : 1000
     }).addTo(lyrBases);
     tagMarkerNames(m, [b.n, shortN(b.n), b.h && b.h.n]);
     const d = DIR_MAP[b.lab] || 'right';
@@ -2566,7 +2864,7 @@ export function render(anim = true) {
       permanent: true,
       direction: d,
       offset: o,
-      className: 'lb lbase' + (on ? ' on' : '')
+      className: 'lb lbase' + (on ? ' on' : dim ? ' dim' : '')
     });
     S.BT.push({ m, d, w, hh });
     m.on('click', e => {
@@ -2577,6 +2875,39 @@ export function render(anim = true) {
 
   renderViewpoints();
   if (!anim || RM()) schedDeclutter(0);
+}
+
+export function countryOverviewBounds(cc) {
+  if (!cc) return L.latLngBounds(D.routeAll);
+  const pts = [];
+  const legDayKeys = new Set(D.B.slice(1).map(b => b.days && b.days[0] && b.days[0].d).filter(Boolean));
+  D.B.forEach((b, li) => {
+    if (ctB(li) === cc && b.ll) pts.push(b.ll);
+    rtSegs(b.route).forEach(sg => {
+      segCountrySlices(sg, ctB(li)).forEach(sl => {
+        if (sl.c === cc && sl.p) pts.push(...sl.p);
+      });
+    });
+    (b.all || []).forEach(s => {
+      if (ctP(s, li) === cc) pts.push([s[1], s[2]]);
+    });
+  });
+  (D.DKEYS || []).forEach(dk => {
+    if (legDayKeys.has(dk)) return;
+    const dp = D.DAYPLAN[dk];
+    const fallbackCc = dp ? ctB(dp.b) : cc;
+    daySegs(D.DAYR[dk]).forEach(sg => {
+      segCountrySlices(sg, fallbackCc).forEach(sl => {
+        if (sl.c === cc && sl.p) pts.push(...sl.p);
+      });
+    });
+  });
+  (D.LIFT || []).forEach(lf => {
+    const dp = D.DAYPLAN[lf.d];
+    const lcc = lf.cc || (dp ? ctB(dp.b) : '');
+    if (lcc === cc && Array.isArray(lf.c)) pts.push(...lf.c);
+  });
+  return L.latLngBounds(pts.length ? pts : D.routeAll);
 }
 
 // End-leg (8.02 Budapest -> BUD) dedicated map renderer with Canvas route animation, segCountrySlices() & LEGL['8.02']
@@ -2680,18 +3011,19 @@ export function renderEndLeg(anim = true) {
 
   (D.XFER[dk] || []).forEach(x => {
     const xcc = x.cc || cc;
+    const xIc = xferIcon(x, null);
     const m = L.marker(x.ll, {
       icon: L.divIcon({
         className: '',
-        html: `<div class="xf" style="--cc:var(--c-${xcc})"></div>`,
-        iconSize: [16, 16],
-        iconAnchor: [8, 8]
+        html: `<div class="xf" style="--cc:var(--c-${xcc})">${svgI(xIc, '')}</div>`,
+        iconSize: [24, 24],
+        iconAnchor: [12, 12]
       }),
       zIndexOffset: 2200
     }).addTo(lyrSights);
     m.on('click', e => {
       L.DomEvent.stop(e);
-      showPop({ xf: 1, n: 'Пересадка · ' + x.n, ll: x.ll, d: dk, dr: x.d, ds: x.ds, u: x.u, cc: xcc });
+      showPop({ xf: 1, ic: xIc, n: 'Пересадка · ' + x.n, ll: x.ll, d: dk, dr: x.d, ds: x.ds, u: x.u, cc: xcc });
     });
     revealItems.push({ layer: m, ll: x.ll });
   });
@@ -3015,6 +3347,11 @@ export function renderDay(anim = true) {
 
   const pkPts = [];
   const walkTrims = [];
+  const stOccupiedPts = [
+    ...st.filter(s => s.base != null || !suppressedStops.has(s.n)).map(s => s.ll),
+    ...dayXfers.map(x => x.ll)
+  ].filter(Boolean);
+  const hasNearStMarker = pt => stOccupiedPts.some(p => hv(p, pt) < 0.08);
   dayWalks.forEach((w, wi) => {
     const cc = w.cc || baseCc;
     const col = CC(cc);
@@ -3107,8 +3444,8 @@ export function renderDay(anim = true) {
     const kind = lf.kind || 'lift';
     const isBoat = kind === 'boat';
     const isSnow = kind === 'snow';
-    const col = isBoat ? BOAT_COL() : CC(cc);
-    const dotCss = isBoat ? col : `var(--c-${cc})`;
+    const col = CC(cc);
+    const dotCss = `var(--c-${cc})`;
     const lt = liftLabel(lf);
 
     const pls = [];
@@ -3177,33 +3514,38 @@ export function renderDay(anim = true) {
     if (lf.ts || lf.te) {
       S.TRIMS.push({ raw: lf.c, pls, ts: lf.ts ? 10 : 0, te: lf.te ? 10 : 0 });
     }
-    if (!lf.ts) {
+    const stIco = isBoat ? 'boat' : isSnow ? 'snow' : 'cbl';
+    if (!lf.ts && !hasNearStMarker(lf.c[0])) {
+      stOccupiedPts.push(lf.c[0]);
       const mSt0 = L.marker(lf.c[0], {
         icon: L.divIcon({
           className: '',
-          html: `<div class="st-dot" style="--cc:${dotCss}"></div>`,
-          iconSize: [8, 8],
-          iconAnchor: [4, 4]
+          html: `<div class="st-dot" style="--cc:${dotCss}">${svgI(stIco, '')}</div>`,
+          iconSize: [20, 20],
+          iconAnchor: [10, 10]
         }),
         zIndexOffset: 1500,
         interactive: false
       }).addTo(lyrSights);
       dayRevealMarkers.push({ layer: mSt0, ll: lf.c[0] });
     }
-    if (!lf.te && lf.c.length >= 2) {
-      const mSt1 = L.marker(lf.c[lf.c.length - 1], {
+    if (!lf.te && lf.c.length >= 2 && !hasNearStMarker(lf.c[lf.c.length - 1])) {
+      const endPt = lf.c[lf.c.length - 1];
+      stOccupiedPts.push(endPt);
+      const mSt1 = L.marker(endPt, {
         icon: L.divIcon({
           className: '',
-          html: `<div class="st-dot" style="--cc:${dotCss}"></div>`,
-          iconSize: [8, 8],
-          iconAnchor: [4, 4]
+          html: `<div class="st-dot" style="--cc:${dotCss}">${svgI(stIco, '')}</div>`,
+          iconSize: [20, 20],
+          iconAnchor: [10, 10]
         }),
         zIndexOffset: 1500,
         interactive: false
       }).addTo(lyrSights);
-      dayRevealMarkers.push({ layer: mSt1, ll: lf.c[lf.c.length - 1] });
+      dayRevealMarkers.push({ layer: mSt1, ll: endPt });
     }
     if (Array.isArray(lf.mids)) {
+      const midIco = isBoat ? 'boat' : 'cbl';
       lf.mids.forEach(mid => {
         const mll = Array.isArray(mid) ? [mid[0], mid[1]] : mid && mid.ll;
         const mName = Array.isArray(mid) ? mid[2] || '' : (mid && mid.n) || '';
@@ -3211,14 +3553,14 @@ export function renderDay(anim = true) {
         const mm = L.marker(mll, {
           icon: L.divIcon({
             className: '',
-            html: `<div class="mid-dot" style="--cc:${dotCss}" title="${esc(mName)}"></div>`,
-            iconSize: [6, 6],
-            iconAnchor: [3, 3]
+            html: `<div class="mid-dot" style="--cc:${dotCss}" title="${esc(mName)}">${svgI(midIco, '')}</div>`,
+            iconSize: [18, 18],
+            iconAnchor: [9, 9]
           }),
           zIndexOffset: 1400
         }).addTo(lyrSights);
         if (mName) {
-          mm.bindTooltip(mName, { permanent: true, direction: 'right', offset: [7, 0], className: 'lb ls mid-lb' });
+          mm.bindTooltip(mName, { permanent: true, direction: 'right', offset: [11, 0], className: 'lb ls mid-lb' });
           mm.on('click', e => {
             L.DomEvent.stop(e);
             showPop({
@@ -3331,28 +3673,30 @@ export function renderDay(anim = true) {
     dayRevealMarkers.push({ layer: m, ll: pk });
   });
 
-  // Transfer rings with zIndexOffset 2200 (above .bm 2000 & .dn 1000), never hidden by .sh
+  // Transfer badges with zIndexOffset 2200 (above .bm 2000 & .dn 1000), never hidden by .sh
   dayXfers.forEach((x, xi) => {
     const cc = x.cc || baseCc;
     const hub = hubByXf.get(xi) || null;
     const diAttr = hub ? ` data-i="${hub.bi}_${hub.si}"` : '';
+    const xIc = xferIcon(x, hub);
     const m = L.marker(x.ll, {
       icon: L.divIcon({
         className: '',
-        html: `<div class="xf"${diAttr} style="--cc:var(--c-${cc})"></div>`,
-        iconSize: [16, 16],
-        iconAnchor: [8, 8]
+        html: `<div class="xf"${diAttr} style="--cc:var(--c-${cc})">${svgI(xIc, '')}</div>`,
+        iconSize: [24, 24],
+        iconAnchor: [12, 12]
       }),
       zIndexOffset: 2200
     }).addTo(lyrSights);
     tagMarkerNames(m, [x.n, hub && hub.n, hub && nm(hub.n)]);
     if (hub) {
-      m.bindTooltip(nm(hub.n), { permanent: true, direction: 'right', offset: [11, 0], className: 'lb ls' });
+      m.bindTooltip(nm(hub.n), { permanent: true, direction: 'right', offset: [14, 0], className: 'lb ls' });
     }
     m.on('click', e => {
       L.DomEvent.stop(e);
       showPop({
         xf: 1,
+        ic: xIc,
         n: 'Пересадка · ' + x.n,
         ll: x.ll,
         d: dayKey,
@@ -3518,7 +3862,7 @@ function buildPopHtml({ icon, title, sub = '', desc = '', rawDesc = false, rows 
   if (rowsHtml) {
     const mRv = rowsHtml.match(/<span class="pop-rv">([^<]+)<\/span>/);
     const previewHtml = mRv && mRv[1] ? `<span class="pop-more-v">${mRv[1]}</span>` : '';
-    moreHtml = `<div class="pop-more"><button class="pop-more-btn" type="button" aria-expanded="false"><span class="pop-more-l">Подробнее</span>${previewHtml}<span class="pop-more-ch">${POP_CHEV_DOWN}</span></button><div class="pop-more-body" hidden><div class="pop-rows">${rowsHtml}</div></div></div>`;
+    moreHtml = `<div class="pop-more"><button class="pop-more-btn" type="button" aria-expanded="false"><span class="pop-more-l">Подробнее</span>${previewHtml}<span class="pop-more-ch">${POP_CHEV_DOWN}</span></button><div class="pop-more-body" hidden><div class="pop-more-clip"><div class="pop-rows">${rowsHtml}</div></div></div></div>`;
   }
   return `<div class="pop-in"><div class="pop-hd"><div class="pic">${svgI(icon || 'pin', '')}</div><div class="pop-ttl"><h3>${escH(title)}</h3>${subHtml}</div><button class="px" type="button" aria-label="Закрыть">${svgI('x', '')}</button></div>${descHtml}${moreHtml}${actsHtml ? `<div class="pop-acts">${actsHtml}</div>` : ''}</div>`;
 }
@@ -3744,6 +4088,34 @@ export function schedPlacePop() {
   });
 }
 
+function clearPopMoreTimers() {
+  if (_popMoreTimer) {
+    clearTimeout(_popMoreTimer);
+    _popMoreTimer = null;
+  }
+  if (_popMoreRaf) {
+    cancelAnimationFrame(_popMoreRaf);
+    _popMoreRaf = 0;
+  }
+  if (_popMoreRaf2) {
+    cancelAnimationFrame(_popMoreRaf2);
+    _popMoreRaf2 = 0;
+  }
+}
+
+function clearPopBloomState() {
+  if (_popAnimEndTimer) {
+    clearTimeout(_popAnimEndTimer);
+    _popAnimEndTimer = null;
+  }
+  if (_popBlooming) {
+    _popBlooming = false;
+    if (!S.map || !S.map._tripFlightActive) {
+      document.body.classList.remove('map-moving');
+    }
+  }
+}
+
 function clearHiddenPopTip() {
   if (_popHiddenTipEl) {
     _popHiddenTipEl.classList.remove('pop-hide-tip');
@@ -3927,7 +4299,7 @@ export async function showPop(bi, si, opts = {}) {
       }
       acts.push(popBtn({ href: xMap, ic: 'pin', label: 'Google Maps', primary: true }), pkBtnHtml, menuBtnHtml, siteBtnHtml);
       const sub = [!S.DAY && bi.d ? bi.d : '', bi.dr].filter(Boolean).join(' · ');
-      pop.innerHTML = buildPopHtml({ icon: 'xf', title: bi.n, sub, desc, rawDesc, rows, acts });
+      pop.innerHTML = buildPopHtml({ icon: bi.ic || 'xf', title: bi.n, sub, desc, rawDesc, rows, acts });
     } else if (bi.mid) {
       const mMap = gSearchU(bi.n);
       const sub = [!S.DAY && bi.d ? bi.d : '', bi.dr].filter(Boolean).join(' · ');
@@ -4062,6 +4434,8 @@ export async function showPop(bi, si, opts = {}) {
     cancelAnimationFrame(_popAnimRaf);
     _popAnimRaf = 0;
   }
+  clearPopMoreTimers();
+  clearPopBloomState();
   pop.classList.remove('pop-anim');
   pop.style.visibility = 'hidden';
   if (!wasOpen) pop.classList.add('on');
@@ -4073,31 +4447,94 @@ export async function showPop(bi, si, opts = {}) {
       e.stopPropagation();
       const body = pop.querySelector('.pop-more-body');
       if (!body) return;
+      clearPopMoreTimers();
       const next = moreBtn.getAttribute('aria-expanded') !== 'true';
       moreBtn.setAttribute('aria-expanded', next ? 'true' : 'false');
-      body.classList.remove('pop-more-open');
-      body.hidden = !next;
+      const lbl = moreBtn.querySelector('.pop-more-l');
+      if (lbl) lbl.textContent = next ? 'Свернуть' : 'Подробнее';
+
       if (next) {
-        let d = 0;
+        body.classList.remove('pop-more-open');
+        body.hidden = false;
+        let d = 35;
         body.querySelectorAll('.pop-row').forEach(row => {
           const ri = row.querySelector('.pop-ri');
           const rt = row.querySelector('.pop-rt');
           const rn = row.querySelector('.pop-rn');
-          const dRow = Math.min(300, d);
+          const dRow = Math.min(480, d);
+          row.style.setProperty('--pop-d', dRow + 'ms');
           if (ri) ri.style.setProperty('--pop-d', dRow + 'ms');
           if (rt) rt.style.setProperty('--pop-d', dRow + 'ms');
-          d += 50;
+          d += 75;
           if (rn) {
-            rn.style.setProperty('--pop-d', Math.min(300, d) + 'ms');
-            d += 50;
+            rn.style.setProperty('--pop-d', Math.min(480, d) + 'ms');
+            d += 85;
           }
         });
-        if (!RM()) body.classList.add('pop-more-open');
+        if (RM()) {
+          body.classList.add('pop-more-open');
+          refreshPopMetrics();
+          if (WIDE()) placePop();
+          return;
+        }
+        _popMoreRaf = requestAnimationFrame(() => {
+          _popMoreRaf = 0;
+          if (seq !== _popSeq || !body.isConnected) return;
+          _popMoreRaf2 = requestAnimationFrame(() => {
+            _popMoreRaf2 = 0;
+            if (seq !== _popSeq || !body.isConnected) return;
+            body.classList.add('pop-more-open');
+            const syncAfter = () => {
+              if (seq !== _popSeq || !pop.classList.contains('on')) return;
+              refreshPopMetrics();
+              if (WIDE()) placePop();
+            };
+            const onExpandEnd = ev => {
+              if (ev.target !== body || ev.propertyName !== 'grid-template-rows') return;
+              body.removeEventListener('transitionend', onExpandEnd);
+              if (_popMoreTimer) {
+                clearTimeout(_popMoreTimer);
+                _popMoreTimer = null;
+              }
+              syncAfter();
+            };
+            body.addEventListener('transitionend', onExpandEnd);
+            _popMoreTimer = setTimeout(() => {
+              _popMoreTimer = null;
+              body.removeEventListener('transitionend', onExpandEnd);
+              syncAfter();
+            }, 360);
+          });
+        });
+      } else {
+        if (RM() || !body.classList.contains('pop-more-open')) {
+          body.classList.remove('pop-more-open');
+          body.hidden = true;
+          refreshPopMetrics();
+          if (WIDE()) placePop();
+          return;
+        }
+        const onCollapseEnd = ev => {
+          if (ev.target !== body || ev.propertyName !== 'grid-template-rows') return;
+          finishCollapse();
+        };
+        const finishCollapse = () => {
+          if (_popMoreTimer) {
+            clearTimeout(_popMoreTimer);
+            _popMoreTimer = null;
+          }
+          body.removeEventListener('transitionend', onCollapseEnd);
+          if (seq !== _popSeq || !body.isConnected) return;
+          if (moreBtn.getAttribute('aria-expanded') === 'false') {
+            body.hidden = true;
+            refreshPopMetrics();
+            if (WIDE()) placePop();
+          }
+        };
+        body.addEventListener('transitionend', onCollapseEnd);
+        body.classList.remove('pop-more-open');
+        _popMoreTimer = setTimeout(finishCollapse, 340);
       }
-      const lbl = moreBtn.querySelector('.pop-more-l');
-      if (lbl) lbl.textContent = next ? 'Свернуть' : 'Подробнее';
-      refreshPopMetrics();
-      if (WIDE()) placePop();
     };
   }
 
@@ -4160,11 +4597,23 @@ export async function showPop(bi, si, opts = {}) {
       pop.style.visibility = '';
       return;
     }
+    _popBlooming = true;
+    cancelDeclutter();
     _popAnimRaf = requestAnimationFrame(() => {
       _popAnimRaf = 0;
       if (seq !== _popSeq || !pop.classList.contains('on')) return;
+      cancelDeclutter();
       pop.style.visibility = '';
       pop.classList.add('pop-anim');
+      _popAnimEndTimer = setTimeout(() => {
+        _popAnimEndTimer = null;
+        _popBlooming = false;
+        pop.classList.remove('pop-anim');
+        if (!S.map || !S.map._tripFlightActive) {
+          document.body.classList.remove('map-moving');
+        }
+        schedDeclutter(0);
+      }, 520);
     });
   };
 
@@ -4179,7 +4628,7 @@ export async function showPop(bi, si, opts = {}) {
   const visH = Math.max(240, ms.y - (S.topH || 0) - (S.cardsH || 0));
   const viewSpan = Math.min(visW, visH);
   const dz = Math.abs(z - curZoom);
-  const isLongFly = !RM() && (pxDist >= 0.35 * viewSpan || dz >= 1.5);
+  const isLongFly = !RM() && (pxDist >= 0.25 * viewSpan || dz >= 0.35);
 
   if (RM()) {
     _popZoomAnim = false;
@@ -4238,6 +4687,8 @@ export function hidePop() {
     cancelAnimationFrame(_popAnimRaf);
     _popAnimRaf = 0;
   }
+  clearPopMoreTimers();
+  clearPopBloomState();
   const pop = $('#pop');
   document.body.classList.remove('pop-open');
   clearHiddenPopTip();

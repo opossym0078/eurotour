@@ -4,8 +4,6 @@ import { S, DARK, CAS, CC, RM } from './state.js';
 import { trimEnds, sliceTrim } from './geo.js';
 import { D } from './data.js';
 
-const BOAT_COL = () => (DARK() ? '#58c4dc' : '#0e7490');
-
 const MIN_TOTAL_MS = 900;
 const MAX_TOTAL_MS = 2200;
 const DOT_FADE_MS = 120;
@@ -218,7 +216,7 @@ function styleForLift(lf, fallbackCc) {
   const kind = (lf && lf.kind) || 'lift';
   const isBoat = kind === 'boat';
   const isSnow = kind === 'snow';
-  const col = isBoat ? BOAT_COL() : CC((lf && lf.cc) || fallbackCc);
+  const col = CC((lf && lf.cc) || fallbackCc);
   if (isBoat) {
     return {
       mode: 'boat',

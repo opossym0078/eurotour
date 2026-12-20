@@ -312,6 +312,23 @@ html[data-theme=dark] .offb-ov.paused {
   align-items: stretch;
   gap: 4px;
 }
+button.ov-cseg {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  appearance: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  text-align: inherit;
+}
+button.ov-cseg:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
 .ov-cbar {
   display: block;
   width: 100%;
@@ -760,6 +777,10 @@ html[data-theme=dark] .dtc:hover {
   padding: 0;
   justify-content: center;
 }
+.base-card .acts .btn-icon {
+  flex: 0 0 80px;
+  border-radius: 999px;
+}
 
 .acts .btn-secondary,
 .hl .btn-secondary,
@@ -933,6 +954,30 @@ html[data-theme=dark] .elv-back {
   transform: scale(.95);
 }
 .elv-back[hidden] {
+  display: none;
+}
+.elv-modes {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 18px;
+  flex: 0 0 auto;
+  pointer-events: none;
+  transition: opacity .15s;
+}
+.elv-modes .elv-mode {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+}
+.elv-modes .elv-mode svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+.elv.is-zoomed .elv-modes {
   display: none;
 }
 .elv-zmeta {
@@ -1215,8 +1260,20 @@ html[data-theme=dark] #pop .pop-more-ch {
 #pop .pop-more-btn[aria-expanded="true"] .pop-more-ch {
   rotate: 180deg;
 }
+#pop .pop-more-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows .32s cubic-bezier(.22, 1, .36, 1);
+}
 #pop .pop-more-body[hidden] {
   display: none;
+}
+#pop .pop-more-body.pop-more-open {
+  grid-template-rows: 1fr;
+}
+#pop .pop-more-clip {
+  overflow: hidden;
+  min-height: 0;
 }
 #pop .pop-more-body .pop-rows {
   margin-top: 0;
@@ -2512,6 +2569,10 @@ html[data-theme=dark] .ckp {
   55% { opacity: 1; }
   100% { opacity: 1; scale: 1; }
 }
+@keyframes pop-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
 @keyframes pop-line {
   from { opacity: 0; translate: 0 6px; }
   to { opacity: 1; translate: 0 0; }
@@ -2540,13 +2601,14 @@ html[data-theme=dark] .ckp {
   #pop.on.pop-anim h3,
   #pop.on.pop-anim .pop-t { animation: pop-line .24s cubic-bezier(.22, 1, .36, 1) .06s both; }
   #pop.on.pop-anim .pop-sub { animation: pop-line .24s cubic-bezier(.22, 1, .36, 1) .11s both; }
-  #pop.on.pop-anim .pop-desc { animation: pop-wipe .28s cubic-bezier(.22, 1, .36, 1) .15s both; }
+  #pop.on.pop-anim .pop-desc { animation: pop-line .26s cubic-bezier(.22, 1, .36, 1) .15s both; }
   #pop.on.pop-anim .pop-more,
-  #pop.on.pop-anim .pop-rows { animation: pop-line .24s cubic-bezier(.22, 1, .36, 1) .21s both; }
+  #pop.on.pop-anim > .pop-in > .pop-rows { animation: pop-line .24s cubic-bezier(.22, 1, .36, 1) .21s both; }
   #pop.on.pop-anim .pop-acts { animation: pop-line .24s cubic-bezier(.22, 1, .36, 1) .26s both; }
+  #pop .pop-more-body.pop-more-open .pop-row { animation: pop-fade .26s ease-out var(--pop-d, 0ms) both; }
   #pop .pop-more-body.pop-more-open .pop-ri,
-  #pop .pop-more-body.pop-more-open .pop-rt { animation: pop-line .24s cubic-bezier(.22, 1, .36, 1) var(--pop-d, 0ms) both; }
-  #pop .pop-more-body.pop-more-open .pop-rn { animation: pop-wipe .26s cubic-bezier(.22, 1, .36, 1) var(--pop-d, 0ms) both; }
+  #pop .pop-more-body.pop-more-open .pop-rt { animation: pop-line .28s cubic-bezier(.22, 1, .36, 1) var(--pop-d, 0ms) both; }
+  #pop .pop-more-body.pop-more-open .pop-rn { animation: pop-wipe .34s cubic-bezier(.22, 1, .36, 1) var(--pop-d, 0ms) both; }
   .sbody > .an { animation: rin .3s cubic-bezier(.2, 0, 0, 1) both; }
   .btn, .dtc, .x, .tabs button {
     transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .15s, color .15s;
@@ -2652,12 +2714,13 @@ html[data-theme=dark] .ckp {
   #pop.on.pop-anim .pop-sub,
   #pop.on.pop-anim .pop-desc,
   #pop.on.pop-anim .pop-more,
-  #pop.on.pop-anim .pop-rows,
+  #pop.on.pop-anim > .pop-in > .pop-rows,
   #pop.on.pop-anim .pop-acts,
+  #pop .pop-more-body.pop-more-open .pop-row,
   #pop .pop-more-body.pop-more-open .pop-ri,
   #pop .pop-more-body.pop-more-open .pop-rt,
   #pop .pop-more-body.pop-more-open .pop-rn { animation: none; }
-  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .elv-back, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-t .pc { transition: none; }
+  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .elv-back, .elv-modes, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-t .pc { transition: none; }
 }
 
 @media (prefers-reduced-transparency: reduce) {

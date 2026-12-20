@@ -59,6 +59,9 @@ html[data-theme=dark] .leaflet-container .leaflet-control-attribution a {
   background: color-mix(in srgb, var(--cc, var(--route)) 80%, #000);
   font-size: 13px;
 }
+.bm.dim {
+  opacity: .38;
+}
 .bm svg {
   width: 15px;
   height: 15px;
@@ -106,22 +109,26 @@ html[data-theme=dark] .sm.sel {
   box-shadow: 0 0 0 2.5px rgba(20, 18, 16, .95), 0 3px 12px rgba(0, 0, 0, .65);
 }
 
-/* Day stop dots -> transparent outlined icons at zoom >= 12 (.dn, .zi .dn) */
+/* Day stop outlined halo icons (20x20 at all zooms, 26x26 at zoom >= 12 or selected) */
 .dn {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: #fff;
-  border: 4px solid var(--cc, var(--route));
-  box-shadow: 0 2px 6px color-mix(in srgb, #2d2b2b 28%, transparent);
+  position: relative;
+  left: -2px;
+  top: -2px;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   cursor: pointer;
   transform: translate(var(--ox, 0px), var(--oy, 0px));
 }
-html[data-theme=dark] .dn {
-  background: #1c1917;
-}
 .dn svg {
-  display: none;
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 20px;
+  height: 20px;
 }
 .zi .dn,
 .dn.sel,
@@ -201,73 +208,96 @@ html[data-theme=dark] .pk .dnh {
   stroke-width: 2.1;
 }
 
-/* Transfer hub rings (.xf) — crisp 16x16 high-contrast double-ring bullseye, never hidden */
+/* Transfer / station hub badges (.xf) — crisp 24x24 circular icon badges, never hidden */
 .xf {
   position: relative;
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: #fff;
-  border: 3px solid var(--cc, var(--route));
-  box-shadow: 0 0 0 2.5px rgba(255, 255, 255, .96), 0 2px 6px rgba(0, 0, 0, .28);
+  background: rgba(255, 255, 255, .96);
+  color: var(--cc, var(--route));
+  border: 2px solid var(--cc, var(--route));
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, .94), 0 2px 6px rgba(0, 0, 0, .26);
   cursor: pointer;
   transition: transform .14s cubic-bezier(.2, 0, 0, 1);
 }
-.xf::after {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--cc, var(--route));
+.xf svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.2;
+  display: block;
 }
 .xf:hover {
-  transform: scale(1.18);
+  transform: scale(1.16);
 }
 .xf.sel {
-  transform: scale(1.24);
-  box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--cc, var(--route)), 0 3px 10px rgba(0, 0, 0, .32);
+  background: var(--cc, var(--route));
+  color: #fff;
+  transform: scale(1.22);
+  box-shadow: 0 0 0 2.5px #fff, 0 0 0 4.5px var(--cc, var(--route)), 0 3px 10px rgba(0, 0, 0, .32);
 }
 html[data-theme=dark] .xf {
-  background: #141210;
-  box-shadow: 0 0 0 2.5px rgba(20, 18, 16, .96), 0 2px 7px rgba(0, 0, 0, .62);
+  background: rgba(24, 21, 19, .96);
+  box-shadow: 0 0 0 2px rgba(20, 18, 16, .95), 0 2px 7px rgba(0, 0, 0, .62);
 }
 html[data-theme=dark] .xf.sel {
-  box-shadow: 0 0 0 3px #141210, 0 0 0 5px var(--cc, var(--route)), 0 3px 12px rgba(0, 0, 0, .7);
+  background: var(--cc, var(--route));
+  color: #141210;
+  box-shadow: 0 0 0 2.5px #141210, 0 0 0 4.5px var(--cc, var(--route)), 0 3px 12px rgba(0, 0, 0, .7);
 }
 
-/* Non-transfer lift/boat/snow station endpoints (.st-dot) */
+/* Non-transfer lift/boat/snow station endpoints (.st-dot) — compact 20x20 circular icon badges */
 .st-dot {
-  width: 8px;
-  height: 8px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
-  background: var(--cc, var(--route));
-  border: 2px solid #fff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, .3);
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, .95);
+  color: var(--cc, var(--route));
+  border: 1.8px solid var(--cc, var(--route));
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .9), 0 1px 4px rgba(0, 0, 0, .26);
   pointer-events: none;
 }
+.st-dot svg {
+  width: 11px;
+  height: 11px;
+  stroke-width: 2.2;
+  display: block;
+}
 html[data-theme=dark] .st-dot {
-  border-color: #141210;
-  box-shadow: 0 1px 5px rgba(0, 0, 0, .65);
+  background: rgba(24, 21, 19, .95);
+  box-shadow: 0 0 0 1.5px rgba(20, 18, 16, .92), 0 1px 5px rgba(0, 0, 0, .6);
 }
 
-/* Continuous gondola intermediate stations (.mid-dot, no cabin change) */
+/* Continuous gondola / ferry intermediate stations (.mid-dot) — 18x18 circular icon badges */
 .mid-dot {
-  width: 6px;
-  height: 6px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  background: #fff;
-  border: 1.8px solid color-mix(in srgb, var(--cc, var(--route)) 60%, var(--color-neutral-600));
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, .94);
+  color: color-mix(in srgb, var(--cc, var(--route)) 75%, var(--color-neutral-700));
+  border: 1.5px solid color-mix(in srgb, var(--cc, var(--route)) 65%, var(--color-neutral-600));
   box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .9), 0 1px 3px rgba(0, 0, 0, .2);
   cursor: pointer;
   transition: transform .14s cubic-bezier(.2, 0, 0, 1);
 }
+.mid-dot svg {
+  width: 10px;
+  height: 10px;
+  stroke-width: 2.2;
+  display: block;
+}
 .mid-dot:hover {
-  transform: scale(1.35);
+  transform: scale(1.22);
 }
 html[data-theme=dark] .mid-dot {
-  background: #1c1917;
+  background: rgba(28, 25, 23, .94);
+  color: color-mix(in srgb, var(--cc, var(--route)) 80%, #e7e2df);
   box-shadow: 0 0 0 1.5px rgba(20, 18, 16, .9), 0 1px 4px rgba(0, 0, 0, .55);
 }
 
@@ -317,26 +347,35 @@ html[data-theme=dark] .vp.sel {
 }
 
 .vp.mini {
-  width: 13px;
-  height: 13px;
-  border-width: 2px;
+  width: 18px;
+  height: 18px;
+  border-width: 1.6px;
   box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .92), 0 1px 4px rgba(30, 20, 15, .24);
+}
+.vp.mini svg {
+  width: 10px;
+  height: 10px;
+  stroke-width: 2.3;
 }
 .vp.mini.quick {
   background: var(--cc, var(--route));
+  color: #fff;
   border-color: #fff;
 }
 .vp.mini.opt {
   background: rgba(255, 255, 255, .94);
-  border-style: solid;
+  color: var(--cc, var(--route));
+  border-style: dashed;
   border-color: var(--cc, var(--route));
 }
 .vp.mini:hover {
-  transform: scale(1.35);
+  transform: scale(1.25);
 }
 .vp.mini.sel {
-  transform: scale(1.45);
+  transform: scale(1.32);
   background: var(--cc, var(--route));
+  color: #fff;
+  border-style: solid;
   border-color: #fff;
   box-shadow: 0 0 0 2.5px var(--cc, var(--route)), 0 2px 8px rgba(0, 0, 0, .35);
 }
@@ -344,13 +383,16 @@ html[data-theme=dark] .vp.mini {
   box-shadow: 0 0 0 1.5px rgba(20, 18, 16, .95), 0 1px 5px rgba(0, 0, 0, .55);
 }
 html[data-theme=dark] .vp.mini.quick {
+  color: #141210;
   border-color: #1c1917;
 }
 html[data-theme=dark] .vp.mini.opt {
   background: #1c1917;
+  color: var(--cc, var(--route));
 }
 html[data-theme=dark] .vp.mini.sel {
   background: var(--cc, var(--route));
+  color: #141210;
   border-color: #1c1917;
 }
 
@@ -382,6 +424,9 @@ html[data-theme=dark] .leaflet-tooltip.lb {
 }
 .leaflet-tooltip.lbase.on {
   font-size: 14px;
+}
+.leaflet-tooltip.lbase.dim {
+  opacity: .38;
 }
 .leaflet-tooltip.lb.sel {
   background: rgba(252, 250, 249, .96);
@@ -484,12 +529,6 @@ html[data-theme=dark] .leaflet-tooltip.lb.mid-lb {
 .mpill.lf {
   font-weight: 700;
   border-width: 1.2px;
-}
-.mpill.lf-boat {
-  --cc: #0e7490;
-}
-html[data-theme=dark] .mpill.lf-boat {
-  --cc: #58c4dc;
 }
 .mpill.lf-snow {
   border-style: dashed;

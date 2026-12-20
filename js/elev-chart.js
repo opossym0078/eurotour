@@ -614,13 +614,24 @@ const TIP_FONT_REG = '400 11px Onest, system-ui, sans-serif';
 const MODE_ICO_KEY = {
   car: 'car',
   rail: 'trn',
-  metro: 'trn',
+  metro: 'metro',
   bus: 'bus',
   walk: 'wlk',
   xfer: 'wlk',
   lift: 'cbl',
   boat: 'boat',
   snow: 'snow'
+};
+const MODE_LABEL = {
+  car: 'Авто',
+  rail: 'Поезд',
+  metro: 'Метро',
+  bus: 'Автобус',
+  walk: 'Пешком',
+  xfer: 'Пешком',
+  lift: 'Канатка',
+  boat: 'Паром',
+  snow: 'Снегоход'
 };
 const _modeSvgCache = new Map();
 
@@ -683,6 +694,7 @@ class ElevChart {
     this.walk = root.dataset.walk === '1';
     this.hdEl = root.querySelector('.elv-hd');
     this.backBtn = root.querySelector('.elv-back');
+    this.modesEl = root.querySelector('.elv-modes');
     this.tipEl = root.querySelector('.elv-tip');
     this.zmetaEl = root.querySelector('.elv-zmeta');
     this.elcEl = root.querySelector('.elc');
@@ -724,6 +736,9 @@ class ElevChart {
     this.drawRaf = 0;
 
     // Cached DOM values to avoid redundant writes & zero layout reflows
+    this.lastModesKey = '';
+    this.modesW = 0;
+    this.lastModesHidden = false;
     this.lastTipKey = '';
     this.lastTipW = 0;
     this.lastTipTx = null;
@@ -743,6 +758,7 @@ class ElevChart {
     this.bindEvents();
     this.syncInitialAnimState();
     this.measure();
+    this.renderModeLegend();
     this.drawNow();
   }
 
@@ -1318,7 +1334,48 @@ class ElevChart {
     });
   }
 
-  setTip(mode, color, boldTxt, labelTxt, anchorCx) {
+  renderModeLegend() {
+    if (!this.modesEl) return;
+    if (this.data.empty || !this.data.segs.length) {
+      if (this.lastModesKey !== '') {
+        this.lastModesKey = '';
+        this.modesW = 0;
+        this.modesEl.innerHTML = '';
+      }
+      return;
+    }
+    const seen = new Set();
+    const items = [];
+    for (let i = 0; i < this.data.segs.length; i++) {
+      const seg = this.data.segs[i];
+      const col = modeColor(seg.m, seg.cc, this.data.fallbackCc);
+      const icoK = MODE_ICO_KEY[seg.m] || 'car';
+      const dedup = `${icoK}|${col}`;
+      if (seen.has(dedup)) continue;
+      seen.add(dedup);
+      items.push({ m: seg.m, col, dedup });
+    }
+    const key = items.map(x => x.dedup).join(',');
+    if (key === this.lastModesKey) return;
+    this.lastModesKey = key;
+    this.modesW = items.length * 18;
+    this.modesEl.innerHTML = items
+      .map(
+        it =>
+          `<span class="elv-mode" style="color:${escAttr(it.col)}" title="${escAttr(MODE_LABEL[it.m] || '')}">${modeSvgMarkup(it.m)}</span>`
+      )
+      .join('');
+  }
+
+  setModesHidden(hidden) {
+    if (!this.modesEl) return;
+    const h = !!hidden;
+    if (h === this.lastModesHidden) return;
+    this.lastModesHidden = h;
+    this.modesEl.style.opacity = h ? '0' : '1';
+  }
+
+  setTip(mode, color, boldTxt, labelTxt, anchorCx, isResting = false) {
     if (!this.tipEl) return;
     const key = mode || color || boldTxt || labelTxt ? `${mode || ''}|${color || ''}|${boldTxt || ''}|${labelTxt || ''}` : '';
     if (!key) {
@@ -1337,6 +1394,7 @@ class ElevChart {
           lbl.textContent = '';
         }
       }
+      this.setModesHidden(false);
       return;
     }
     if (key !== this.lastTipKey) {
@@ -1368,11 +1426,13 @@ class ElevChart {
     const hdW = this.cssW;
     const tipW = Math.min(hdW, this.lastTipW);
     const maxTx = Math.max(0, hdW - tipW);
-    const tx = Math.round(clamp(anchorCx - tipW * 0.5, 0, maxTx));
+    const minTx = isResting && this.modesW > 0 ? Math.min(maxTx, this.modesW + 6) : 0;
+    const tx = Math.round(clamp(anchorCx - tipW * 0.5, minTx, maxTx));
     if (tx !== this.lastTipTx) {
       this.lastTipTx = tx;
       this.tipEl.style.transform = `translate3d(${tx}px,0,0)`;
     }
+    this.setModesHidden(!isResting && this.modesW > 0 && tx < this.modesW + 6);
   }
 
   setZMeta(mode, color, boldTxt, labelTxt) {
@@ -1423,6 +1483,7 @@ class ElevChart {
     const ph = this.canvas.height;
     const dark = DARK();
     const cas = CAS();
+    this.renderModeLegend();
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, pw, ph);
@@ -1737,11 +1798,11 @@ class ElevChart {
   updateRestingTip(toX) {
     const dh = this.data.dayMax - this.data.dayMin;
     if (dh < 15) {
-      this.setTip('', '', '', '', 0);
+      this.setTip('', '', '', '', 0, true);
       return;
     }
     const px = toX(this.data.peakU);
-    this.setTip('', '', `${fmtM(this.data.peakH)} м`, '', px);
+    this.setTip('', '', `${fmtM(this.data.peakH)} м`, '', px, true);
   }
 
   updateDefaultFooter() {
@@ -1942,7 +2003,7 @@ function ensureGlobals() {
 }
 
 export function elevMarkup(key, walk = false) {
-  return `<div class="elv" data-elv="${escAttr(key)}"${walk ? ' data-walk="1"' : ''}><div class="elv-hd"><button type="button" class="elv-back" hidden aria-label="Вернуться ко всему дню">← Весь день</button><div class="elv-tip"></div><div class="elv-zmeta" hidden></div></div><div class="elc"><canvas class="elv-cv" aria-label="Профиль высот"></canvas></div><div class="et"></div></div>`;
+  return `<div class="elv" data-elv="${escAttr(key)}"${walk ? ' data-walk="1"' : ''}><div class="elv-hd"><button type="button" class="elv-back" hidden aria-label="Вернуться ко всему дню">← Весь день</button><div class="elv-modes" aria-hidden="true"></div><div class="elv-tip"></div><div class="elv-zmeta" hidden></div></div><div class="elc"><canvas class="elv-cv" aria-label="Профиль высот"></canvas></div><div class="et"></div></div>`;
 }
 
 export function cleanupElevCharts(container = null) {

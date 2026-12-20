@@ -5,10 +5,11 @@ import { S } from './state.js';
 let _dcRaf = 0;
 let _dcTimer = null;
 
-// Screen-space non-occlusion thresholds for .dn / .pk / .sm near .xf rings
-const XF_MIN_DIST = 26;
-const XF_TRIGGER_DIST = 28;
-const XF_PUSH_RADII = [26, 30, 34, 38];
+// Screen-space non-occlusion thresholds for .dn / .pk / .sm near 24px .xf icon badges
+const XF_ICON_SZ = 24;
+const XF_MIN_DIST = XF_ICON_SZ + 4;
+const XF_TRIGGER_DIST = XF_ICON_SZ + 6;
+const XF_PUSH_RADII = [28, 32, 36, 40];
 const XF_HALO_PAD = 4;
 const BASE_GAP_X = 6;
 const BASE_GAP_Y = 4;

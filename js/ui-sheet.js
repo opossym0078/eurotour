@@ -1345,7 +1345,7 @@ export function initSheetEvents() {
         closeSheet();
         if (!S.VP_ON) {
           S.VP_ON = true;
-          lsSet('eurotour_vp', '1');
+          lsSet('eurotour_vp_v2', '1');
           syncVpBtn();
         }
         clearTimeout(_sheetPopTimer);

@@ -141,9 +141,7 @@ export function resolveAutoTrip(trips = S.TRIPS) {
   if (activeTrip) {
     return { trip: activeTrip, activeTrip, activeDayKey, forced: false };
   }
-  const savedId = lsGet('eurotour_last_trip');
-  const savedTrip = savedId ? list.find(t => t.id === savedId) : null;
-  return { trip: savedTrip || list[0], activeTrip: null, activeDayKey: null, forced: false };
+  return { trip: list[0], activeTrip: null, activeDayKey: null, forced: false };
 }
 
 export let TD0 = null;
@@ -274,7 +272,8 @@ export const S = {
   LEG: false,
   LEGM: null,
   LEGD: false,
-  VP_ON: lsGet('eurotour_vp') === '1',
+  OV_CTRY: null,
+  VP_ON: lsGet('eurotour_vp_v2') !== '0',
   BT: [],
   TRIMS: [],
   CARD: [],

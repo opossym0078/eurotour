@@ -63,6 +63,7 @@ import {
   goCard,
   toCard,
   stepSeq,
+  stepOverviewBridge,
   setRailTripHandler,
   scrollRailToTrip,
   syncInlineBar,
@@ -113,7 +114,7 @@ function eurotourBack() {
     exitLeg(Math.min(S.LEGM, D.B.length));
     return 1;
   }
-  if (S.cur > 0) {
+  if (S.cur > 0 || S.OV_CTRY) {
     goCard(0);
     return 1;
   }
@@ -284,7 +285,6 @@ export async function switchTrip(tripId, opts = {}) {
 
   const trip = S.TRIPS.find(t => t.id === tripId);
   if (!trip) return false;
-  if (userInitiated) lsSet('eurotour_last_trip', trip.id);
 
   const prevTripId = S.TRIP ? S.TRIP.id : null;
   if (fromRail && prevTripId === trip.id) return true;
@@ -308,6 +308,7 @@ export async function switchTrip(tripId, opts = {}) {
   S.LEGD = false;
   S.cur = 0;
   S.LEG = false;
+  S.OV_CTRY = null;
 
   setActiveTripState(trip, S.TRIPS);
   setCtry(trip.cc || 'fr');
@@ -516,11 +517,24 @@ function initInteractions() {
           openLeg(next);
           e.preventDefault();
         }
+      } else if (stepOverviewBridge(dir)) {
+        e.preventDefault();
       } else if (S.CARD.length) {
-        const idx = CI(S.cur);
+        const curTid = S.TRIP && S.TRIP.id;
+        const idx = CI(S.cur, curTid);
         const nextIdx = Math.max(0, Math.min(S.CARD.length - 1, idx + dir));
         if (nextIdx !== idx) {
-          goCard(S.CARD[nextIdx].c);
+          const target = S.CARD[nextIdx];
+          if (target.tripId && target.tripId !== curTid) {
+            switchTrip(target.tripId, { fromRail: true, skipRender: true, userInitiated: true }).then(ok => {
+              if (!ok) return;
+              focus(target.c, true, false);
+              if (WIDE() && target.c === 0) scrollRailToTrip(target.tripId, { smooth: true });
+              else toCard(target.c, true);
+            });
+          } else {
+            goCard(target.c);
+          }
           e.preventDefault();
         }
       }
@@ -723,7 +737,7 @@ async function boot() {
     };
   }
 
-  setRailTripHandler((tripId, opts) => switchTrip(tripId, { ...opts, fromRail: true }));
+  setRailTripHandler((tripId, opts = {}) => switchTrip(tripId, { fromRail: true, ...opts }));
   initInlineBarEvents();
   initStrip();
   initCards();
