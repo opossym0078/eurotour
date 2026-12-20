@@ -1489,7 +1489,16 @@ class ElevChart {
       }
     }
 
-    // 2. Segment gradient area fills
+    // 2. Segment gradient area fills (height-proportional: 100% saturated at visible peak, 0% at bottom)
+    const morphSeg = isZooming ? segs[this.morphSegIdx] : null;
+    let visMaxElev = this.data.dayMax;
+    if (morphSeg) {
+      visMaxElev = lerp(this.data.dayMax, morphSeg.maxH, this.morphP);
+    } else if (isZoomed && segs[this.zoomSegIdx]) {
+      visMaxElev = segs[this.zoomSegIdx].maxH;
+    }
+    const yPeak = clamp(toY(visMaxElev), PAD_TOP, baseY - 2);
+
     for (let i = 0; i < segs.length; i++) {
       const seg = segs[i];
       if (seg.x1 < vp.x0 - 0.05 || seg.x0 > vp.x1 + 0.05) continue;
@@ -1503,11 +1512,8 @@ class ElevChart {
       if (alphaMul <= 0.01) continue;
 
       const col = modeColor(seg.m, seg.cc, this.data.fallbackCc);
-      const isFocused = (hoveringFull && i === this.hoverSegIdx) || (isZooming && i === this.morphSegIdx);
-      const topA = (dark ? (isFocused ? 0.34 : 0.24) : isFocused ? 0.27 : 0.19) * alphaMul;
-
-      const grad = ctx.createLinearGradient(0, PAD_TOP, 0, baseY);
-      grad.addColorStop(0, rgba(col, topA));
+      const grad = ctx.createLinearGradient(0, yPeak, 0, baseY);
+      grad.addColorStop(0, rgba(col, 1 * alphaMul));
       grad.addColorStop(1, rgba(col, 0));
 
       const h = seg.h;
@@ -1822,7 +1828,7 @@ function ensureGlobals() {
 
   addEventListener('themechange', () => {
     for (const ch of _charts) {
-      if (ch.root.isConnected) ch.scheduleDraw();
+      if (ch.root.isConnected && !ch.destroyed) ch.drawNow();
     }
   });
 

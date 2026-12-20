@@ -21,7 +21,6 @@ import {
   ctB,
   shortN,
   nw,
-  monFull,
   monShort,
   legB,
   stopsOf,
@@ -30,8 +29,8 @@ import {
   byC,
   getTripCore
 } from './data.js';
-import { fmtD, WIc, paintWx } from './weather.js';
-import { layout, fly, render, renderDay, renderEndLeg, hidePop } from './map.js';
+import { fmtD, WIc, normWxCode, paintWx } from './weather.js';
+import { layout, fly, render, renderDay, renderEndLeg, hidePop, restoreViewBounds } from './map.js';
 import { openSheet, openGuide, closeSheet, nowLine, wSwipe } from './ui-sheet.js';
 import { updOff } from './offline.js';
 import { elevMarkup, mountElevCharts, cleanupElevCharts } from './elev-chart.js';
@@ -388,7 +387,7 @@ export function elvHtml(k, walk) {
 
 function dayWxHtml(k, p, b) {
   const f = S.WX && S.WX.b && fmtD(S.WX.b[p.b], iso(k));
-  const wic = f ? WIc(f.w) : svgI('thr');
+  const wic = f ? WIc(f.w) : WIc(normWxCode(b && b.wn));
   const tzOff = S.TRIP && Number.isFinite(S.TRIP.tzOffset) ? S.TRIP.tzOffset : 1;
   const ss = sunset(k, b.ll, tzOff);
   const wx = f
@@ -424,13 +423,13 @@ export function dayCard(k, { inline = false, dayNum = 0 } = {}) {
   const wtS = wh ? (wmm ? `${wh} ч ${wmm} мин` : `${wh} ч`) : `${wmm} мин`;
   const upS = wup > 50 ? ` ↑${wup} м` : '';
   const drv = isBoat
-    ? `<b class="v">${D.TRN_DAY[k] || (r.km ? r.km + ' км' : 'паром')}</b><small>${wkmS ? `+${wkmS} км${upS} пешком` : 'паром и пешком'}</small>`
+    ? `<b class="v">${D.TRN_DAY[k] || (r.km ? r.km + ' км' : 'паром')}</b><small>${wkmS ? `+${wkmS} км${upS ? ' ·' + upS : ' пешком'}` : 'паром и пешком'}</small>`
     : dk
       ? wkmS
         ? `<b class="v">${wkmS} км</b><small>${wtS}${upS ? ' ·' + upS : hasBoat ? ' · паром' : ' пешком'}</small>`
         : `<b class="v">пешком</b><small>${hasBoat ? 'и паром' : 'и транспорт'}</small>`
       : isTrn
-        ? `<b class="v">${D.TRN_DAY[k] || r.km + ' км'}</b><small>${wkmS ? `+${wkmS} км${upS}` : hasBoat ? 'паром / транспорт' : isBus ? 'автобус / такси' : 'поезда / канатки'}</small>`
+        ? `<b class="v">${D.TRN_DAY[k] || r.km + ' км'}</b><small>${wkmS ? `+${wkmS} км${upS}` : hasBoat ? 'паром, транспорт' : isBus ? 'автобус / такси' : 'поезда / канатки'}</small>`
         : wkmS
           ? `<b class="v">${r.km} км · ${durS(r)}</b><small>+${wkmS} км${upS ? ' ·' + upS : ' пешком'}</small>`
           : `<b class="v">${r.km} км</b><small>${dur(r)}</small>`;
@@ -449,7 +448,7 @@ export function dayCard(k, { inline = false, dayNum = 0 } = {}) {
       ? 'вылет · ' + escH(ov.outSub)
       : isSingleFirst && ov && ov.inSub
         ? 'прилёт · ' + escH(ov.inSub)
-        : 'ночь: ' + shortN(b.n);
+        : 'база: ' + shortN(b.n);
 
   const elvBlock = inline ? (D.ELEV && D.ELEV[k] ? elvHtml(k, p.walk === 1) : '') : elvHtml(k, p.walk === 1);
   const headRight = inline
@@ -459,7 +458,7 @@ export function dayCard(k, { inline = false, dayNum = 0 } = {}) {
     ? ''
     : `${ix0 > 0 ? `<button class="btn btn-secondary btn-icon" data-seq="${ix0 - 1}" aria-label="Назад"${last ? ' style="flex:0 0 80px;border-radius:999px"' : ''}>${svgI('cl')}</button>` : ''}${last ? '' : `<button class="btn btn-secondary btn-icon" data-seq="${ix0 + 1}" aria-label="Дальше"${ix0 === 0 ? ' style="flex:0 0 80px;border-radius:999px"' : ''}>${svgI('cr')}</button>`}`;
 
-  return `<article class="card2" data-ctry="${ctB(p.b)}"${inline ? ` data-daycard="${k}"` : ''}><div class="chd"><div class="num numc" style="--cc:var(--c-${ctB(p.b)})">${dd}</div><div><div class="nm one">${d.t}</div><div class="sub one">${d.wd}, ${dd} <i class="mf">${monFull(k)}</i><i class="ms">${monShort(k)}</i> · ${subTail}</div></div>${headRight}</div>
+  return `<article class="card2" data-ctry="${ctB(p.b)}"${inline ? ` data-daycard="${k}"` : ''}><div class="chd"><div class="num numc" style="--cc:var(--c-${ctB(p.b)})">${dd}</div><div><div class="nm one">${d.t}</div><div class="sub one">${d.wd} · ${subTail}</div></div>${headRight}</div>
 <div class="row dr2"><div>${svgI(drvIco)}<span>${drv}</span></div><div data-wxday="${k}">${dayWxHtml(k, p, b)}</div></div>${k === TD0 && nowLine(k) ? `<div class="nowl" data-k="${k}">${nowLine(k)}</div>` : ''}${elvBlock}
 <div class="acts"><button class="btn btn-primary" data-dsh="${k}" data-t="pl">Места <span>${cnt}</span></button><button class="btn btn-secondary" data-dsh="${k}" data-t="days"><i class="ll">Расписание</i><i class="sl">План</i></button>${navBtns}</div></article>`;
 }
@@ -633,6 +632,20 @@ export function exitLeg(c) {
   scheduleRailDock();
 }
 
+function boundsForCard(i, leg = false) {
+  if (isSingleBase()) return singleBaseOverviewBounds();
+  if (i === 0) return L.latLngBounds(D.routeAll);
+  const bb = D.B[i - 1];
+  if (!bb) return L.latLngBounds(D.routeAll);
+  const lls = leg
+    ? [...rtPts(bb.route), ...bb.en.map(s => [s[1], s[2]])]
+    : [
+        bb.ll,
+        ...(i === 1 ? bb.all : bb.all.filter((s, j) => j >= bb.en.length)).map(s => [s[1], s[2]])
+      ];
+  return L.latLngBounds(lls);
+}
+
 export function focus(i, anim = true, leg = false) {
   S.FLY_ANIM = anim;
   S.cur = i;
@@ -653,21 +666,8 @@ export function focus(i, anim = true, leg = false) {
     c.classList.toggle('cur', !S.DAY && !S.LEGM && sameTrip && cc === i);
   });
   render(anim);
-  if (isSingleBase()) {
-    fly(singleBaseOverviewBounds(), 14, anim);
-    return;
-  }
-  const bb = D.B[i - 1];
-  const lls =
-    i === 0
-      ? D.routeAll
-      : S.LEG
-        ? [...rtPts(bb.route), ...bb.en.map(s => [s[1], s[2]])]
-        : [
-            bb.ll,
-            ...(i === 1 ? bb.all : bb.all.filter((s, j) => j >= bb.en.length)).map(s => [s[1], s[2]])
-          ];
-  fly(L.latLngBounds(lls), 14, anim);
+  const bb = boundsForCard(i, S.LEG);
+  if (bb && bb.isValid()) fly(bb, 14, anim);
 }
 
 export function toCard(c, sm) {
@@ -726,7 +726,13 @@ export function goCard(i, leg = false) {
     exitLeg(i);
     return;
   }
-  if (i !== S.cur || S.LEG) focus(i, true, false);
+  if (i !== S.cur || S.LEG) {
+    focus(i, true, false);
+  } else {
+    hidePop();
+    const bb = boundsForCard(i, false);
+    if (bb && bb.isValid()) fly(bb, 14, true);
+  }
   toCard(i, true);
 }
 
@@ -888,7 +894,7 @@ function ovCardHtml(trip, core, isActiveTrip) {
 
   return `<article class="card2 ov ov-card" data-trip-id="${escH(tripId)}" data-c="0" data-ctry="${tripCc}"><div class="ov-hd">${offBtnHtml}<div class="nm">${escH(ov.title)}</div><div class="nts"><strong>${escH(ov.nights)}</strong>${nw(nightsNum)}</div></div>${ctryBarHtml}
 ${ovStatsHtml}
-<div class="ov-io"><div><span class="ov-io-k">${svgI('plnl', 'ov-io-ic')}<span>${escH(inCell.k)}</span></span><b class="ov-io-v">${escH(inCell.v)}</b>${inCell.s ? `<span class="ov-io-s">${escH(inCell.s)}</span>` : ''}</div><div><span class="ov-io-k">${svgI('plnt', 'ov-io-ic')}<span>${escH(outCell.k)}</span></span><b class="ov-io-v">${escH(outCell.v)}</b>${outCell.s ? `<span class="ov-io-s">${escH(outCell.s)}</span>` : ''}</div></div>
+<div class="ov-io"><div>${svgI('plnl', 'ic')}<span><b class="v">${escH(inCell.v)}</b>${inCell.s ? `<small>${escH(inCell.s)}</small>` : ''}</span></div><div>${svgI('plnt', 'ic')}<span><b class="v">${escH(outCell.v)}</b>${outCell.s ? `<small>${escH(outCell.s)}</small>` : ''}</span></div></div>
 <div class="acts ov-acts"><button class="btn btn-secondary" data-guide="chk">Чеклист</button><button class="btn btn-secondary" data-guide="ref">Справочник</button><button class="btn btn-secondary" data-guide="bk">Брони</button></div></article>`;
 }
 
@@ -898,12 +904,19 @@ function baseCardHtml(trip, core, b, i) {
   const leg = (b && b.leg) || {};
   const arrIco = leg.k ? (leg.bus ? 'bus' : leg.trn ? 'trn' : 'car') : 'bed';
   const arrTop = leg.k || `${b.ni} ${nw(b.ni)}`;
-  const arrSub = leg.k ? (leg.f ? `${leg.t} · из ${leg.f}` : leg.t || '') : shortN((b.h && b.h.n) || b.n);
+  const airM = leg.f && String(leg.f).match(/\b(IST|CDG)\b/i);
+  const arrSub = leg.k
+    ? airM
+      ? `${leg.t} · из ${airM[1].toUpperCase()}`
+      : `${leg.t} · ${leg.bus ? 'автобус' : leg.trn ? (leg.v && /TGV/i.test(leg.v) ? 'TGV+авто' : 'поезд') : 'авто'}`
+    : shortN((b.h && b.h.n) || b.n);
   const ownCnt = coreOwnCount(core, i);
   const wxIdAttr = tripId === 'eurotour' ? ` id="wx${i}"` : '';
+  const wxIco = WIc(normWxCode(b && b.wn));
+  const daysArr = b.days || [];
   return `<article class="card2 base-card" data-trip-id="${escH(tripId)}" data-c="${i + 1}" data-ctry="${cc}"><div class="chd"><div class="num numc" style="--cc:var(--c-${cc})">${i + 1}</div><div><div class="nm">${escH(b.n)}</div><div class="sub">${escH(b.c)} · ${escH(b.dt)}</div></div><div class="nts"><strong>${b.ni}</strong>${nw(b.ni)}</div></div>
-<div class="row dr2"><div>${svgI(arrIco)}<span><b class="v">${escH(arrTop)}</b><small>${escH(arrSub)}</small></span></div><div>${svgI('thr')}<span${wxIdAttr} data-wx-trip="${escH(tripId)}" data-wx-b="${i}"><b class="v">${escH(b.w)}</b><small>${escH(b.wn)}</small></span></div></div>
-<div class="dts dchips">${(b.days || []).map(d => `<button class="dtc dc${d.d === TD0 ? ' now' : ''}" data-day="${d.d}" aria-label="${escH(d.d)} · ${escH(d.t)} — на карте">${d.d.split('.')[0]}<small>${d.wd}</small></button>`).join('')}</div>
+<div class="row dr2"><div>${svgI(arrIco)}<span><b class="v">${escH(arrTop)}</b><small>${escH(arrSub)}</small></span></div><div>${wxIco}<span${wxIdAttr} data-wx-trip="${escH(tripId)}" data-wx-b="${i}"><b class="v">${escH(b.w)}</b><small>${escH(b.wn)}</small></span></div></div>
+<div class="dts dchips${daysArr.length >= 5 ? ' dts-5' : ''}">${daysArr.map(d => `<button class="dtc dc${d.d === TD0 ? ' now' : ''}" data-day="${d.d}" aria-label="${escH(d.d)} · ${escH(d.t)} — на карте">${d.d.split('.')[0]}<small>${d.wd}</small></button>`).join('')}</div>
 <div class="acts"><button class="btn btn-primary" data-sh="${i}" data-t="pl">Места <span>${ownCnt}</span></button><button class="btn btn-secondary" data-sh="${i}" data-t="days"><i class="ll">Расписание</i><i class="sl">План</i></button><button class="btn btn-secondary btn-icon" data-sh="${i}" data-t="home" aria-label="Жильё">${svgI('bed')}</button></div></article>`;
 }
 
@@ -1089,8 +1102,18 @@ export function initCards() {
     const shTab = sh && sh.dataset.t;
     const shLeg = sh && sh.dataset.leg;
     const isInteractiveChild = !!e.target.closest(
-      '[data-go],[data-lg],[data-day],[data-dsh],[data-sh],[data-guide],#offb,[data-off-trip],.elv,a'
+      'button,[data-go],[data-lg],[data-day],[data-dsh],[data-sh],[data-guide],#offb,[data-off-trip],.elv,a'
     );
+
+    if (
+      (S.DAY || S.LEGM) &&
+      cardEl &&
+      !e.target.closest('button,a,.elv,[data-xday],[data-seq],[data-dsh],[data-xleg],[data-gob],[data-sh],[data-guide]')
+    ) {
+      hidePop();
+      restoreViewBounds();
+      return;
+    }
 
     const ensureTrip = async (skipRender = false) => {
       if (clickedTrip && clickedTrip !== curTripId() && _railTripHandler) {
@@ -1100,19 +1123,28 @@ export function initCards() {
       }
     };
 
-    if (WIDE() && !S.DAY && !S.LEGM && cardEl && clickedC != null && !isInteractiveChild) {
+    if (!S.DAY && !S.LEGM && cardEl && clickedC != null && !isInteractiveChild) {
       if (clickedTrip && clickedTrip !== curTripId()) {
         await ensureTrip(true);
         focus(clickedC, true, false);
-        if (clickedC === 0) {
-          scrollRailToTrip(clickedTrip, { smooth: true });
+        if (WIDE()) {
+          if (clickedC === 0) {
+            scrollRailToTrip(clickedTrip, { smooth: true });
+          } else {
+            _railTargetTrip = clickedTrip;
+            _progRailUntil = Date.now() + 720;
+            toCard(cardEl, true);
+          }
         } else {
-          _railTargetTrip = clickedTrip;
-          _progRailUntil = Date.now() + 720;
           toCard(cardEl, true);
         }
       } else if (clickedC !== S.cur) {
         focus(clickedC, true, false);
+        if (!WIDE()) toCard(cardEl, true);
+      } else {
+        hidePop();
+        const bb = boundsForCard(clickedC, S.LEG);
+        if (bb && bb.isValid()) fly(bb, 14, true);
       }
     }
     if (g) {

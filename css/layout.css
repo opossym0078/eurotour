@@ -1,5 +1,37 @@
 /* ═══ Eurotour Layout Shell, Safe-Area Insets & Responsive Breakpoints ═══ */
 
+/* Circular radial View Transition for light/dark theme toggle (bare spec-compliant selectors;
+   static-literal WAAPI circle() in main.js keeps clip-path fast on GPU 120fps and CPU) */
+::view-transition-group(root) {
+  animation: none;
+}
+::view-transition-image-pair(root) {
+  isolation: auto;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) {
+  z-index: 1;
+}
+::view-transition-new(root) {
+  z-index: 2;
+}
+/* Suppress UI CSS transitions & live blurs while View Transition runs */
+html.theme-snap,
+html.theme-snap *,
+html.theme-snap *::before,
+html.theme-snap *::after {
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+}
+html.theme-snap #map {
+  will-change: transform;
+  contain: layout paint;
+}
+
 /* Transparent status-bar readability scrim (iOS + Android WebView --sat) */
 body::before {
   content: '';
@@ -29,7 +61,7 @@ html[data-theme=dark] #map {
 }
 
 /* Material 3 flat translucent floating surfaces */
-#top, #pop, #gps {
+#top, #pop > .pop-in, #gps {
   background: var(--lg-card);
   -webkit-backdrop-filter: var(--lg-blur);
   backdrop-filter: var(--lg-blur);
@@ -50,8 +82,12 @@ html[data-theme=dark] #map {
 }
 body.map-moving #top,
 body.map-moving #gps,
-body.map-moving #pop,
-body.map-moving #sheet {
+body.map-moving #pop > .pop-in,
+body.map-moving #sheet,
+html.theme-snap #top,
+html.theme-snap #gps,
+html.theme-snap #pop > .pop-in,
+html.theme-snap #sheet {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   background: var(--lg-moving);
@@ -275,24 +311,53 @@ html[data-theme=dark] #strip .sg.on .dy::before,
 html[data-theme=dark] .ib-strip .sg.on .dy::before {
   opacity: 1;
 }
+#strip .sg.has-sel .dy:not(.sel)::before,
+.ib-strip .sg.has-sel .dy:not(.sel)::before {
+  opacity: .46;
+  transform: scaleY(.42);
+}
+html[data-theme=dark] #strip .sg.has-sel .dy:not(.sel)::before,
+html[data-theme=dark] .ib-strip .sg.has-sel .dy:not(.sel)::before {
+  opacity: .46;
+}
 #strip .dy.past::before,
 .ib-strip .dy.past::before {
   opacity: .28;
 }
-#strip .dy.sel::before,
-.ib-strip .dy.sel::before {
+#strip .sg .dy.now::before,
+#strip .sg.on .dy.now::before,
+.ib-strip .sg .dy.now::before,
+.ib-strip .sg.on .dy.now::before {
+  top: 2px;
+  height: 12px;
   opacity: 1;
-  transform: scaleY(1);
-  border-radius: 99px;
-  outline: none;
-}
-#strip .dy.now::before,
-.ib-strip .dy.now::before {
-  opacity: 1;
-  transform: scaleY(1);
+  transform: none;
   border-radius: 99px;
   box-shadow: 0 0 0 1.5px var(--color-neutral-900);
   outline: none;
+}
+#strip .dy.sel,
+.ib-strip .dy.sel {
+  z-index: 2;
+}
+#strip .sg .dy.sel::before,
+#strip .sg.on .dy.sel::before,
+#strip .sg.has-sel .dy.sel::before,
+.ib-strip .sg .dy.sel::before,
+.ib-strip .sg.on .dy.sel::before,
+.ib-strip .sg.has-sel .dy.sel::before {
+  top: 2px;
+  height: 12px;
+  opacity: 1;
+  transform: none;
+  border-radius: 99px;
+  filter: brightness(1.1);
+  box-shadow: 0 0 0 1.5px var(--lg-card), 0 0 0 3px var(--color-neutral-900);
+  outline: none;
+}
+html[data-theme=dark] #strip .sg.has-sel .dy.sel::before,
+html[data-theme=dark] .ib-strip .sg.has-sel .dy.sel::before {
+  opacity: 1;
 }
 .dy:focus-visible {
   outline: 2px solid var(--color-accent);
@@ -406,39 +471,48 @@ body.sheet-open #cards > .trip-bar-inline {
   pointer-events: none;
 }
 
-/* Popover shell */
+/* Popover positioning shell (visual card + bloom animation live on #pop > .pop-in) */
 #pop {
   position: fixed;
   left: 16px;
   right: 16px;
   z-index: 6;
-  border-radius: 20px;
-  padding: 14px 16px;
   display: none;
   max-width: 460px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  overflow: visible;
+}
+#pop > .pop-in {
+  border-radius: 20px;
+  padding: 14px 16px;
   max-height: calc(100dvh - var(--cardsH, 220px) - var(--topH, 90px) - 24px);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: rgba(46, 32, 26, .22) transparent;
 }
-#pop::-webkit-scrollbar {
+#pop > .pop-in::-webkit-scrollbar {
   width: 5px;
 }
-#pop::-webkit-scrollbar-thumb {
+#pop > .pop-in::-webkit-scrollbar-thumb {
   background: rgba(46, 32, 26, .22);
   border-radius: 3px;
 }
-html[data-theme=dark] #pop {
+html[data-theme=dark] #pop > .pop-in {
   scrollbar-color: rgba(255, 255, 255, .2) transparent;
 }
-html[data-theme=dark] #pop::-webkit-scrollbar-thumb {
+html[data-theme=dark] #pop > .pop-in::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, .2);
 }
 #pop.on {
   display: block;
 }
-#pop:not(.on) {
+#pop:not(.on) > .pop-in {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
@@ -797,9 +871,6 @@ html[data-theme=dark] #pop::-webkit-scrollbar-thumb {
   .trip-bar-inline .btn-icon {
     width: 30px;
     height: 30px;
-  }
-  .card2 .nm {
-    font-size: 17px;
   }
   #top.has-today #todayBtn {
     padding: 0 8px;

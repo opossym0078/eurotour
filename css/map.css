@@ -6,12 +6,8 @@
 .leaflet-zoom-anim .leaflet-zoom-animated {
   transition: transform .36s cubic-bezier(.22, 1, .36, 1);
 }
-#map.trip-zoom-anim .leaflet-zoom-anim .leaflet-zoom-animated {
-  transition: transform .48s cubic-bezier(.25, .8, .25, 1);
-}
 @media (prefers-reduced-motion: reduce) {
-  .leaflet-zoom-anim .leaflet-zoom-animated,
-  #map.trip-zoom-anim .leaflet-zoom-anim .leaflet-zoom-animated {
+  .leaflet-zoom-anim .leaflet-zoom-animated {
     transition-duration: 0s;
   }
 }
@@ -628,6 +624,12 @@ html[data-theme=dark] .mpill {
   visibility: visible !important;
   font-weight: 700;
   z-index: 900 !important;
+}
+.leaflet-tooltip.lb.pop-hide-tip,
+.leaflet-tooltip.pop-hide-tip {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

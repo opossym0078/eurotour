@@ -69,6 +69,11 @@ export function schedDeclutter(delay = 0) {
   });
 }
 
+export function runDeclutterNow() {
+  cancelDeclutter();
+  if (S.map) declutter();
+}
+
 function setDir(t, d) {
   const tt = t.m.getTooltip();
   if (!tt || tt.options.direction === d) return;

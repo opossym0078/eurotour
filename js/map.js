@@ -55,7 +55,9 @@ let _lastPopX = null;
 let _lastPopY = null;
 let _mcRect = null;
 let _placePopRaf = 0;
+let _popAnimRaf = 0;
 let _popZoomAnim = false;
+let _popHiddenTipEl = null;
 let _suppressFlyForPop = false;
 let _pendingPrev = null;
 let _lastTrimZoom = null;
@@ -198,6 +200,14 @@ export function cancelTripFlight() {
     if (c) c.classList.remove('trip-zoom-anim');
     if (map._tripFlightActive) {
       map._tripFlightActive = false;
+      try {
+        if (_tileLayer && typeof _tileLayer._setView === 'function') {
+          _tileLayer._setView(map.getCenter(), map.getZoom(), false, false);
+        }
+      } catch (e) {}
+      try {
+        if (typeof map._moveEnd === 'function') map._moveEnd(true);
+      } catch (e) {}
       map.fire('flightend');
     }
   }
@@ -308,7 +318,7 @@ export function DRAW() {
   cancelRouteAnim();
 }
 
-function flushStaticCanvas() {
+export function flushStaticCanvas() {
   const rd = S.rdStatic;
   if (rd && rd._map && rd._redrawRequest && typeof rd._redraw === 'function') {
     try {
@@ -1159,11 +1169,11 @@ function buildHighlightPolylines(step, zoom, rOpt, hlCas, hlFg, hlOv, hlTrims) {
       ...rOpt,
       color: style.ov.color(),
       weight: style.ov.w + 0.2,
-      opacity: 0.85,
+      opacity: style.ov.op || 0.85,
       dashArray: style.ov.dash ? style.ov.dash.join(' ') : null,
       interactive: false,
       lineJoin: 'round',
-      lineCap: 'round'
+      lineCap: style.ov.cap || 'round'
     });
     hlOv.push(ov);
   } else if (style.dot) {
@@ -1622,6 +1632,15 @@ export function initMap() {
   map.on('move zoom', schedPlacePop);
   map.on('dragstart', cancelTripFlight);
   map.on('click', closePop);
+  const mc = map.getContainer && map.getContainer();
+  if (mc) {
+    const cancelOnInput = () => {
+      if (map._tripFlightActive) cancelTripFlight();
+    };
+    mc.addEventListener('mousedown', cancelOnInput, { passive: true });
+    mc.addEventListener('touchstart', cancelOnInput, { passive: true });
+    mc.addEventListener('wheel', cancelOnInput, { passive: true });
+  }
   zIco();
 
   if (document.fonts && document.fonts.ready) {
@@ -1700,12 +1719,9 @@ function glideMap(map, target, { anim = true, onDone = null } = {}) {
     paddingBottomRight: [28, S.cardsH + 20],
     maxZoom: maxZ
   };
-  const applyTarget = (doAnim, dur) => {
-    if (hasBb) {
-      map.fitBounds(target.bb, doAnim ? { ...o, animate: true, duration: dur } : { ...o, animate: false });
-    } else {
-      map.setView(dstCenter, dstZoom, doAnim ? { animate: true, duration: dur } : { animate: false });
-    }
+  const snapTarget = () => {
+    if (hasBb) map.fitBounds(target.bb, { ...o, animate: false });
+    else map.setView(dstCenter, dstZoom, { animate: false });
   };
 
   let dstCenter;
@@ -1721,190 +1737,177 @@ function glideMap(map, target, { anim = true, onDone = null } = {}) {
     dstCenter = L.latLng(target.center);
     dstZoom = target.zoom != null ? target.zoom : map.getZoom();
   }
+  dstZoom = Math.max(3, Math.min(18, dstZoom));
 
   stopMapAnim(map);
 
-  if (!anim || RM()) {
-    applyTarget(false, 0);
+  if (!anim || RM() || typeof map._move !== 'function' || typeof map._moveStart !== 'function') {
+    snapTarget();
     if (typeof onDone === 'function') onDone();
     return;
   }
 
   const curCenter = map.getCenter();
   const curZoom = map.getZoom();
-  const refZ = Math.min(curZoom, dstZoom);
-  const pxDist = map.project(curCenter, refZ).distanceTo(map.project(dstCenter, refZ));
-  const ms = map.getSize();
-  const visW = Math.max(220, ms.x - (S.SW || 0));
-  const visH = Math.max(220, ms.y - (S.topH || 0) - (S.cardsH || 0));
-  const viewSpan = Math.min(visW, visH);
+  const p0 = map.project(curCenter, curZoom);
+  const p1 = map.project(dstCenter, curZoom);
+  const dp = p1.subtract(p0);
+  const u1 = p1.distanceTo(p0);
   const dz = Math.abs(dstZoom - curZoom);
-  const distKm = hv([curCenter.lat, curCenter.lng], [dstCenter.lat, dstCenter.lng]);
 
-  // Already at target — settle without redundant transition
-  if (pxDist < 0.5 && dz < 1e-4) {
-    applyTarget(false, 0);
+  // Already at target — settle without redundant animation
+  if (u1 < 0.5 && dz < 1e-4) {
+    snapTarget();
     if (typeof onDone === 'function') onDone();
     return;
   }
 
-  // Regime 1: close on-screen neighbor -> single smooth GPU transition
-  if (pxDist < 0.55 * viewSpan && dz < 2.5 && distKm < 250) {
-    if (typeof onDone === 'function') {
-      const seq = ++_tripFlightSeq;
-      const ev = dz > 1e-4 ? 'zoomend' : 'moveend';
-      let tm = null;
-      const done = () => {
-        map.off(ev, done);
-        clearTimeout(tm);
-        tm = null;
-        if (seq !== _tripFlightSeq) return;
-        _tripFlightCleanup = null;
-        onDone();
-      };
-      _tripFlightCleanup = () => {
-        map.off(ev, done);
-        clearTimeout(tm);
-        tm = null;
-      };
-      map.once(ev, done);
-      tm = setTimeout(done, 460);
-    }
-    applyTarget(true, ANIM_DUR);
-    return;
-  }
+  const ms = map.getSize();
+  const visW = Math.max(240, ms.x - (S.SW || 0));
+  const visH = Math.max(240, ms.y - (S.topH || 0) - (S.cardsH || 0));
+  const w0 = Math.max(visW, visH);
+  const w1 = w0 * Math.pow(2, curZoom - dstZoom);
 
-  // Regime 2 (lateral arc) vs Regime 3 (large vertical zoom-out / zoom-in)
-  const lerpLL = (a, b, t) => L.latLng(a.lat + (b.lat - a.lat) * t, a.lng + (b.lng - a.lng) * t);
-  let bridgeZ;
-  let bridgeCenter;
-  const isLateralArc = pxDist >= 0.55 * viewSpan && !(dz >= 3.0 && pxDist < 1.6 * viewSpan);
-  if (isLateralArc) {
-    const spanBounds = L.latLngBounds([curCenter, dstCenter]);
-    const rawSpanZ = map.getBoundsZoom(
-      spanBounds,
-      false,
-      L.point((S.SW || 0) + 72, (S.topH || 0) + (S.cardsH || 0) + 72)
-    );
-    const minEndZ = Math.min(curZoom, dstZoom);
-    bridgeZ = Math.max(4.5, Math.min(minEndZ - 1.0, Math.floor(Math.min(rawSpanZ, minEndZ - 1.5) * 2) / 2));
-    const spanPadOpts = {
-      paddingTopLeft: [(S.SW ? 28 : 44) + S.SW, S.topH + 30],
-      paddingBottomRight: [28, S.cardsH + 20],
-      maxZoom: bridgeZ
+  // Choose continuous curve: short linear hop vs pure vertical zoom vs Van Wijk & Nuij (2003) parabolic straight-line
+  const isShortHop = u1 < 0.25 * Math.min(visW, visH) && dz < 1.5;
+  let durMs = 420;
+  let samplePose = null;
+  let apexCenter = null;
+  let apexZoom = Math.min(curZoom, dstZoom);
+
+  if (isShortHop) {
+    durMs = 420;
+    samplePose = t => {
+      const k = 1 - Math.pow(1 - t, 3);
+      const pt = p0.add(dp.multiplyBy(k));
+      return {
+        c: map.unproject(pt, curZoom),
+        z: Math.max(3, Math.min(18, curZoom + (dstZoom - curZoom) * k))
+      };
     };
-    const bcz =
-      typeof map._getBoundsCenterZoom === 'function'
-        ? map._getBoundsCenterZoom(spanBounds, spanPadOpts)
-        : { center: spanBounds.getCenter() };
-    bridgeCenter = L.latLng(bcz.center);
-  } else if (curZoom - dstZoom >= 2.5) {
-    bridgeZ = Math.max(dstZoom + 1.0, Math.min(curZoom - 1.0, Math.round(((curZoom + dstZoom) / 2) * 2) / 2));
-    bridgeCenter = lerpLL(curCenter, dstCenter, 0.3);
+  } else if (u1 < 1e-3) {
+    durMs = Math.max(680, Math.min(1100, Math.round(520 + dz * 95)));
+    samplePose = t => {
+      const k = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      return {
+        c: dstCenter,
+        z: Math.max(3, Math.min(18, curZoom + (dstZoom - curZoom) * k))
+      };
+    };
   } else {
-    bridgeZ = Math.max(curZoom + 1.0, Math.min(dstZoom - 1.0, Math.round(((curZoom + dstZoom) / 2) * 2) / 2));
-    bridgeCenter = lerpLL(curCenter, dstCenter, 0.85);
+    const rho = 1.42;
+    const rho2 = rho * rho;
+    const rho4 = rho2 * rho2;
+    const b0 = (w1 * w1 - w0 * w0 + rho4 * u1 * u1) / (2 * w0 * rho2 * u1);
+    const b1 = (w1 * w1 - w0 * w0 - rho4 * u1 * u1) / (2 * w1 * rho2 * u1);
+    const r0 = -Math.asinh(b0);
+    const r1 = -Math.asinh(b1);
+    const Sdist = (r1 - r0) / rho;
+
+    if (!Number.isFinite(Sdist) || Sdist <= 1e-6) {
+      durMs = 680;
+      samplePose = t => {
+        const k = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        const pt = p0.add(dp.multiplyBy(k));
+        return {
+          c: map.unproject(pt, curZoom),
+          z: Math.max(3, Math.min(18, curZoom + (dstZoom - curZoom) * k))
+        };
+      };
+    } else {
+      const coshR0 = Math.cosh(r0);
+      const sinhR0 = Math.sinh(r0);
+      durMs = Math.max(680, Math.min(1380, Math.round(480 + Sdist * 200)));
+
+      const sApex = Math.max(0, Math.min(Sdist, -r0 / rho));
+      const wApex = (w0 * coshR0) / Math.cosh(r0 + rho * sApex);
+      apexZoom = Math.max(3, Math.min(18, curZoom + Math.log2(w0 / wApex)));
+      const uApex = (w0 / rho2) * (coshR0 * Math.tanh(r0 + rho * sApex) - sinhR0);
+      const apexFrac = Math.max(0, Math.min(1, uApex / u1));
+      apexCenter = map.unproject(p0.add(dp.multiplyBy(apexFrac)), curZoom);
+
+      samplePose = t => {
+        const k = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        const s = k * Sdist;
+        const arg = r0 + rho * s;
+        const w = (w0 * coshR0) / Math.cosh(arg);
+        const u = (w0 / rho2) * (coshR0 * Math.tanh(arg) - sinhR0);
+        const frac = Math.max(0, Math.min(1, u / u1));
+        const pt = p0.add(dp.multiplyBy(frac));
+        return {
+          c: map.unproject(pt, curZoom),
+          z: Math.max(3, Math.min(18, curZoom + Math.log2(w0 / w)))
+        };
+      };
+    }
   }
 
   const seq = ++_tripFlightSeq;
-  const container = map.getContainer && map.getContainer();
-  map._tripFlightActive = true;
-  if (container) container.classList.add('trip-zoom-anim');
-
-  let stage1Ev = null;
-  let stage1Fn = null;
-  let stage1Timer = null;
-  let tileTl = null;
-  let tileFn = null;
-  let tileTimer = null;
-  let tileRaf = 0;
-  let stage2Ev = null;
-  let stage2Fn = null;
-  let stage2Timer = null;
-
-  const clearStage1 = () => {
-    if (stage1Ev && stage1Fn) map.off(stage1Ev, stage1Fn);
-    stage1Ev = null;
-    stage1Fn = null;
-    clearTimeout(stage1Timer);
-    stage1Timer = null;
-  };
-  const clearTileWait = () => {
-    if (tileTl && tileFn) tileTl.off('load', tileFn);
-    tileTl = null;
-    tileFn = null;
-    clearTimeout(tileTimer);
-    tileTimer = null;
-    if (tileRaf) {
-      cancelAnimationFrame(tileRaf);
-      tileRaf = 0;
-    }
-  };
-  const clearStage2 = () => {
-    if (stage2Ev && stage2Fn) map.off(stage2Ev, stage2Fn);
-    stage2Ev = null;
-    stage2Fn = null;
-    clearTimeout(stage2Timer);
-    stage2Timer = null;
-  };
+  let rafId = 0;
 
   _tripFlightCleanup = () => {
-    clearStage1();
-    clearTileWait();
-    clearStage2();
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
   };
 
-  const finishFlight = () => {
-    clearStage2();
+  map._tripFlightActive = true;
+  map._moveStart(true, false);
+
+  // Pre-warm apex overview tile level underneath current tiles so the flight corridor never shows grey voids
+  const apexTileZ = Math.round(apexZoom);
+  const curTileZ = Math.round(curZoom);
+  if (
+    apexCenter &&
+    apexTileZ < curTileZ &&
+    _tileLayer &&
+    typeof _tileLayer._setView === 'function' &&
+    typeof _tileLayer._setZoomTransforms === 'function'
+  ) {
+    try {
+      map._zoom = apexZoom;
+      _tileLayer._setView(apexCenter, apexTileZ, true, false);
+    } catch (e) {
+    } finally {
+      map._zoom = curZoom;
+      try {
+        const lv = _tileLayer._levels && _tileLayer._levels[apexTileZ];
+        if (lv && lv.el) lv.el.style.zIndex = '0';
+        _tileLayer._setZoomTransforms(curCenter, curZoom);
+      } catch (e) {}
+    }
+  }
+
+  const t0 = performance.now();
+  const step = now => {
+    rafId = 0;
     if (seq !== _tripFlightSeq) return;
+    const elapsed = Math.max(0, now - t0);
+    const t = Math.min(1, elapsed / durMs);
+
+    if (t < 1) {
+      const pose = samplePose(t);
+      map._move(pose.c, pose.z, { pinch: true });
+      rafId = requestAnimationFrame(step);
+      return;
+    }
+
     _tripFlightCleanup = null;
-    map._zoomDurMs = 0;
-    if (container) container.classList.remove('trip-zoom-anim');
+    map._move(dstCenter, dstZoom, { pinch: true });
+    try {
+      if (_tileLayer && typeof _tileLayer._setView === 'function') {
+        _tileLayer._setView(dstCenter, dstZoom, false, false);
+      }
+    } catch (e) {}
     map._tripFlightActive = false;
+    map._moveEnd(true);
     map.fire('flightend');
     if (typeof onDone === 'function') onDone();
     schedDeclutter(40);
   };
 
-  const startStage2 = () => {
-    clearTileWait();
-    if (seq !== _tripFlightSeq) return;
-    stage2Ev = Math.abs(dstZoom - map.getZoom()) > 1e-4 ? 'zoomend' : 'moveend';
-    stage2Fn = () => finishFlight();
-    map.once(stage2Ev, stage2Fn);
-    stage2Timer = setTimeout(finishFlight, 740);
-    map._zoomDurMs = 580;
-    applyTarget(true, 0.48);
-  };
-
-  const onStage1Done = () => {
-    clearStage1();
-    if (seq !== _tripFlightSeq) return;
-    queueMicrotask(() => {
-      if (seq !== _tripFlightSeq) return;
-      const tl = _tileLayer;
-      if (tl && typeof tl.isLoading === 'function' && !tl.isLoading()) {
-        tileRaf = requestAnimationFrame(() => {
-          tileRaf = 0;
-          startStage2();
-        });
-        return;
-      }
-      if (tl && typeof tl.once === 'function') {
-        tileTl = tl;
-        tileFn = () => startStage2();
-        tl.once('load', tileFn);
-      }
-      tileTimer = setTimeout(startStage2, 130);
-    });
-  };
-
-  stage1Ev = Math.abs(bridgeZ - curZoom) > 1e-4 ? 'zoomend' : 'moveend';
-  stage1Fn = () => onStage1Done();
-  map.once(stage1Ev, stage1Fn);
-  stage1Timer = setTimeout(onStage1Done, 700);
-  map._zoomDurMs = 540;
-  map.setView(bridgeCenter, bridgeZ, { animate: true, duration: 0.48 });
+  rafId = requestAnimationFrame(step);
 }
 
 export function fly(bb, mz, anim) {
@@ -2096,10 +2099,11 @@ function addStyledSeg(sg, fallbackCc, { lyrRoute, rOpt, on, hi, past, cls = '', 
     return;
   }
 
+  const isRail = kind === 'rail';
   const isMetro = kind === 'metro';
   const isBus = kind === 'bus';
-  const casW = on ? (isMetro || isBus ? 9.5 : 10) : 7;
-  const fgW = on ? (isMetro ? 4.6 : isBus ? 4.8 : 5.5) : hi ? 3.5 : 3;
+  const casW = on ? (isRail ? 10.5 : isMetro || isBus ? 9.5 : 10) : isRail ? 7.5 : 7;
+  const fgW = on ? (isRail ? 5.8 : isMetro ? 4.6 : isBus ? 4.8 : 5.5) : hi ? (isRail ? 4.0 : 3.5) : isRail ? 3.2 : 3;
   const dash = on && isBus ? '12 4' : null;
 
   const pw = hi
@@ -2148,7 +2152,20 @@ function addStyledSeg(sg, fallbackCc, { lyrRoute, rOpt, on, hi, past, cls = '', 
   }
 
   let ov = null;
-  if (on && isMetro) {
+  if (isRail && (on || (hi && !past))) {
+    ov = L.polyline(sg.p, {
+      ...cOpt,
+      color: DARK() ? '#1c1917' : '#fff',
+      weight: on ? 3.0 : hi ? 2.0 : 1.5,
+      opacity: on ? 0.92 : 0.85,
+      dashArray: on ? '8 8' : '6 6',
+      interactive: false,
+      lineJoin: 'round',
+      lineCap: 'butt',
+      className: cls
+    });
+    if (lyrRoute) ov.addTo(lyrRoute);
+  } else if (on && isMetro) {
     ov = L.polyline(sg.p, {
       ...cOpt,
       color: DARK() ? '#1c1917' : '#fff',
@@ -3727,6 +3744,50 @@ export function schedPlacePop() {
   });
 }
 
+function clearHiddenPopTip() {
+  if (_popHiddenTipEl) {
+    _popHiddenTipEl.classList.remove('pop-hide-tip');
+    _popHiddenTipEl = null;
+  }
+}
+
+function hidePopMarkerTip(ll) {
+  clearHiddenPopTip();
+  const groups = [S.lyrSights, S.lyrBases, S.lyrView];
+  let selTip = null;
+  let nearTip = null;
+  let nearD = 0.03;
+  for (const grp of groups) {
+    if (!grp || typeof grp.eachLayer !== 'function') continue;
+    grp.eachLayer(m => {
+      if (!m || typeof m.getTooltip !== 'function') return;
+      const tt = m.getTooltip();
+      const tel = tt && typeof tt.getElement === 'function' ? tt.getElement() : null;
+      if (!tel) return;
+      const mel = typeof m.getElement === 'function' ? m.getElement() : null;
+      if (!selTip && mel && mel.querySelector && mel.querySelector('.sel')) {
+        selTip = tel;
+        return;
+      }
+      if (ll && typeof m.getLatLng === 'function') {
+        const mll = m.getLatLng();
+        if (mll) {
+          const d = hv(ll, [mll.lat, mll.lng]);
+          if (d < nearD) {
+            nearD = d;
+            nearTip = tel;
+          }
+        }
+      }
+    });
+  }
+  const target = selTip || nearTip;
+  if (target) {
+    target.classList.add('pop-hide-tip');
+    _popHiddenTipEl = target;
+  }
+}
+
 export async function showPop(bi, si, opts = {}) {
   const seq = ++_popSeq;
   const tripSeq = getTripSeq();
@@ -3989,19 +4050,20 @@ export async function showPop(bi, si, opts = {}) {
     });
   }
 
-  if (S.SELT) map.removeLayer(S.SELT);
-  S.SELT = L.tooltip({
-    permanent: true,
-    direction: 'right',
-    offset: [16, 0],
-    className: 'lb ls sel'
-  })
-    .setLatLng(ll)
-    .setContent(title)
-    .addTo(map);
+  if (S.SELT) {
+    map.removeLayer(S.SELT);
+    S.SELT = null;
+  }
+  hidePopMarkerTip(ll);
 
   S.POPLL = ll;
   document.body.classList.add('pop-open');
+  if (_popAnimRaf) {
+    cancelAnimationFrame(_popAnimRaf);
+    _popAnimRaf = 0;
+  }
+  pop.classList.remove('pop-anim');
+  pop.style.visibility = 'hidden';
   if (!wasOpen) pop.classList.add('on');
   const closeBtn = pop.querySelector('.px, .x');
   if (closeBtn) closeBtn.onclick = closePop;
@@ -4013,7 +4075,25 @@ export async function showPop(bi, si, opts = {}) {
       if (!body) return;
       const next = moreBtn.getAttribute('aria-expanded') !== 'true';
       moreBtn.setAttribute('aria-expanded', next ? 'true' : 'false');
+      body.classList.remove('pop-more-open');
       body.hidden = !next;
+      if (next) {
+        let d = 0;
+        body.querySelectorAll('.pop-row').forEach(row => {
+          const ri = row.querySelector('.pop-ri');
+          const rt = row.querySelector('.pop-rt');
+          const rn = row.querySelector('.pop-rn');
+          const dRow = Math.min(300, d);
+          if (ri) ri.style.setProperty('--pop-d', dRow + 'ms');
+          if (rt) rt.style.setProperty('--pop-d', dRow + 'ms');
+          d += 50;
+          if (rn) {
+            rn.style.setProperty('--pop-d', Math.min(300, d) + 'ms');
+            d += 50;
+          }
+        });
+        if (!RM()) body.classList.add('pop-more-open');
+      }
       const lbl = moreBtn.querySelector('.pop-more-l');
       if (lbl) lbl.textContent = next ? 'Свернуть' : 'Подробнее';
       refreshPopMetrics();
@@ -4025,6 +4105,8 @@ export async function showPop(bi, si, opts = {}) {
   const H = innerHeight;
   let cx;
   let cy;
+  let tx = 0;
+  let ty = 0;
   if (!_mcRect) _mcRect = map.getContainer().getBoundingClientRect();
 
   if (WIDE()) {
@@ -4034,37 +4116,107 @@ export async function showPop(bi, si, opts = {}) {
     const l = S.SW + 20;
     cx = (l + W) / 2;
     cy = Math.max(S.topH + 40, (S.topH + H) / 2 - (_popH + 26) / 2);
-    const tx = Math.min(W - _popW - 10, Math.max(S.SW + 20, cx - _popW / 2));
-    const ty = Math.min(H - _popH - 10, Math.max(S.topH + 10, cy + 24));
+    tx = Math.min(W - _popW - 10, Math.max(S.SW + 20, cx - _popW / 2));
+    ty = Math.min(H - _popH - 10, Math.max(S.topH + 10, cy + 24));
     _lastPopX = null;
     _lastPopY = null;
     setDesktopPopPos(pop, tx, ty);
   } else {
     const pr = applyMobilePopPosition(pop);
+    tx = pr.left;
+    ty = pr.top;
     cx = W / 2;
     cy = (S.topH + pr.top) / 2;
   }
 
+  const setPopOrigin = (pinX, pinY, popL, popT, popW) => {
+    const popIn = pop.querySelector('.pop-in');
+    const ox = Math.max(12, Math.min(Math.max(12, popW - 12), pinX - popL));
+    const oy = pinY - popT;
+    pop.style.transformOrigin = '';
+    if (popIn) popIn.style.transformOrigin = `${Math.round(ox)}px ${Math.round(oy)}px`;
+  };
+
+  let popRevealed = false;
+  const revealPop = fromLivePin => {
+    if (popRevealed || seq !== _popSeq || !pop.classList.contains('on') || !S.POPLL) return;
+    popRevealed = true;
+    if (fromLivePin) {
+      _mcRect = map.getContainer().getBoundingClientRect();
+      const pt = map.latLngToContainerPoint(S.POPLL);
+      const pinX = _mcRect.left + pt.x;
+      const pinY = _mcRect.top + pt.y;
+      if (WIDE()) {
+        placePop();
+        setPopOrigin(pinX, pinY, _lastPopX != null ? _lastPopX : tx, _lastPopY != null ? _lastPopY : ty, _popW || 320);
+      } else {
+        const pr2 = applyMobilePopPosition(pop);
+        setPopOrigin(pinX, pinY, pr2.left, pr2.top, pr2.width || 320);
+      }
+    } else {
+      setPopOrigin(cx, cy, tx, ty, _popW || 320);
+    }
+    if (RM()) {
+      pop.style.visibility = '';
+      return;
+    }
+    _popAnimRaf = requestAnimationFrame(() => {
+      _popAnimRaf = 0;
+      if (seq !== _popSeq || !pop.classList.contains('on')) return;
+      pop.style.visibility = '';
+      pop.classList.add('pop-anim');
+    });
+  };
+
   const z = Math.max(map.getZoom(), 14);
   const p = map.project(S.POPLL, z).subtract([cx - _mcRect.left - _mcRect.width / 2, cy - _mcRect.top - _mcRect.height / 2]);
   const targetCenter = map.unproject(p, z);
+  const curZoom = map.getZoom();
+  const refZ = Math.min(curZoom, z);
+  const pxDist = map.project(map.getCenter(), refZ).distanceTo(map.project(targetCenter, refZ));
+  const ms = map.getSize();
+  const visW = Math.max(240, ms.x - (S.SW || 0));
+  const visH = Math.max(240, ms.y - (S.topH || 0) - (S.cardsH || 0));
+  const viewSpan = Math.min(visW, visH);
+  const dz = Math.abs(z - curZoom);
+  const isLongFly = !RM() && (pxDist >= 0.35 * viewSpan || dz >= 1.5);
+
   if (RM()) {
     _popZoomAnim = false;
     glideMap(map, { center: targetCenter, zoom: z }, { anim: false });
-    if (WIDE()) placePop();
+    revealPop(true);
     schedDeclutter(0);
-  } else {
+  } else if (isLongFly) {
     _popZoomAnim = true;
+    const onFlightSettled = () => {
+      if (seq !== _popSeq) return;
+      _popZoomAnim = false;
+      revealPop(true);
+    };
     glideMap(
       map,
       { center: targetCenter, zoom: z },
       {
         anim: true,
         onDone: () => {
-          if (_popZoomAnim) {
-            _popZoomAnim = false;
-            if (WIDE() && S.POPLL) placePop();
-          }
+          map.off('flightend', onFlightSettled);
+          onFlightSettled();
+        }
+      }
+    );
+    if (!popRevealed && map._tripFlightActive) {
+      map.once('flightend', onFlightSettled);
+    }
+  } else {
+    _popZoomAnim = false;
+    revealPop(true);
+    glideMap(
+      map,
+      { center: targetCenter, zoom: z },
+      {
+        anim: true,
+        onDone: () => {
+          if (WIDE() && S.POPLL) placePop();
         }
       }
     );
@@ -4082,13 +4234,22 @@ export function hidePop() {
     cancelAnimationFrame(_placePopRaf);
     _placePopRaf = 0;
   }
+  if (_popAnimRaf) {
+    cancelAnimationFrame(_popAnimRaf);
+    _popAnimRaf = 0;
+  }
   const pop = $('#pop');
   document.body.classList.remove('pop-open');
+  clearHiddenPopTip();
   selDn(null);
   if (pop) {
     delete pop.dataset.vp;
-    pop.classList.remove('on');
+    pop.classList.remove('on', 'pop-anim');
+    pop.style.visibility = '';
+    pop.style.transformOrigin = '';
     pop.style.transform = '';
+    const popIn = pop.querySelector('.pop-in');
+    if (popIn) popIn.style.transformOrigin = '';
     clearMobilePopInline(pop);
   }
   S.POPLL = null;
@@ -4105,9 +4266,5 @@ export function hidePop() {
 }
 
 export function closePop() {
-  const pv = S.PREV;
   hidePop();
-  if (pv && S.map) {
-    glideMap(S.map, { center: pv.c, zoom: pv.z }, { anim: true });
-  }
 }

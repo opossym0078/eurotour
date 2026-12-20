@@ -166,23 +166,33 @@ function styleForSeg(sg, fallbackCc, past) {
       colorForEdge: edgeIdx => grey || CC(edgeCcForSeg(sg, edgeIdx, fallbackCc))
     };
   }
+  const isRail = kind === 'rail';
   const isMetro = kind === 'metro';
   const isBus = kind === 'bus';
   return {
     mode: kind,
-    casW: isMetro || isBus ? 9.5 : 10,
+    casW: isRail ? 10.5 : isMetro || isBus ? 9.5 : 10,
     casOp: 1,
-    fgW: isMetro ? 4.6 : isBus ? 4.8 : 5.5,
+    fgW: isRail ? 5.8 : isMetro ? 4.6 : isBus ? 4.8 : 5.5,
     fgOp: past ? 0.6 : 1,
     dash: isBus ? [12, 4] : null,
-    ov: isMetro
+    ov: isRail
       ? {
           color: () => (DARK() ? '#1c1917' : '#fff'),
-          w: 1.5,
-          op: 0.75,
-          dash: [4, 5]
+          w: 3.0,
+          op: 0.92,
+          dash: [8, 8],
+          cap: 'butt'
         }
-      : null,
+      : isMetro
+        ? {
+            color: () => (DARK() ? '#1c1917' : '#fff'),
+            w: 1.5,
+            op: 0.75,
+            dash: [4, 5],
+            cap: 'round'
+          }
+        : null,
     dot: null,
     colorForEdge: edgeIdx => grey || CC(edgeCcForSeg(sg, edgeIdx, fallbackCc))
   };
@@ -568,8 +578,8 @@ function strokeForeground(ctx, step, dEnd, boost = false) {
     ctx.save();
     ctx.strokeStyle = style.ov.color();
     ctx.lineWidth = boost ? style.ov.w + 0.2 : style.ov.w;
-    ctx.globalAlpha = boost ? 0.85 : style.ov.op;
-    ctx.lineCap = 'round';
+    ctx.globalAlpha = boost ? Math.max(0.85, style.ov.op) : style.ov.op;
+    ctx.lineCap = style.ov.cap || 'round';
     ctx.lineJoin = 'round';
     ctx.setLineDash(style.ov.dash || []);
     ctx.lineDashOffset = 0;
@@ -1205,7 +1215,7 @@ export function animateRoutePlan(
     map.off('moveend', onEarlyMoveEnd);
     if (map._tripFlightActive) {
       map.once('flightend', onMoveEnd);
-      tm2 = setTimeout(run, 1700);
+      tm2 = setTimeout(run, 1900);
       return;
     }
     const flyActive = !!(map._animatingZoom || (map._panAnim && map._panAnim._inProgress));

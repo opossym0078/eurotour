@@ -196,6 +196,72 @@ export function nowLine(k) {
   return `<b>Сейчас</b>${clnR(r[i][1])}${nx ? ` <span>· далее ${nx[0]} ${clnR(nx[1])}</span>` : ''}`;
 }
 
+const CHK_CACHE = 'eurotour-user-state';
+const chkCacheUrl = key => `https://state.local/chk/${encodeURIComponent(key)}`;
+const _chkMem = new Map();
+
+function parseChkJson(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const obj = JSON.parse(raw);
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function loadNativePref(key, fb) {
+  try {
+    const app = window.EurotourApp;
+    if (!app || typeof app.loadPref !== 'function') return null;
+    const v = app.loadPref(key);
+    if (v && typeof v === 'string') return v;
+    if (fb) {
+      const fv = app.loadPref(fb);
+      if (fv && typeof fv === 'string') return fv;
+    }
+  } catch (e) {}
+  return null;
+}
+
+function saveNativePref(key, json) {
+  try {
+    const app = window.EurotourApp;
+    if (app && typeof app.savePref === 'function') app.savePref(key, json);
+  } catch (e) {}
+}
+
+function saveCachePref(key, json) {
+  try {
+    if (typeof caches === 'undefined' || !caches || typeof caches.open !== 'function') return;
+    caches
+      .open(CHK_CACHE)
+      .then(c =>
+        c.put(
+          chkCacheUrl(key),
+          new Response(json, { headers: { 'content-type': 'application/json; charset=utf-8' } })
+        )
+      )
+      .catch(() => {});
+  } catch (e) {}
+}
+
+async function loadCachePref(key, fb) {
+  try {
+    if (typeof caches === 'undefined' || !caches || typeof caches.open !== 'function') return null;
+    const c = await caches.open(CHK_CACHE);
+    for (const k of fb ? [key, fb] : [key]) {
+      if (!k) continue;
+      const res = await c.match(chkCacheUrl(k));
+      if (res) {
+        const txt = await res.text();
+        if (txt) return txt;
+      }
+    }
+  } catch (e) {}
+  return null;
+}
+
 function chkKeys() {
   const t = S.TRIP;
   return [(t && t.chkKey) || 'eurotour_chk_v3', t ? t.chkFallback : 'alps_chk_v3'];
@@ -203,11 +269,23 @@ function chkKeys() {
 
 function chkState() {
   const [key, fb] = chkKeys();
-  try {
-    return JSON.parse(lsGet(key, fb) || '{}');
-  } catch (e) {
-    return {};
+  const raw = lsGet(key, fb);
+  if (raw != null) {
+    const parsed = parseChkJson(raw);
+    if (parsed) {
+      _chkMem.set(key, { ...parsed });
+      return parsed;
+    }
   }
+  if (_chkMem.has(key)) return { ..._chkMem.get(key) };
+  const nat = loadNativePref(key, fb);
+  const parsed = parseChkJson(nat);
+  if (parsed) {
+    _chkMem.set(key, { ...parsed });
+    lsSet(key, JSON.stringify(parsed));
+    return parsed;
+  }
+  return {};
 }
 
 function setChk(id, v) {
@@ -215,7 +293,63 @@ function setChk(id, v) {
   const s = chkState();
   if (v) s[id] = 1;
   else delete s[id];
-  lsSet(key, JSON.stringify(s));
+  _chkMem.set(key, { ...s });
+  const json = JSON.stringify(s);
+  lsSet(key, json);
+  saveNativePref(key, json);
+  saveCachePref(key, json);
+}
+
+export async function restoreChecklistBackups(trips = S.TRIPS) {
+  const pairs = [];
+  const seen = new Set();
+  const addPair = (k, fb) => {
+    if (!k || seen.has(k)) return;
+    seen.add(k);
+    pairs.push([k, fb || null]);
+  };
+  (trips || []).forEach(t => {
+    if (t && t.chkKey) addPair(t.chkKey, t.chkFallback);
+  });
+  addPair('eurotour_chk_v3', 'alps_chk_v3');
+
+  let restoredAny = false;
+  for (const [key, fb] of pairs) {
+    const existing = lsGet(key, fb);
+    const existingParsed = parseChkJson(existing);
+    if (existingParsed) {
+      const json = JSON.stringify(existingParsed);
+      _chkMem.set(key, { ...existingParsed });
+      if (lsGet(key, null) == null) lsSet(key, json);
+      if (!loadNativePref(key, null)) saveNativePref(key, json);
+      const cached = await loadCachePref(key, null);
+      if (!cached) saveCachePref(key, json);
+      continue;
+    }
+    let backupRaw = loadNativePref(key, fb);
+    let parsed = parseChkJson(backupRaw);
+    if (!parsed) {
+      backupRaw = await loadCachePref(key, fb);
+      parsed = parseChkJson(backupRaw);
+    }
+    if (lsGet(key, fb) != null || _chkMem.has(key)) continue;
+    if (parsed) {
+      const json = JSON.stringify(parsed);
+      _chkMem.set(key, { ...parsed });
+      lsSet(key, json);
+      saveNativePref(key, json);
+      saveCachePref(key, json);
+      restoredAny = true;
+    }
+  }
+
+  if (restoredAny) {
+    const sh = $('#sheet');
+    if (sh && sh.classList.contains('on') && S.SGUIDE && S.GTAB === 'chk') {
+      renderGuide();
+    }
+  }
+  return restoredAny;
 }
 
 function setSheetTabs(mode) {
@@ -484,7 +618,7 @@ function sDay(bi, d, { hideHead = false } = {}) {
           ? 'вылет · ' + S.TRIP.overview.outSub
           : 'вылет'
         : mv
-          ? 'переезд · ночь: ' + shortN(b.n)
+          ? 'переезд · база: ' + shortN(b.n)
           : 'база: ' + shortN(b.n)) +
     ' · закат ' +
     ss;

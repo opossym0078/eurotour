@@ -87,6 +87,18 @@ export const WI = c =>
 
 export const WIc = c => WI(c).replace(/style="[^"]*"/, 'class="ic"');
 
+export function normWxCode(wn) {
+  const s = String(wn || '').toLowerCase();
+  if (/гроз/.test(s)) return 95;
+  if (/снег|сугроб|метел/.test(s)) return 71;
+  if (/дожд|морос|сыро|ливн/.test(s)) return 61;
+  if (/туман|дымк/.test(s)) return 45;
+  if (/много солнца|ясно/.test(s)) return 0;
+  if (/солн[ечц]/.test(s)) return 1;
+  if (/облач|пасмур/.test(s)) return 3;
+  return 2;
+}
+
 const SYM = s =>
   /thunder/.test(s)
     ? 95
@@ -167,7 +179,7 @@ export function dayWx(i, d) {
   const f = fmtD(S.WX.b[i], iso(d));
   const m = isEuro && MT[i] && S.WX.m && fmtD(S.WX.m[i], iso(d));
   if (!f) return '';
-  return `<div class="sdw">${svgI('thr')}<span><b>${f.mx}° / ${f.mn}°</b> ${f.c}${f.p != null ? ` · осадки ${f.p}` : ''}${m ? `<br><small>${MT[i].n} (${MT[i].el} м): ${m.mx}° / ${m.mn}°, ${m.c}</small>` : ''}</span></div>`;
+  return `<div class="sdw">${WIc(f.w)}<span><b>${f.mx}° / ${f.mn}°</b> ${f.c}${f.p != null ? ` · осадки ${f.p}` : ''}${m ? `<br><small>${MT[i].n} (${MT[i].el} м): ${m.mx}° / ${m.mn}°, ${m.c}</small>` : ''}</span></div>`;
 }
 
 export function srcLinks(i) {
@@ -222,14 +234,22 @@ function paintTripWx(trip, wxObj) {
     const mn = Math.min(...all.map(x => x.mn));
     const html =
       isTodayBase
-        ? `<b>сегодня ${f.mx}° / ${f.mn}°</b><small>${f.c}</small>`
-        : `<b>${mn === mx ? mx : `${mn}…${mx}`}°</b><small>${f.c}</small>`;
+        ? `<b class="v">сегодня ${f.mx}° / ${f.mn}°</b><small>${f.c}</small>`
+        : `<b class="v">${mn === mx ? mx : `${mn}…${mx}`}°</b><small>${f.c}</small>`;
 
+    const updateTile = el => {
+      if (!el) return;
+      el.innerHTML = html;
+      const prev = el.previousElementSibling;
+      if (prev && (prev.tagName === 'svg' || prev.tagName === 'SVG' || prev.hasAttribute('data-wx-ic'))) {
+        prev.outerHTML = WIc(f.w);
+      }
+    };
     const scoped = document.querySelector(`[data-wx-trip="${trip.id}"][data-wx-b="${i}"]`);
-    if (scoped) scoped.innerHTML = html;
+    updateTile(scoped);
     if (isActive) {
       const legacy = $('#wx' + i);
-      if (legacy && legacy !== scoped) legacy.innerHTML = html;
+      if (legacy && legacy !== scoped) updateTile(legacy);
     }
   });
 }

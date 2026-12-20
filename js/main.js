@@ -34,6 +34,7 @@ import {
   flyTrip,
   render,
   renderEndLeg,
+  flushStaticCanvas,
   renderViewpoints,
   syncVpBtn,
   toggleViewpoints,
@@ -41,7 +42,15 @@ import {
   refreshPopMetrics,
   placePop
 } from './map.js';
-import { openGuide, closeSheet, resetSheetCache, initSheetEvents, syncScheduleMode } from './ui-sheet.js';
+import {
+  openGuide,
+  closeSheet,
+  resetSheetCache,
+  initSheetEvents,
+  syncScheduleMode,
+  restoreChecklistBackups
+} from './ui-sheet.js';
+import { runDeclutterNow } from './declutter.js';
 import {
   CI,
   initStrip,
@@ -61,7 +70,7 @@ import {
 } from './ui-cards.js';
 import { initWeather, paintWx } from './weather.js';
 import { initGps } from './gps.js';
-import { initOffline, resetOfflineForTrip, updOff } from './offline.js';
+import { initOffline, resetOfflineForTrip, updOff, scheduleBgPreload } from './offline.js';
 
 // Global error safety boundary (graceful toast, throttled, never silent crash)
 let _lastErrToast = 0;
@@ -112,6 +121,76 @@ function eurotourBack() {
 }
 
 window.EurotourBack = eurotourBack;
+
+let _activeThemeVt = null;
+function toggleThemeAt(btn) {
+  if (!window.__thm) return;
+  const next = DARK() ? 'light' : 'dark';
+  const root = document.documentElement;
+  if (RM() || typeof document.startViewTransition !== 'function') {
+    window.__thm.set(next);
+    return;
+  }
+  if (_activeThemeVt && typeof _activeThemeVt.skipTransition === 'function') {
+    try {
+      _activeThemeVt.skipTransition();
+    } catch (e) {}
+  }
+  const targetBtn =
+    btn && typeof btn.getBoundingClientRect === 'function' && btn.getBoundingClientRect().width > 0
+      ? btn
+      : $('#themeBtn');
+  const r =
+    targetBtn && typeof targetBtn.getBoundingClientRect === 'function' ? targetBtn.getBoundingClientRect() : null;
+  const vw = Math.max(root.clientWidth || 0, innerWidth || 0);
+  const vh = Math.max(root.clientHeight || 0, innerHeight || 0);
+  const hasRect = !!(r && r.width > 0 && r.height > 0);
+  const cx = hasRect ? r.left + r.width / 2 : vw - 40;
+  const cy = hasRect ? r.top + r.height / 2 : 40;
+  const endR = Math.hypot(Math.max(cx, vw - cx), Math.max(cy, vh - cy)) + 2;
+  const xS = cx.toFixed(1) + 'px';
+  const yS = cy.toFixed(1) + 'px';
+  const rS = endR.toFixed(1) + 'px';
+  root.style.setProperty('--vt-x', xS);
+  root.style.setProperty('--vt-y', yS);
+  root.style.setProperty('--vt-r', rS);
+  let vt;
+  try {
+    vt = document.startViewTransition(() => {
+      root.classList.add('theme-snap');
+      window.__thm.set(next);
+    });
+  } catch (e) {
+    root.classList.remove('theme-snap');
+    window.__thm.set(next);
+    return;
+  }
+  _activeThemeVt = vt;
+  vt.ready
+    .then(() => {
+      if (_activeThemeVt !== vt) return;
+      root.animate(
+        {
+          clipPath: [`circle(0px at ${xS} ${yS})`, `circle(${rS} at ${xS} ${yS})`]
+        },
+        {
+          duration: 540,
+          easing: 'cubic-bezier(.4, 0, .2, 1)',
+          pseudoElement: '::view-transition-new(root)',
+          fill: 'both'
+        }
+      );
+    })
+    .catch(() => {});
+  vt.finished
+    .finally(() => {
+      if (_activeThemeVt === vt) {
+        _activeThemeVt = null;
+        root.classList.remove('theme-snap');
+      }
+    })
+    .catch(() => {});
+}
 
 function applyTheme() {
   const d = DARK();
@@ -337,7 +416,7 @@ function initInlineBarEvents() {
       e.stopPropagation();
 
       if (act === 'theme') {
-        if (window.__thm) window.__thm.set(DARK() ? 'light' : 'dark');
+        toggleThemeAt(ctrl);
         return;
       }
 
@@ -388,7 +467,7 @@ function initInteractions() {
       'pointerdown',
       e => {
         const el = e.target.closest('.btn,.dtc,.x,.tabs button,.pl');
-        if (!el || el.disabled) return;
+        if (!el || el.disabled || el.id === 'themeBtn' || el.dataset.ib === 'theme') return;
         const r = el.getBoundingClientRect();
         const s = Math.hypot(r.width, r.height) * 2;
         const sp = document.createElement('span');
@@ -577,6 +656,7 @@ async function boot() {
   }
   if (!trips || !trips.length) trips = [FALLBACK_TRIP];
   S.TRIPS = trips;
+  restoreChecklistBackups(trips).catch(() => {});
 
   const auto = resolveAutoTrip(trips);
   S.ACTIVE_TODAY_TRIP = auto.activeTrip;
@@ -609,13 +689,13 @@ async function boot() {
     syncInlineBar();
     if (!isSingleBase() && S.LEGM === D.B.length) renderEndLeg(false);
     else render(false);
+    flushStaticCanvas();
+    runDeclutterNow();
   });
 
   const themeBtn = $('#themeBtn');
   if (themeBtn) {
-    themeBtn.onclick = () => {
-      if (window.__thm) window.__thm.set(DARK() ? 'light' : 'dark');
-    };
+    themeBtn.onclick = () => toggleThemeAt(themeBtn);
   }
 
   const fitBtn = $('#fitBtn');
@@ -689,7 +769,10 @@ async function boot() {
   // Kick off background lazy preloads AFTER first map paint (basemap.json loads ONLY if offline/tileerror)
   requestAnimationFrame(() => {
     setTimeout(() => {
-      if (bootSeq === getTripSeq()) kickLazyPreloads(initialTrip, bootSeq);
+      if (bootSeq === getTripSeq()) {
+        kickLazyPreloads(initialTrip, bootSeq);
+        scheduleBgPreload(5000);
+      }
     }, 0);
   });
 }

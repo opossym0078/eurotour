@@ -1,4 +1,4 @@
-// Eurotour · Service Worker registration, A2HS prompt & lazy offline tile pre-cache
+// Eurotour · Service Worker registration, A2HS prompt & chunked offline tile pre-cache
 
 import { S, lsGet, lsSet, showToast } from './state.js';
 import { rtSegs, daySegs } from './geo.js';
@@ -11,15 +11,28 @@ const SWOK =
 
 const TKEY = (st, z, x, y) => `https://t.local/${st}/${z}/${x}/${y}`;
 const STATIC_ESTIMATE_MB = 43;
+const BG_CHUNK_SIZE = 8;
+const BG_TILE_PACE_MS = 650;
+const BG_CHUNK_BREATHER_MS = 2200;
+const BG_COOLDOWN_MS = 600000;
+const MANUAL_TILE_PACE_MS = 420;
+const MAX_CONSEC_FAIL = 5;
 
 const LIST_BY_TRIP = new Map();
+const IN_FLIGHT = new Set();
 let RUN = false;
 let RUN_TRIP_ID = null;
+let RUN_MODE = null; // 'bg' | 'manual' | null
 let done = 0;
+let cursorIdx = 0;
 let bytes = 0;
 let fail = 0;
 let _offRunSeq = 0;
 let _offInited = false;
+let _bgTimer = null;
+let _bgCooldownUntil = 0;
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function offMeta(tripId = null) {
   const t = (tripId && Array.isArray(S.TRIPS) && S.TRIPS.find(x => x.id === tripId)) || S.TRIP;
@@ -31,12 +44,38 @@ function offMeta(tripId = null) {
   };
 }
 
+function curTileInfo() {
+  return S.curTile ? S.curTile() : { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', st: 'osm', sd: 'abc' };
+}
+
+function readOffState(meta) {
+  try {
+    return JSON.parse(lsGet(meta.key, meta.fallback) || 'null');
+  } catch (e) {
+    return null;
+  }
+}
+
+function writeOffState(meta, stObj) {
+  try {
+    lsSet(meta.key, JSON.stringify(stObj));
+  } catch (e) {}
+}
+
+function isTripFull(sv, st) {
+  return !!(sv && sv.full && (!sv.st || sv.st === st));
+}
+
 export function resetOfflineForTrip() {
+  clearTimeout(_bgTimer);
+  _bgTimer = null;
   RUN = false;
   RUN_TRIP_ID = null;
+  RUN_MODE = null;
   ++_offRunSeq;
   LIST_BY_TRIP.clear();
   done = 0;
+  cursorIdx = 0;
   bytes = 0;
   fail = 0;
   updOff();
@@ -49,7 +88,7 @@ const mb = b =>
     ? (b / 1048576).toFixed(b >= 1e8 ? 0 : 1).replace('.', ',') + ' МБ'
     : Math.max(1, Math.round(b / 1024)) + ' КБ';
 
-// Computed lazily ONLY when user taps the offline download button
+// Zoom-ordered deduplicated tile list (z=5 -> 15 so overview & corridor flyover tiles load first)
 function tileList(tripId = null) {
   const meta = offMeta(tripId);
   const cached = LIST_BY_TRIP.get(meta.id);
@@ -127,7 +166,12 @@ function tileList(tripId = null) {
     box(p[0], p[1], 1.0, 14);
     box(p[0], p[1], 0.6, 15);
   });
-  const list = [...set];
+
+  const list = [...set].sort((a, b) => {
+    const pa = a.split('/');
+    const pb = b.split('/');
+    return (+pa[0] - +pb[0]) || (+pa[1] - +pb[1]) || (+pa[2] - +pb[2]);
+  });
   LIST_BY_TRIP.set(meta.id, list);
   return list;
 }
@@ -145,10 +189,8 @@ function paintOffBtn(el) {
   const pctEl = el.querySelector('.off-pct');
   const meta = offMeta(tripId);
   const cachedList = LIST_BY_TRIP.get(meta.id) || null;
-  let sv = null;
-  try {
-    sv = JSON.parse(lsGet(meta.key, meta.fallback) || 'null');
-  } catch (e) {}
+  const st = curTileInfo().st;
+  const sv = readOffState(meta);
 
   el.classList.remove('done', 'run', 'paused');
   el.removeAttribute('aria-pressed');
@@ -166,16 +208,16 @@ function paintOffBtn(el) {
     return;
   }
 
-  if (sv && sv.full) {
+  if (isTripFull(sv, st)) {
     el.classList.add('done');
     el.setAttribute('aria-pressed', 'true');
     el.style.setProperty('--p', '100%');
     if (pctEl) pctEl.textContent = '';
-    const lbl = `Карта сохранена для офлайна (${mb(sv.b)}${sv.fail ? ` · ${sv.fail} ошиб.` : ''})`;
+    const lbl = `Карта сохранена для офлайна (${mb(sv.b || meta.estMb * 1048576)}${sv.fail ? ` · ${sv.fail} ошиб.` : ''})`;
     el.title = lbl;
     el.setAttribute('aria-label', lbl);
-  } else if (sv && sv.n) {
-    const pct = Math.min(100, Math.max(0, (sv.done / sv.n) * 100));
+  } else if (sv && sv.n && (sv.done > 0 || sv.idx > 0)) {
+    const pct = Math.min(100, Math.max(0, ((sv.done || sv.idx) / sv.n) * 100));
     const pctInt = Math.floor(pct);
     el.classList.add('paused');
     el.style.setProperty('--p', pct.toFixed(1) + '%');
@@ -200,61 +242,184 @@ export function updOff() {
   for (let i = 0; i < btns.length; i++) paintOffBtn(btns[i]);
 }
 
-export async function offToggle(tripId = null) {
-  const meta = offMeta(tripId);
-  if (RUN && RUN_TRIP_ID === meta.id) {
-    RUN = false;
-    RUN_TRIP_ID = null;
-    updOff();
-    return;
-  }
+function canBgRun() {
   const native = isNativeApp();
+  if (!native && (!SWOK || !('caches' in window))) return false;
+  if (document.hidden || navigator.onLine === false) return false;
+  if (Date.now() < _bgCooldownUntil) return false;
+  const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  if (conn) {
+    if (conn.saveData) return false;
+    if (conn.effectiveType === '2g' || conn.effectiveType === 'slow-2g') return false;
+  }
+  return true;
+}
+
+function persistActiveRun(meta, totalLen, st, pausedByUser, full = false) {
+  if (done > 0 || cursorIdx > 0 || pausedByUser) {
+    writeOffState(meta, {
+      n: totalLen,
+      done,
+      idx: cursorIdx,
+      b: bytes,
+      fail,
+      full,
+      st,
+      pausedByUser: !!pausedByUser,
+      t: Date.now()
+    });
+  }
+}
+
+function stopBgQuietly() {
+  if (!RUN || RUN_MODE !== 'bg') return;
+  const meta = offMeta(RUN_TRIP_ID);
+  const L = LIST_BY_TRIP.get(meta.id) || [];
+  const st = curTileInfo().st;
+  ++_offRunSeq;
+  RUN = false;
+  RUN_TRIP_ID = null;
+  RUN_MODE = null;
+  if (L.length) persistActiveRun(meta, L.length, st, false, false);
+  updOff();
+}
+
+function pickNextBgTripId() {
+  const st = curTileInfo().st;
+  const list = [];
+  if (S.TRIP && S.TRIP.id) list.push(S.TRIP.id);
+  if (Array.isArray(S.TRIPS)) {
+    for (let i = 0; i < S.TRIPS.length; i++) {
+      const id = S.TRIPS[i] && S.TRIPS[i].id;
+      if (id && !list.includes(id)) list.push(id);
+    }
+  }
+  for (let i = 0; i < list.length; i++) {
+    const id = list[i];
+    const meta = offMeta(id);
+    const sv = readOffState(meta);
+    if (isTripFull(sv, st)) continue;
+    if (sv && sv.pausedByUser) continue;
+    if (sv && sv.n && sv.idx >= sv.n && !sv.full && (!sv.st || sv.st === st)) continue;
+    if (!getTripCore(id) && (!S.TRIP || S.TRIP.id !== id)) continue;
+    return id;
+  }
+  return null;
+}
+
+export function scheduleBgPreload(delayMs = 5000) {
+  clearTimeout(_bgTimer);
+  _bgTimer = null;
+  if (!canBgRun() || RUN) return;
+  const nextId = pickNextBgTripId();
+  if (!nextId) return;
+  _bgTimer = setTimeout(() => {
+    _bgTimer = null;
+    if (RUN || !canBgRun()) return;
+    const id = pickNextBgTripId();
+    if (!id) return;
+    startOffRun(id, 'bg');
+  }, delayMs);
+}
+
+async function startOffRun(tripId, mode) {
+  const meta = offMeta(tripId);
+  const native = isNativeApp();
+  const isBg = mode === 'bg';
+
   if (!native && (!SWOK || !('caches' in window))) {
-    showToast(
-      window.top !== window
-        ? 'Офлайн-сохранение работает на опубликованном сайте, не в предпросмотре'
-        : 'Офлайн-режим работает только на https-версии сайта',
-      4000
-    );
+    if (!isBg) {
+      showToast(
+        window.top !== window
+          ? 'Офлайн-сохранение работает на опубликованном сайте, не в предпросмотре'
+          : 'Офлайн-режим работает только на https-версии сайта',
+        4000
+      );
+    }
     return;
   }
-  if (!navigator.onLine) {
-    showToast('Нет сети — сохраните карту, когда появится интернет', 4000);
+  if (navigator.onLine === false) {
+    if (!isBg) showToast('Нет сети — сохраните карту, когда появится интернет', 4000);
     return;
   }
-  if (navigator.storage && navigator.storage.persist) {
+
+  const t = curTileInfo();
+  const L = tileList(meta.id);
+  if (!L.length) return;
+
+  const sv = readOffState(meta);
+  if (isTripFull(sv, t.st)) {
+    updOff();
+    if (!isBg) showToast(`Карта уже сохранена (${mb(sv.b || meta.estMb * 1048576)})`, 3200);
+    return;
+  }
+
+  if (!isBg && navigator.storage && navigator.storage.persist) {
     navigator.storage.persist().catch(() => {});
   }
+
+  clearTimeout(_bgTimer);
+  _bgTimer = null;
 
   const runToken = ++_offRunSeq;
   RUN = true;
   RUN_TRIP_ID = meta.id;
-  done = 0;
-  bytes = 0;
-  fail = 0;
-  let i = 0;
-  const L = tileList(meta.id);
+  RUN_MODE = mode;
+
+  // Resume cleanly from saved cursor idx when list & tile provider match
+  const canResume =
+    sv && !sv.full && sv.n === L.length && (!sv.st || sv.st === t.st) && (Number(sv.idx) || 0) < L.length;
+  if (canResume) {
+    cursorIdx = Math.max(0, Math.min(L.length, Number(sv.idx != null ? sv.idx : sv.done) || 0));
+    done = Math.max(cursorIdx, Number(sv.done) || 0);
+    bytes = Number(sv.b) || 0;
+    fail = Number(sv.fail) || 0;
+  } else {
+    cursorIdx = 0;
+    done = 0;
+    bytes = 0;
+    fail = 0;
+  }
+
+  if (!isBg) {
+    // Clear pausedByUser immediately when user explicitly resumes/starts
+    writeOffState(meta, {
+      n: L.length,
+      done,
+      idx: cursorIdx,
+      b: bytes,
+      fail,
+      full: false,
+      st: t.st,
+      pausedByUser: false,
+      t: Date.now()
+    });
+  }
   updOff();
 
   // Inside Android EurotourApp, MainActivity.handleTile() already persists tiles
   // to native files/tiles/, so avoid redundant JS CacheStorage writes.
   let c = null;
-  try {
-    c = native ? null : await caches.open('tiles-pre');
-  } catch (e) {
-    if (runToken === _offRunSeq) {
-      RUN = false;
-      RUN_TRIP_ID = null;
-      updOff();
-      showToast('Не удалось открыть хранилище кэша', 4000);
+  let cRt = null;
+  if (!native) {
+    try {
+      c = await caches.open('tiles-pre');
+      cRt = await caches.open('tiles-rt').catch(() => null);
+    } catch (e) {
+      if (runToken === _offRunSeq) {
+        RUN = false;
+        RUN_TRIP_ID = null;
+        RUN_MODE = null;
+        updOff();
+        if (!isBg) showToast('Не удалось открыть хранилище кэша', 4000);
+      }
+      return;
     }
-    return;
   }
   if (!RUN || runToken !== _offRunSeq) {
     if (runToken === _offRunSeq) updOff();
     return;
   }
-  const t = S.curTile ? S.curTile() : { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', st: 'osm', sd: 'abc' };
 
   const sd = t.sd || 'abc';
   const tileUrl = (z, x, y, n) =>
@@ -265,22 +430,83 @@ export async function offToggle(tripId = null) {
       .replace('{x}', x)
       .replace('{y}', y);
 
+  let consecFail = 0;
+  let circuitTripped = false;
+  let chunkNetCount = 0;
+  let nextIdx = cursorIdx;
+
   const worker = async () => {
-    while (RUN && runToken === _offRunSeq && i < L.length) {
-      const j = i++;
-      const [z, x, y] = L[j].split('/');
+    while (RUN && runToken === _offRunSeq && nextIdx < L.length) {
+      if (isBg) {
+        if (document.hidden || navigator.onLine === false || !canBgRun()) {
+          RUN = false;
+          return;
+        }
+        while (
+          RUN &&
+          runToken === _offRunSeq &&
+          document.body &&
+          document.body.classList.contains('map-moving')
+        ) {
+          await sleep(400);
+        }
+        if (!RUN || runToken !== _offRunSeq || document.hidden || navigator.onLine === false) {
+          RUN = false;
+          return;
+        }
+      }
+
+      const j = nextIdx++;
+      const coord = L[j];
+      const [z, x, y] = coord.split('/');
       const key = TKEY(t.st, z, x, y);
+      const flightKey = `${t.st}/${coord}`;
+
+      if (IN_FLIGHT.has(flightKey)) {
+        cursorIdx = Math.max(cursorIdx, j + 1);
+        done++;
+        if (done % 20 === 0 || done >= L.length) updOff();
+        continue;
+      }
+
       if (c) {
         const hit = await c.match(key);
         if (runToken !== _offRunSeq) return;
         if (hit) {
           bytes += +(hit.headers.get('x-size') || 0);
+          cursorIdx = Math.max(cursorIdx, j + 1);
           done++;
-          if (done % 25 === 0) updOff();
+          consecFail = 0;
+          if (done % 25 === 0 || done >= L.length) updOff();
           continue;
         }
+        if (cRt) {
+          const rtHit = await cRt.match(key);
+          if (runToken !== _offRunSeq) return;
+          if (rtHit) {
+            try {
+              const rtBlob = await rtHit.clone().blob();
+              if (runToken !== _offRunSeq) return;
+              bytes += rtBlob.size;
+              await c.put(
+                key,
+                new Response(rtBlob, {
+                  headers: { 'content-type': rtBlob.type || 'image/png', 'x-size': String(rtBlob.size) }
+                })
+              );
+            } catch (e) {}
+            cursorIdx = Math.max(cursorIdx, j + 1);
+            done++;
+            consecFail = 0;
+            if (done % 20 === 0 || done >= L.length) updOff();
+            continue;
+          }
+        }
       }
+
+      IN_FLIGHT.add(flightKey);
       const t0 = Date.now();
+      let fetchedFromNet = true;
       try {
         const r = await fetch(tileUrl(z, x, y, j), {
           mode: 'cors',
@@ -292,6 +518,7 @@ export async function offToggle(tripId = null) {
           const b = await r.blob();
           if (runToken !== _offRunSeq) return;
           bytes += b.size;
+          consecFail = 0;
           if (c) {
             await c.put(
               key,
@@ -302,42 +529,117 @@ export async function offToggle(tripId = null) {
           }
         } else {
           fail++;
+          consecFail++;
+          if (r.status === 429 || r.status === 403 || consecFail >= MAX_CONSEC_FAIL) {
+            circuitTripped = true;
+            RUN = false;
+          }
         }
       } catch (e) {
         if (runToken !== _offRunSeq) return;
         fail++;
-        if (!navigator.onLine) RUN = false;
+        consecFail++;
+        if (navigator.onLine === false || consecFail >= MAX_CONSEC_FAIL) {
+          circuitTripped = true;
+          RUN = false;
+        }
+      } finally {
+        IN_FLIGHT.delete(flightKey);
       }
+
       if (runToken !== _offRunSeq) return;
+      cursorIdx = Math.max(cursorIdx, j + 1);
       done++;
       const elapsed = Date.now() - t0;
-      if (done % (native && elapsed < 25 ? 20 : 1) === 0 || done === L.length) updOff();
-      // Skip throttle sleep when native WebView served an already-cached tile instantly
-      if (!(native && elapsed < 25)) {
-        const w = 420 - elapsed;
-        if (w > 0) await new Promise(r => setTimeout(r, w));
+      if (native && elapsed < 25) fetchedFromNet = false;
+
+      if (done % (fetchedFromNet ? 1 : 20) === 0 || done >= L.length) updOff();
+      if (!RUN || runToken !== _offRunSeq) return;
+
+      if (fetchedFromNet) {
+        if (isBg) {
+          chunkNetCount++;
+          if (chunkNetCount >= BG_CHUNK_SIZE) {
+            chunkNetCount = 0;
+            persistActiveRun(meta, L.length, t.st, false, false);
+            await sleep(BG_CHUNK_BREATHER_MS);
+          } else {
+            const w = BG_TILE_PACE_MS - elapsed;
+            if (w > 0) await sleep(w);
+          }
+        } else {
+          const w = MANUAL_TILE_PACE_MS - elapsed;
+          if (w > 0) await sleep(w);
+        }
       }
     }
   };
 
-  await Promise.all([worker(), worker()]);
-  if (runToken !== _offRunSeq) return;
-  const ok = done - fail;
-  const full = L.length > 0 && done >= L.length && ok > 0 && fail < L.length * 0.2;
-  if (done > 0) {
-    lsSet(meta.key, JSON.stringify({ n: L.length, done, b: bytes, fail, full, t: Date.now() }));
+  if (isBg) {
+    await worker();
+  } else {
+    await Promise.all([worker(), worker()]);
   }
+
+  if (runToken !== _offRunSeq) return;
+
+  const ok = done - fail;
+  const full = L.length > 0 && cursorIdx >= L.length && ok > 0 && fail < L.length * 0.2;
+  if (circuitTripped && isBg) {
+    _bgCooldownUntil = Date.now() + BG_COOLDOWN_MS;
+  }
+  persistActiveRun(meta, L.length, t.st, false, full);
+
   RUN = false;
   RUN_TRIP_ID = null;
+  RUN_MODE = null;
   updOff();
+
+  if (isBg) {
+    if (full) scheduleBgPreload(2500);
+    return;
+  }
+
   showToast(
     full
       ? `Карта сохранена: ${mb(bytes)}. Без сети откроется с экрана «Домой» или по ссылке`
-      : done >= L.length
+      : cursorIdx >= L.length
         ? `Не удалось сохранить карту (${fail} ошибок из ${L.length})`
         : 'Сохранение приостановлено',
     4000
   );
+  if (full) scheduleBgPreload(2500);
+}
+
+export async function offToggle(tripId = null) {
+  const meta = offMeta(tripId);
+  const st = curTileInfo().st;
+
+  // Clicking while actively running on this trip -> pause & mark pausedByUser
+  if (RUN && RUN_TRIP_ID === meta.id) {
+    const L = LIST_BY_TRIP.get(meta.id) || [];
+    ++_offRunSeq;
+    RUN = false;
+    RUN_TRIP_ID = null;
+    RUN_MODE = null;
+    clearTimeout(_bgTimer);
+    _bgTimer = null;
+    persistActiveRun(meta, L.length || (readOffState(meta) && readOffState(meta).n) || 0, st, true, false);
+    updOff();
+    showToast('Сохранение приостановлено', 3200);
+    return;
+  }
+
+  // Already fully cached -> info toast only, never re-download
+  const sv = readOffState(meta);
+  if (isTripFull(sv, st)) {
+    updOff();
+    showToast(`Карта уже сохранена (~${mb(sv.b || meta.estMb * 1048576)})`, 3200);
+    return;
+  }
+
+  _bgCooldownUntil = 0;
+  await startOffRun(meta.id, 'manual');
 }
 
 export function initOffline() {
@@ -346,6 +648,7 @@ export function initOffline() {
     return;
   }
   _offInited = true;
+
   if (SWOK) {
     const hadController = !!navigator.serviceWorker.controller;
     let prompted = false;
@@ -370,6 +673,26 @@ export function initOffline() {
       })
       .catch(() => {});
   }
+
+  // Lifecycle hooks for safe background preloading
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      clearTimeout(_bgTimer);
+      _bgTimer = null;
+      if (RUN && RUN_MODE === 'bg') stopBgQuietly();
+    } else {
+      scheduleBgPreload(2500);
+    }
+  });
+  addEventListener('offline', () => {
+    clearTimeout(_bgTimer);
+    _bgTimer = null;
+    if (RUN && RUN_MODE === 'bg') stopBgQuietly();
+  });
+  addEventListener('online', () => {
+    _bgCooldownUntil = 0;
+    scheduleBgPreload(2500);
+  });
 
   // Add-to-Home-Screen banner (with alps_a2hs fallback migration)
   const std =
@@ -417,4 +740,5 @@ export function initOffline() {
   }
 
   updOff();
+  scheduleBgPreload(5000);
 }

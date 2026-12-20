@@ -63,8 +63,11 @@ export const D = {
   basemapLoaded: false
 };
 
+const _IS_LOCAL =
+  typeof location !== 'undefined' && (location.hostname === '127.0.0.1' || location.hostname === 'localhost');
+
 async function fetchJson(path) {
-  const res = await fetch(path);
+  const res = _IS_LOCAL ? await fetch(path, { cache: 'no-store' }) : await fetch(path);
   if (!res.ok) throw new Error(`HTTP ${res.status} loading ${path}`);
   return res.json();
 }

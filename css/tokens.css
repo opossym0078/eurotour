@@ -94,7 +94,7 @@
   --c-at: #1c7c63;
   --c-it: #cc562e;
   --c-hu: #b57614;
-  --c-tr: #0e7490;
+  --c-tr: #9f2b68;
 
   /* Default accent (France · Parisian cobalt) */
   --color-accent: #2663a8;
@@ -162,7 +162,7 @@ html[data-theme=dark] {
   --c-at: #48c2a0;
   --c-it: #ed835e;
   --c-hu: #edb54c;
-  --c-tr: #38bdf8;
+  --c-tr: #e879b0;
 }
 
 /* ═══ 7 Country Themes (FR · CH · LI · AT · IT · DE · HU) ═══ */
@@ -272,19 +272,19 @@ html[data-theme=dark][data-ctry=hu], html[data-theme=dark] [data-ctry=hu] {
   --btn-g1: #e4ac40; --btn-g2: #b8801c; --btn-sh: rgba(237, 181, 76, .25); --card-glow: rgba(237, 181, 76, .16); --btn-txt-dark: #f5cd7c;
 }
 
-/* Турция · Стамбул (босфорский изник) */
+/* Турция · Стамбул (османский гранат) */
 html[data-ctry=tr], [data-ctry=tr] {
-  --color-accent: #0e7490; --color-accent-100: #dff4f8; --color-accent-200: #bce7f0; --color-accent-300: #85d1e2; --color-accent-400: #3eb2cc;
-  --color-accent-500: #0e7490; --color-accent-600: #0b5e75; --color-accent-700: #094c5f; --color-accent-800: #073b4a; --color-accent-900: #052b36;
-  --route: #0e7490; --route-d: #0a586e; --elv-f: rgba(14, 116, 144, .15);
-  --lg-tint: rgba(14, 116, 144, .11); --lg-btn: rgba(14, 116, 144, .12);
-  --btn-g1: #1a91b0; --btn-g2: #0a5b73; --btn-sh: rgba(14, 116, 144, .30); --card-glow: rgba(14, 116, 144, .22);
+  --color-accent: #9f2b68; --color-accent-100: #fae8f1; --color-accent-200: #f3cde0; --color-accent-300: #e79fc3; --color-accent-400: #d1659c;
+  --color-accent-500: #9f2b68; --color-accent-600: #862256; --color-accent-700: #6d1b46; --color-accent-800: #551436; --color-accent-900: #3d0e27;
+  --route: #9f2b68; --route-d: #7d2050; --elv-f: rgba(159, 43, 104, .15);
+  --lg-tint: rgba(159, 43, 104, .11); --lg-btn: rgba(159, 43, 104, .12);
+  --btn-g1: #b83d7d; --btn-g2: #852255; --btn-sh: rgba(159, 43, 104, .30); --card-glow: rgba(159, 43, 104, .22);
 }
 html[data-theme=dark][data-ctry=tr], html[data-theme=dark] [data-ctry=tr] {
-  --color-accent: #38bdf8; --color-accent-500: #1aa3df; --color-accent-600: #38bdf8; --color-accent-700: #7dd3fc; --color-accent-800: #bae6fd; --color-accent-900: #e0f2fe;
-  --route: #38bdf8; --route-d: #7dd3fc; --elv-f: rgba(56, 189, 248, .18);
-  --lg-tint: rgba(56, 189, 248, .16); --lg-btn: rgba(56, 189, 248, .14);
-  --btn-g1: #2db2eb; --btn-g2: #0e7fb2; --btn-sh: rgba(56, 189, 248, .25); --card-glow: rgba(56, 189, 248, .16); --btn-txt-dark: #7dd3fc;
+  --color-accent: #e879b0; --color-accent-500: #d95d9c; --color-accent-600: #e879b0; --color-accent-700: #f2a7cc; --color-accent-800: #f7c7df; --color-accent-900: #fce4f0;
+  --route: #e879b0; --route-d: #f2a7cc; --elv-f: rgba(232, 121, 176, .18);
+  --lg-tint: rgba(232, 121, 176, .16); --lg-btn: rgba(232, 121, 176, .14);
+  --btn-g1: #df69a4; --btn-g2: #b83f7d; --btn-sh: rgba(232, 121, 176, .25); --card-glow: rgba(232, 121, 176, .16); --btn-txt-dark: #f2a7cc;
 }
 
 /* ═══ Base Reset & Typography ═══ */

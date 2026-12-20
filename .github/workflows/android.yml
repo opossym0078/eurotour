@@ -255,6 +255,14 @@ jobs:
                   @JavascriptInterface public void haptic() {
                       runOnUiThread(() -> wv.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP));
                   }
+                  @JavascriptInterface public void savePref(String k, String v) {
+                      if (k == null || v == null) return;
+                      getSharedPreferences("eurotour_state", MODE_PRIVATE).edit().putString(k, v).apply();
+                  }
+                  @JavascriptInterface public String loadPref(String k) {
+                      if (k == null) return "";
+                      return getSharedPreferences("eurotour_state", MODE_PRIVATE).getString(k, "");
+                  }
               }
 
               static String mime(String p) {
