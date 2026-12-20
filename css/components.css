@@ -25,10 +25,26 @@
   opacity: .45;
   cursor: not-allowed;
 }
-.btn-primary {
+.btn-primary,
+a.btn-primary,
+a.btn-primary:hover,
+a.btn-primary:active,
+a.btn-primary:visited {
   background: var(--color-accent-500);
   color: #fff;
   box-shadow: none;
+}
+html[data-theme=dark][data-ctry=hu] .btn-primary,
+html[data-theme=dark][data-ctry=hu] a.btn-primary,
+html[data-theme=dark][data-ctry=hu] a.btn-primary:hover,
+html[data-theme=dark][data-ctry=hu] a.btn-primary:active,
+html[data-theme=dark][data-ctry=hu] a.btn-primary:visited,
+html[data-theme=dark] [data-ctry=hu] .btn-primary,
+html[data-theme=dark] [data-ctry=hu] a.btn-primary,
+html[data-theme=dark] [data-ctry=hu] a.btn-primary:hover,
+html[data-theme=dark] [data-ctry=hu] a.btn-primary:active,
+html[data-theme=dark] [data-ctry=hu] a.btn-primary:visited {
+  color: #141210;
 }
 .btn-primary:hover {
   filter: brightness(1.06);
@@ -1124,7 +1140,9 @@ html[data-theme=dark] #pop .pop-hd .pic {
   line-height: 1.24;
   letter-spacing: -.012em;
   color: var(--color-neutral-900);
-  text-wrap: balance;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 #pop .pop-sub {
   margin-top: 2px;
@@ -1534,12 +1552,12 @@ html[data-theme=dark] .sbody::-webkit-scrollbar-thumb {
   border-bottom: 0;
   margin-bottom: 0;
 }
-.sbody a,
-.pl a {
+.sbody a:not(.btn),
+.pl a:not(.btn) {
   color: var(--color-accent-700);
 }
-html[data-theme=dark] .sbody a,
-html[data-theme=dark] .pl a {
+html[data-theme=dark] .sbody a:not(.btn),
+html[data-theme=dark] .pl a:not(.btn) {
   color: var(--btn-txt-dark);
 }
 

@@ -164,17 +164,20 @@ function triggerRailTripSwitch(tripId, opts = {}) {
 function updateRailDock() {
   _railDockRaf = 0;
   const topEl = $('#top');
+  const cards = $('#cards');
   const bar = $('#euroInlineBar');
   const tb = bar ? bar.querySelector('.tb') : null;
   if (!topEl) return;
   if (!WIDE() || S.DAY || S.LEGM || !bar || !bar.isConnected) {
     resetTopDockTransform();
+    if (cards && cards.style.getPropertyValue('--rail-clip')) cards.style.removeProperty('--rail-clip');
     if (bar && bar.style.visibility) bar.style.visibility = '';
     if (tb && tb.style.opacity) tb.style.opacity = '';
     return;
   }
   const topY = parseFloat(getComputedStyle(topEl).top) || 10;
   const topH = topEl.offsetHeight || 86;
+  const midClip = Math.round(topH * 0.5);
   const pushAt = topY + topH + 10;
   const barTop = bar.getBoundingClientRect().top;
   const now = Date.now();
@@ -182,6 +185,7 @@ function updateRailDock() {
 
   if (barTop <= topY + 2) {
     if (topEl.style.transform) topEl.style.transform = '';
+    if (cards) cards.style.setProperty('--rail-clip', midClip + 'px');
     if (bar.style.visibility !== 'hidden') bar.style.visibility = 'hidden';
     if (tb && tb.style.opacity !== '1') tb.style.opacity = '1';
     if (!inProg || _railTargetTrip === 'eurotour') {
@@ -189,6 +193,10 @@ function updateRailDock() {
       if (curTripId() !== 'eurotour') triggerRailTripSwitch('eurotour');
     }
   } else {
+    if (cards) {
+      const clip = Math.max(0, Math.min(midClip, Math.floor(barTop - topY)));
+      cards.style.setProperty('--rail-clip', clip + 'px');
+    }
     if (bar.style.visibility) bar.style.visibility = '';
     if (barTop < pushAt) {
       const dy = Math.round(barTop - pushAt);
@@ -303,6 +311,7 @@ export function resetCardsScroll() {
   const cards = $('#cards');
   if (!cards) return;
   cards.style.scrollSnapType = '';
+  cards.style.removeProperty('--rail-clip');
   cards.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   cards.scrollTop = 0;
   cards.scrollLeft = 0;

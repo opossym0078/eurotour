@@ -774,6 +774,7 @@ html[data-theme=dark] #pop > .pop-in::-webkit-scrollbar-thumb {
     padding: calc(var(--topInnerH, 86px) + 10px) 40px 16px 10px;
     gap: 10px;
     pointer-events: none;
+    clip-path: inset(var(--rail-clip, calc(var(--topInnerH, 86px) * 0.5)) 0 0 0);
   }
   #cards > .card2 {
     width: var(--sw);

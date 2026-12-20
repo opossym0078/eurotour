@@ -559,6 +559,7 @@ export function liftLabel(lf) {
   if (!lf) return '';
   const base = String(lf.t || '');
   if (/[↑↓]/.test(base)) return base;
+  if (lf.ret) return `${base} ↑ · ${lf.ret} ↓`;
   if (lf.up > 0) return `${base} · ↑${lf.up} м`;
   if (lf.dn > 0) return `${base} · ↓${lf.dn} м`;
   return base;

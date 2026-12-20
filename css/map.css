@@ -271,6 +271,14 @@ html[data-theme=dark] .st-dot {
   background: rgba(24, 21, 19, .95);
   box-shadow: 0 0 0 1.5px rgba(20, 18, 16, .92), 0 1px 5px rgba(0, 0, 0, .6);
 }
+.st-dot.clk {
+  pointer-events: auto;
+  cursor: pointer;
+  transition: transform .14s cubic-bezier(.2, 0, 0, 1);
+}
+.st-dot.clk:hover {
+  transform: scale(1.18);
+}
 
 /* Continuous gondola / ferry intermediate stations (.mid-dot) — 18x18 circular icon badges */
 .mid-dot {

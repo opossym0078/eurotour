@@ -2634,7 +2634,7 @@ export function render(anim = true) {
                 showPop({
                   xf: 1,
                   ic: xIc,
-                  n: 'Пересадка · ' + ((matchXf && matchXf.n) || nm(hubEn.n)),
+                  n: (matchXf && matchXf.n) || nm(hubEn.n),
                   ll: (matchXf && matchXf.ll) || ll,
                   d: d0 || (hubEn && hubEn.s[4]) || '',
                   dr: (matchXf && matchXf.d) || (hubEn && hubEn.s[5]) || 'Пересадочный узел',
@@ -3023,7 +3023,7 @@ export function renderEndLeg(anim = true) {
     }).addTo(lyrSights);
     m.on('click', e => {
       L.DomEvent.stop(e);
-      showPop({ xf: 1, ic: xIc, n: 'Пересадка · ' + x.n, ll: x.ll, d: dk, dr: x.d, ds: x.ds, u: x.u, cc: xcc });
+      showPop({ xf: 1, ic: xIc, n: x.n, ll: x.ll, d: dk, dr: x.d, ds: x.ds, u: x.u, cc: xcc });
     });
     revealItems.push({ layer: m, ll: x.ll });
   });
@@ -3517,31 +3517,71 @@ export function renderDay(anim = true) {
     const stIco = isBoat ? 'boat' : isSnow ? 'snow' : 'cbl';
     if (!lf.ts && !hasNearStMarker(lf.c[0])) {
       stOccupiedPts.push(lf.c[0]);
+      const stClk = !!lf.stN;
       const mSt0 = L.marker(lf.c[0], {
         icon: L.divIcon({
           className: '',
-          html: `<div class="st-dot" style="--cc:${dotCss}">${svgI(stIco, '')}</div>`,
+          html: `<div class="st-dot${stClk ? ' clk' : ''}" style="--cc:${dotCss}"${stClk ? ` title="${esc(lf.stN)}"` : ''}>${svgI(stIco, '')}</div>`,
           iconSize: [20, 20],
           iconAnchor: [10, 10]
         }),
         zIndexOffset: 1500,
-        interactive: false
+        interactive: stClk
       }).addTo(lyrSights);
+      if (stClk) {
+        if (lf.stLb) {
+          mSt0.bindTooltip(lf.stN, { permanent: true, direction: 'right', offset: [12, 0], className: 'lb ls mid-lb' });
+        }
+        mSt0.on('click', e => {
+          L.DomEvent.stop(e);
+          showPop({
+            mid: 1,
+            ic: stIco,
+            n: lf.stN,
+            ll: lf.c[0],
+            d: dayKey,
+            dr: lf.stDr || lf.n,
+            ds: lf.stDs || '',
+            u: lf.stU || '',
+            cc
+          });
+        });
+      }
       dayRevealMarkers.push({ layer: mSt0, ll: lf.c[0] });
     }
     if (!lf.te && lf.c.length >= 2 && !hasNearStMarker(lf.c[lf.c.length - 1])) {
       const endPt = lf.c[lf.c.length - 1];
       stOccupiedPts.push(endPt);
+      const endClk = !!lf.endN;
       const mSt1 = L.marker(endPt, {
         icon: L.divIcon({
           className: '',
-          html: `<div class="st-dot" style="--cc:${dotCss}">${svgI(stIco, '')}</div>`,
+          html: `<div class="st-dot${endClk ? ' clk' : ''}" style="--cc:${dotCss}"${endClk ? ` title="${esc(lf.endN)}"` : ''}>${svgI(stIco, '')}</div>`,
           iconSize: [20, 20],
           iconAnchor: [10, 10]
         }),
         zIndexOffset: 1500,
-        interactive: false
+        interactive: endClk
       }).addTo(lyrSights);
+      if (endClk) {
+        if (lf.endLb) {
+          mSt1.bindTooltip(lf.endN, { permanent: true, direction: 'right', offset: [12, 0], className: 'lb ls mid-lb' });
+        }
+        mSt1.on('click', e => {
+          L.DomEvent.stop(e);
+          showPop({
+            mid: 1,
+            ic: stIco,
+            n: lf.endN,
+            ll: endPt,
+            d: dayKey,
+            dr: lf.endDr || lf.n,
+            ds: lf.endDs || '',
+            u: lf.endU || '',
+            cc
+          });
+        });
+      }
       dayRevealMarkers.push({ layer: mSt1, ll: endPt });
     }
     if (Array.isArray(lf.mids)) {
@@ -3697,7 +3737,7 @@ export function renderDay(anim = true) {
       showPop({
         xf: 1,
         ic: xIc,
-        n: 'Пересадка · ' + x.n,
+        n: x.n,
         ll: x.ll,
         d: dayKey,
         dr: x.d,
@@ -4298,10 +4338,11 @@ export async function showPop(bi, si, opts = {}) {
         }
       }
       acts.push(popBtn({ href: xMap, ic: 'pin', label: 'Google Maps', primary: true }), pkBtnHtml, menuBtnHtml, siteBtnHtml);
-      const sub = [!S.DAY && bi.d ? bi.d : '', bi.dr].filter(Boolean).join(' · ');
+      const xfDr = bi.dr && /пересад/i.test(bi.dr) ? bi.dr : ['Пересадка', bi.dr].filter(Boolean).join(' · ');
+      const sub = [!S.DAY && bi.d ? bi.d : '', xfDr].filter(Boolean).join(' · ');
       pop.innerHTML = buildPopHtml({ icon: bi.ic || 'xf', title: bi.n, sub, desc, rawDesc, rows, acts });
     } else if (bi.mid) {
-      const mMap = gSearchU(bi.n);
+      const mMap = bi.u || gSearchU(bi.n);
       const sub = [!S.DAY && bi.d ? bi.d : '', bi.dr].filter(Boolean).join(' · ');
       pop.innerHTML = buildPopHtml({
         icon: bi.ic || 'cbl',

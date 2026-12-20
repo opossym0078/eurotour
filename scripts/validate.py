@@ -1449,7 +1449,7 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                 v.check(in_bbox(pll), f"C[{trip_id}]: Place {pname!r} ll out of bbox: {pll}")
 
     if is_eurotour:
-        v.check(len(all_places) == 172, f"C[{trip_id}]: Expected 172 unique places in B, got {len(all_places)}")
+        v.check(len(all_places) == 173, f"C[{trip_id}]: Expected 173 unique places in B, got {len(all_places)}")
     elif is_istanbul:
         v.check(len(all_places) == 37, f"C[{trip_id}]: Expected 37 unique places in B, got {len(all_places)}")
     else:
@@ -1552,9 +1552,9 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                     f"D[G6][{trip_id}]: VIEWPOINTS[{d}] ({vid}) must NOT contain drn/drn_t keys",
                 )
         if is_eurotour:
-            v.check(vp_total == 49, f"C[{trip_id}]: Expected 49 viewpoints total, got {vp_total}")
+            v.check(vp_total == 39, f"C[{trip_id}]: Expected 39 viewpoints total, got {vp_total}")
         elif is_istanbul:
-            v.check(vp_total == 18, f"C[{trip_id}]: Expected 18 viewpoints total, got {vp_total}")
+            v.check(vp_total == 15, f"C[{trip_id}]: Expected 15 viewpoints total, got {vp_total}")
         else:
             v.check(vp_total > 0, f"C[{trip_id}]: Expected > 0 viewpoints")
 
@@ -2760,6 +2760,38 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                 v.check(
                     d_stop <= 60.0,
                     f"D[G5][istanbul]: Stop {sname!r} on {d} is {d_stop:.1f} m off routed geometry (limit <= 60 m)",
+                )
+
+    # --- Guard 5b: Viewpoint Route Proximity Guard (all trips, every viewpoint <= 1.0 km from its day's route/stops) ---
+    if isinstance(vps, dict):
+        for d, vp_items in vps.items():
+            d_polys = [
+                decoded_polys[sg["ref"]]
+                for sg in dayr.get(d, {}).get("s", [])
+                if sg.get("ref") in decoded_polys
+            ]
+            d_polys.extend(wpts for _, wk, wpts in decoded_walks if wk.get("d") == d)
+            d_polys.extend(lpts for _, lf, lpts in decoded_lifts if lf.get("d") == d)
+            d_stops = []
+            for raw_stop in dayplan.get(d, {}).get("s", []):
+                if raw_stop.startswith("@"):
+                    bi_idx = int(raw_stop[1:])
+                    if 0 <= bi_idx < len(bases):
+                        d_stops.append(bases[bi_idx]["ll"])
+                else:
+                    sname = raw_stop[1:] if raw_stop.startswith("~") else raw_stop
+                    if sname in place_coords:
+                        d_stops.append(place_coords[sname])
+            for vp_item in vp_items:
+                vll = vp_item.get("ll")
+                if not vll or (not d_polys and not d_stops):
+                    continue
+                d_poly = min((pt_to_poly_m(vll, poly) for poly in d_polys), default=999999.0)
+                d_stop = min((hv(vll, sp) for sp in d_stops), default=999999.0)
+                d_vp = min(d_poly, d_stop)
+                v.check(
+                    d_vp <= 1000.0,
+                    f"D[VP][{trip_id}]: Viewpoint {vp_item.get('id')} ({vp_item.get('n')}) on {d} is {d_vp:.0f} m off routed geometry/stops (limit <= 1000 m)",
                 )
 
     # --- Guard 6: Zero Drone & Zero Currency Notes Guard (<trip dataDir>/*.json) ---
