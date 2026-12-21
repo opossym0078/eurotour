@@ -1,6 +1,22 @@
-# Eurotour — Project Rules & Performance Invariants
+# Eurotour — Project Context, Rules & Performance Invariants
 
-Static ES-module PWA & Android WebView map (7 countries, 9 bases, 20 days, vendored Leaflet 1.9.4, offline tiles, no bundler). Packaged for GitHub Pages (`_site/`) and Android APK (`assets/www/`) via `.github/workflows/android.yml`.
+Static ES-module PWA & Android WebView map (Istanbul 4 nights + EuroTour 7 countries, 8 bases, 20 days; vendored Leaflet 1.9.4, offline tiles, no bundler). Packaged for GitHub Pages (`_site/`) and Android APK (`assets/www/`) via `.github/workflows/android.yml`.
+
+## 0. Trip Context & Source of Truth (READ FIRST IN EVERY NEW CHAT)
+
+- **Travelers & dates:** 2 travelers. Two consecutive trips in January–February 2027:
+  1. **Стамбул (`16.01–20.01.2027`, 4 ночи):** база в Галате. Прилёт `SU 2130` (`16.01`, SVO → IST), вылет `TK 1825` (`20.01`, IST → CDG).
+  2. **EuroTour (`20.01–08.02.2027`, 19 ночей, ровно 20 дней Шенгена, 7 стран, 8 баз):**
+     - `20–23.01` Париж (3 ночи) → поезд `TGV Lyria 9203` (`23.01 07:22`) в Базель → аренда авто на 11 дней (`Sixt Lörrach` `23.01` → `Sixt Freilassing` `03.02`)
+     - `23–25.01` Гриндельвальд (2 ночи) · `25–27.01` Ленгенфельд / Эцталь (2 ночи) · `27–29.01` Ортизеи / Доломиты (2 ночи) · `29–31.01` Доббьяко / Доломиты (2 ночи) · `31.01–03.02` Санкт-Гильген / Зальцкаммергут (3 ночи)
+     - `03–05.02` Вена (2 ночи, поезд от Зальцбурга) · `05–08.02` Будапешт (3 ночи, поезд из Вены) → вылет `W6-2365` (`08.02`, BUD → Баку GYD).
+- **Source of truth files (always check before answering route/booking questions):**
+  - **Confirmed tickets & bookings (PRIVATE, `.gitignore`d):** `bookings/README.md` + original PDFs in `bookings/` (все авиабилеты, багажные лимиты, билеты на мероприятия и подтверждённые экскурсии — номера броней, паспорта и детали хранить только здесь).
+  - **Live itinerary & guide data:** `data/trips.json`, `data/itinerary.json`, `data/guide.json`, `data/places-extra.json`, `data/viewpoints.json`, `data/routes.json` (EuroTour) and `data/istanbul/*.json` (Istanbul).
+  - **Research drafts (PRIVATE, `.gitignore`d):** `research/` (`food/`, `housing/`, `istanbul/`, `paris/`, `viewpoints/`). Use as background reference only; `data/` and `bookings/README.md` always win on conflicts.
+- **Handling new bookings & edits:**
+  - When the user drops new ticket/booking PDFs or confirmations, save originals into `bookings/` (`YYYY-MM-DD_<short-desc>.pdf`), update `bookings/README.md`, and sync confirmed details into `data/guide.json` / `data/itinerary.json` (or `data/istanbul/`).
+  - **Privacy guard:** `bookings/` (passports, birth dates, PNR, QR codes) and `research/` are excluded in `.gitignore` — **NEVER** force-add, commit, or publish them to GitHub / `_site/` / APK.
 
 ## 1. Mandatory Verification & Release Hygiene
 
