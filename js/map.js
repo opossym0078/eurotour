@@ -3596,6 +3596,7 @@ export function renderDay(anim = true) {
       lf.mids.forEach(mid => {
         const mll = Array.isArray(mid) ? [mid[0], mid[1]] : mid && mid.ll;
         const mName = Array.isArray(mid) ? mid[2] || '' : (mid && mid.n) || '';
+        const mNote = Array.isArray(mid) ? mid[3] || '' : (mid && (mid.note || mid.ds)) || '';
         if (!mll) return;
         const mm = L.marker(mll, {
           icon: L.divIcon({
@@ -3608,6 +3609,10 @@ export function renderDay(anim = true) {
         }).addTo(lyrSights);
         if (mName) {
           mm.bindTooltip(mName, { permanent: true, direction: 'right', offset: [11, 0], className: 'lb ls mid-lb' });
+          const cleanLiftN = String(lf.n || '').replace(isBoat ? /^Паром\s+/i : /^Гондола\s+/i, '').trim() || lf.n;
+          const defaultDs = isBoat
+            ? `Промежуточная остановка парома ${cleanLiftN} — сходить не требуется.`
+            : `Сквозная гондола ${cleanLiftN} — выход из кабины не требуется.`;
           mm.on('click', e => {
             L.DomEvent.stop(e);
             showPop({
@@ -3617,9 +3622,7 @@ export function renderDay(anim = true) {
               ll: mll,
               d: dayKey,
               dr: isBoat ? `Промежуточный причал · ${lf.n}` : `Промежуточная станция · ${lf.n}`,
-              ds: isBoat
-                ? `Промежуточная остановка парома ${lf.n} — сходить не требуется.`
-                : `Сквозная гондола ${lf.n} — выход из кабины не требуется.`,
+              ds: mNote || defaultDs,
               cc
             });
           });

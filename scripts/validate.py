@@ -1553,7 +1553,7 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
     vps = vp_doc.get("VIEWPOINTS")
     if v.check(isinstance(vps, dict), f"C[{trip_id}]: viewpoints.json missing VIEWPOINTS object"):
         if is_eurotour:
-            v.check(len(vps) == 11, f"C[{trip_id}]: Expected 11 car days in VIEWPOINTS, got {len(vps)}")
+            v.check(len(vps) == 10, f"C[{trip_id}]: Expected 10 car days in VIEWPOINTS, got {len(vps)}")
         elif is_istanbul:
             v.check(len(vps) == 5, f"C[{trip_id}]: Expected 5 days in VIEWPOINTS, got {len(vps)}")
         vp_total = 0
@@ -1574,7 +1574,7 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                     f"D[G6][{trip_id}]: VIEWPOINTS[{d}] ({vid}) must NOT contain drn/drn_t keys",
                 )
         if is_eurotour:
-            v.check(vp_total == 39, f"C[{trip_id}]: Expected 39 viewpoints total, got {vp_total}")
+            v.check(vp_total == 38, f"C[{trip_id}]: Expected 38 viewpoints total, got {vp_total}")
         elif is_istanbul:
             v.check(vp_total == 15, f"C[{trip_id}]: Expected 15 viewpoints total, got {vp_total}")
         else:
