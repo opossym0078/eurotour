@@ -983,8 +983,12 @@ def validate_section_a(v: Validator) -> None:
                     bool(re.search(rf"\b{re.escape(folder)}\b", joined)),
                     f"A: android.yml copy into {label} missing folder '{folder}'",
                 )
-        v.check("font/woff2" in wf_text, "A: android.yml MainActivity.mime() missing 'font/woff2'")
-        v.check("window.EurotourBack" in wf_text, "A: android.yml MainActivity.onBackPressed() missing 'window.EurotourBack'")
+        android_java = ROOT / "scripts" / "android" / "MainActivity.java"
+        android_src = wf_text + ("\n" + android_java.read_text(encoding="utf-8") if android_java.is_file() else "")
+        v.check(android_java.is_file(), "A: Missing scripts/android/MainActivity.java")
+        v.check("scripts/android/MainActivity.java" in wf_text, "A: android.yml must copy scripts/android/MainActivity.java")
+        v.check("font/woff2" in android_src, "A: MainActivity.mime() missing 'font/woff2'")
+        v.check("window.EurotourBack" in android_src, "A: MainActivity.onBackPressed() missing 'window.EurotourBack'")
         v.check("scripts/validate.py" in wf_text, "A: android.yml missing CI validation step running scripts/validate.py")
         v.check("node --check" in wf_text, "A: android.yml missing JS syntax check (node --check)")
         val_pos = wf_text.find("scripts/validate.py")
@@ -998,8 +1002,8 @@ def validate_section_a(v: Validator) -> None:
             "A: android.yml must generate ota-manifest.json via scripts/build_ota_manifest.py",
         )
         v.check(
-            "OtaConfig" in wf_text and "applyUpdate" in wf_text and "eurotour:update-ready" in wf_text,
-            "A: android.yml MainActivity must implement OTA updater (OtaConfig, applyUpdate, eurotour:update-ready)",
+            "OtaConfig" in android_src and "applyUpdate" in android_src and "eurotour:update-ready" in android_src,
+            "A: MainActivity must implement OTA updater (OtaConfig, applyUpdate, eurotour:update-ready)",
         )
         off_path = ROOT / "js" / "offline.js"
         if off_path.is_file():
