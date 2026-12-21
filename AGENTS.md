@@ -6,6 +6,7 @@ Static ES-module PWA & Android WebView map (7 countries, 9 bases, 20 days, vendo
 
 - **Validate before every commit:** `python scripts/validate.py` must pass with **`0 warnings`** (CI also runs `node --check sw.js` and `node --check` on each `js/*.js` as `.mjs`).
 - **Bump SW cache on any edit:** `sw.js` is strict cache-first. On any HTML/CSS/JS/font/JSON change, bump `const V = 'eurotour-shell-v...'` (`v16+`) and keep `SHELL` synced 1:1 with `css/`, `js/`, `data/`, `vendor/`, `fonts/` using `./` paths.
+- **Android OTA updates:** `.github/workflows/android.yml` builds `ota-manifest.json` via `scripts/build_ota_manifest.py` into both `_site/` and `assets/www/`. Installed APKs auto-update changed web assets over HTTPS from GitHub Pages with SHA-256 verification and atomic swap. Only bump `NATIVE_VERSION` in `android.yml` when changing `MainActivity.java` / Android manifest contracts so older APKs prompt for a fresh APK instead of loading incompatible JS.
 - **WebView & module contracts:** Keep `window.EurotourBack` (`js/main.js`), `var(--sat)` inset (CSS), relative URLs (no leading `/`), zero inline `on*=` (`index.html`), and zero circular ES imports.
 
 ## 2. Map & Zoom Performance Rules (DO NOT BREAK)

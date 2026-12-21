@@ -649,7 +649,72 @@ export function initOffline() {
   }
   _offInited = true;
 
-  if (SWOK) {
+  const native = isNativeApp();
+  if (native) {
+    // Inside Android EurotourApp, MainActivity serves files directly from local disk/OTA
+    // and caches map tiles in native files/tiles/. Remove any legacy SW from older APKs
+    // so stale CacheStorage entries can never shadow OTA updates.
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then(regs => Promise.all(regs.map(r => r.unregister())))
+        .catch(() => {});
+    }
+    if ('caches' in window) {
+      caches
+        .keys()
+        .then(ks =>
+          Promise.all(
+            ks
+              .filter(k => k.startsWith('eurotour-shell') || k.startsWith('alps-'))
+              .map(k => caches.delete(k))
+          )
+        )
+        .catch(() => {});
+    }
+
+    let otaPromptKey = null;
+    const showNativeUpdate = raw => {
+      if (!raw) return;
+      let info = raw;
+      if (typeof raw === 'string') {
+        try {
+          info = JSON.parse(raw);
+        } catch (e) {
+          return;
+        }
+      }
+      if (!info || !info.type) return;
+      const key = `${info.type}:${info.build || info.nativeVersion || ''}`;
+      if (otaPromptKey === key) return;
+      otaPromptKey = key;
+      const app = window.EurotourApp;
+      if (info.type === 'ota' && app && typeof app.applyUpdate === 'function') {
+        showToast('Доступно обновление · нажмите, чтобы обновить', 12000, () => {
+          try {
+            app.applyUpdate();
+          } catch (e) {
+            location.reload();
+          }
+        });
+      } else if (info.type === 'apk' && info.url) {
+        showToast('Доступна новая сборка APK · нажмите, чтобы скачать', 12000, () => {
+          try {
+            if (app && typeof app.openExternalUrl === 'function') app.openExternalUrl(info.url);
+            else location.href = info.url;
+          } catch (e) {}
+        });
+      }
+    };
+
+    addEventListener('eurotour:update-ready', e => showNativeUpdate(e && e.detail));
+    try {
+      if (window.EurotourApp && typeof window.EurotourApp.getPendingUpdate === 'function') {
+        const pending = window.EurotourApp.getPendingUpdate();
+        if (pending) setTimeout(() => showNativeUpdate(pending), 1200);
+      }
+    } catch (e) {}
+  } else if (SWOK) {
     const hadController = !!navigator.serviceWorker.controller;
     let prompted = false;
     const promptReload = () => {

@@ -991,6 +991,23 @@ def validate_section_a(v: Validator) -> None:
         gradle_pos = wf_text.find("gradle assembleRelease")
         if val_pos >= 0 and gradle_pos >= 0:
             v.check(val_pos < gradle_pos, "A: android.yml must run scripts/validate.py BEFORE gradle assembleRelease")
+        ota_script = ROOT / "scripts" / "build_ota_manifest.py"
+        v.check(ota_script.is_file(), "A: Missing scripts/build_ota_manifest.py for Android OTA updates")
+        v.check(
+            "build_ota_manifest.py" in wf_text and "ota-manifest.json" in wf_text,
+            "A: android.yml must generate ota-manifest.json via scripts/build_ota_manifest.py",
+        )
+        v.check(
+            "OtaConfig" in wf_text and "applyUpdate" in wf_text and "eurotour:update-ready" in wf_text,
+            "A: android.yml MainActivity must implement OTA updater (OtaConfig, applyUpdate, eurotour:update-ready)",
+        )
+        off_path = ROOT / "js" / "offline.js"
+        if off_path.is_file():
+            off_txt = off_path.read_text(encoding="utf-8")
+            v.check(
+                "eurotour:update-ready" in off_txt and "applyUpdate" in off_txt,
+                "A: js/offline.js must wire Android OTA 'eurotour:update-ready' and EurotourApp.applyUpdate()",
+            )
 
 
 # ---------------------------------------------------------------------------
