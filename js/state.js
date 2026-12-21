@@ -188,26 +188,52 @@ export function lsSet(key, val) {
 }
 
 let _toastTimer = null;
-export function showToast(msg, duration = 3800, onClick = null) {
+const TOAST_IC_UPD =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>';
+const TOAST_IC_DL =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>';
+const TOAST_IC_X =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+
+export function showToast(msg, duration = 3800, onClick = null, actionLabel = '') {
   const el = document.getElementById('gtoast');
   if (!el) return;
-  el.textContent = msg;
-  el.style.pointerEvents = onClick ? 'auto' : '';
-  el.style.cursor = onClick ? 'pointer' : '';
-  el.onclick = onClick
-    ? () => {
-        el.classList.remove('on');
-        onClick();
-      }
-    : null;
-  el.classList.add('on');
-  clearTimeout(_toastTimer);
-  _toastTimer = setTimeout(() => {
+  const hideToast = () => {
+    clearTimeout(_toastTimer);
+    _toastTimer = null;
     el.classList.remove('on');
     el.onclick = null;
     el.style.pointerEvents = '';
     el.style.cursor = '';
-  }, duration);
+  };
+  clearTimeout(_toastTimer);
+  if (onClick) {
+    const lbl = actionLabel || 'Обновить';
+    const ic = /скачат|apk/i.test(`${lbl} ${msg}`) ? TOAST_IC_DL : TOAST_IC_UPD;
+    el.classList.add('act');
+    el.innerHTML = `<span class="gt-ic" aria-hidden="true">${ic}</span><span class="gt-t">${escH(msg)}</span><span class="gt-cta">${escH(lbl)}</span><button class="gt-x" type="button" aria-label="Закрыть">${TOAST_IC_X}</button>`;
+    const xBtn = el.querySelector('.gt-x');
+    if (xBtn) {
+      xBtn.onclick = e => {
+        e.stopPropagation();
+        hideToast();
+      };
+    }
+    el.style.pointerEvents = 'auto';
+    el.style.cursor = 'pointer';
+    el.onclick = () => {
+      hideToast();
+      onClick();
+    };
+  } else {
+    el.classList.remove('act');
+    el.textContent = msg;
+    el.style.pointerEvents = '';
+    el.style.cursor = '';
+    el.onclick = null;
+  }
+  el.classList.add('on');
+  _toastTimer = setTimeout(hideToast, duration);
 }
 
 const _animCleanup = new WeakMap();

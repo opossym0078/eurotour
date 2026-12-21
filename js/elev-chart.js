@@ -1608,8 +1608,13 @@ class ElevChart {
       for (let i = 0; i < segs.length - 1; i++) {
         const bx = Math.round(toX(segs[i].x1)) + 0.5;
         if (bx < PAD_X || bx > W - PAD_X) continue;
+        const h0 = segs[i].h;
+        const h1 = segs[i + 1].h;
+        const hBound = Math.min(h0[h0.length - 1], h1[0]);
+        const byTop = Math.max(PAD_TOP, Math.min(baseY, toY(hBound) + 1.5));
+        if (baseY - byTop < 2) continue;
         ctx.beginPath();
-        ctx.moveTo(bx, PAD_TOP);
+        ctx.moveTo(bx, byTop);
         ctx.lineTo(bx, baseY);
         ctx.stroke();
       }

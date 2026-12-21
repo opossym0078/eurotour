@@ -690,20 +690,30 @@ export function initOffline() {
       otaPromptKey = key;
       const app = window.EurotourApp;
       if (info.type === 'ota' && app && typeof app.applyUpdate === 'function') {
-        showToast('Доступно обновление · нажмите, чтобы обновить', 12000, () => {
-          try {
-            app.applyUpdate();
-          } catch (e) {
-            location.reload();
-          }
-        });
+        showToast(
+          'Доступно обновление',
+          15000,
+          () => {
+            try {
+              app.applyUpdate();
+            } catch (e) {
+              location.reload();
+            }
+          },
+          'Обновить'
+        );
       } else if (info.type === 'apk' && info.url) {
-        showToast('Доступна новая сборка APK · нажмите, чтобы скачать', 12000, () => {
-          try {
-            if (app && typeof app.openExternalUrl === 'function') app.openExternalUrl(info.url);
-            else location.href = info.url;
-          } catch (e) {}
-        });
+        showToast(
+          'Новая сборка APK',
+          15000,
+          () => {
+            try {
+              if (app && typeof app.openExternalUrl === 'function') app.openExternalUrl(info.url);
+              else location.href = info.url;
+            } catch (e) {}
+          },
+          'Скачать'
+        );
       }
     };
 
@@ -720,7 +730,7 @@ export function initOffline() {
     const promptReload = () => {
       if (prompted) return;
       prompted = true;
-      showToast('Доступна новая версия · нажмите, чтобы обновить', 8000, () => location.reload());
+      showToast('Доступна новая версия', 12000, () => location.reload(), 'Обновить');
     };
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (hadController) promptReload();
