@@ -46,17 +46,22 @@ const BASE_GAP_Y = 4;
 const ANIM_DUR = 0.36;
 const HUB_ICONS = new Set(['trn', 'car', 'bus', 'pln', 'cbl', 'boat', 'shp']);
 
-function xferIcon(x, hub) {
-  if (hub && hub.s && hub.s[3]) return hub.s[3];
-  const txt = `${(x && x.n) || ''} ${(x && x.d) || ''} ${(x && x.ds) || ''}`;
-  if (/(?:аэропорт|\bcdg\b|\bist\b|\bbud\b)/i.test(txt) && !/(?:cdgval|\brer\b)/i.test(txt)) return 'pln';
-  if (/(?:sixt|выдача авто|сдача авто|авто\s+de)/i.test(txt)) return 'car';
+function classifyXferText(txt) {
+  if (!txt) return '';
+  if (/(?:аэропорт|\bist\b|\bbud\b)/i.test(txt) || (/\bcdg\b/i.test(txt) && !/(?:cdg\s*[–-]\s*étoile|cdgval|\brer\b)/i.test(txt))) return 'pln';
+  if (/(?:sixt|выдача авто|сдача авто|автопрокат|авто\s+de)/i.test(txt)) return 'car';
   if (/(?:причал|паром|adalar|şehir hatları|sehir hatlari|кораблик)/i.test(txt)) return 'boat';
   if (/(?:канатка|гондол|firstbahn|männlichenbahn|gondelbahn|mittelstation|furnes|schönbergalm|фуникулёр|f2\s*tünel)/i.test(txt)) return 'cbl';
   if (/(?:авт\.|автобус|ски-бас|\b100e\b)/i.test(txt)) return 'bus';
   if (/(?:метро|трамвай|\bm\d+\b|\bu\d+\b|\bt[135]\b|\brer\b|cdgval|marmaray|châtelet|stalingrad|étoile|clemenceau|südtiroler)/i.test(txt)) return 'metro';
   if (/(?:tgv|rjx|railjet|sbb|hbf|gare|bahnhof|вокзал|s-bahn|\bs[36]\b|\bwab\b|\bbob\b|kelenföld|stetten|zweilütschinen|поезд|электрич)/i.test(txt)) return 'trn';
-  return 'xf';
+  return '';
+}
+
+function xferIcon(x, hub) {
+  if (x && x.ic) return x.ic;
+  if (hub && hub.s && hub.s[3]) return hub.s[3];
+  return classifyXferText(x && x.n) || classifyXferText(`${(x && x.d) || ''} ${(x && x.ds) || ''}`) || 'xf';
 }
 
 let _popSeq = 0;
@@ -2637,8 +2642,10 @@ export function render(anim = true) {
                   n: (matchXf && matchXf.n) || nm(hubEn.n),
                   ll: (matchXf && matchXf.ll) || ll,
                   d: d0 || (hubEn && hubEn.s[4]) || '',
-                  dr: (matchXf && matchXf.d) || (hubEn && hubEn.s[5]) || 'Пересадочный узел',
+                  dr: (matchXf && matchXf.d) || (hubEn && hubEn.s[5]) || 'Транспортный узел',
                   ds: (matchXf && matchXf.ds) || '',
+                  tkt: matchXf && matchXf.tkt,
+                  tip: matchXf && matchXf.tip,
                   u: matchXf && matchXf.u,
                   hub: hubEn,
                   cc
@@ -3023,7 +3030,7 @@ export function renderEndLeg(anim = true) {
     }).addTo(lyrSights);
     m.on('click', e => {
       L.DomEvent.stop(e);
-      showPop({ xf: 1, ic: xIc, n: x.n, ll: x.ll, d: dk, dr: x.d, ds: x.ds, u: x.u, cc: xcc });
+      showPop({ xf: 1, ic: xIc, n: x.n, ll: x.ll, d: dk, dr: x.d, ds: x.ds, tkt: x.tkt, tip: x.tip, u: x.u, cc: xcc });
     });
     revealItems.push({ layer: m, ll: x.ll });
   });
@@ -3742,6 +3749,8 @@ export function renderDay(anim = true) {
         d: dayKey,
         dr: x.d,
         ds: x.ds,
+        tkt: x.tkt,
+        tip: x.tip,
         u: x.u,
         hub,
         cc
@@ -4285,6 +4294,8 @@ export async function showPop(bi, si, opts = {}) {
       let pkBtnHtml = '';
       let menuBtnHtml = '';
       let siteBtnHtml = '';
+      let hasHubTkt = false;
+      let hasHubTip = false;
       if (bi.hub && bi.hub.s) {
         const hs = bi.hub.s;
         const hName = hs[0];
@@ -4297,7 +4308,10 @@ export async function showPop(bi, si, opts = {}) {
         const menu = rawMenu && (!site || normLinkUrl(rawMenu) !== normLinkUrl(site)) ? rawMenu : '';
         const siteMeta = (D.SITE_LABEL && D.SITE_LABEL[hName]) || 'Официальный сайт';
         const tktRes = buildTicketRow(hName, pr, !!(pk || pki), hs[3]);
-        if (tktRes.html) rows.push(tktRes.html);
+        if (tktRes.html) {
+          rows.push(tktRes.html);
+          hasHubTkt = true;
+        }
         const pkRowHtml = buildParkRow(pk, pki);
         if (pkRowHtml) rows.push(pkRowHtml);
         if (hd && hd[1]) {
@@ -4308,6 +4322,7 @@ export async function showPop(bi, si, opts = {}) {
           const isImp =
             hs[3] === 'fod' || hs[3] === 'cof' || hs[3] === 'mnt' || hs[3] === 'trn' || hs[3] === 'car' || hs[3] === 'pln';
           rows.push(popRow({ ic: isImp ? 'chk' : 'eye', label: isImp ? 'Важно' : 'Интересно', note: hd[2], rawNote: true }));
+          hasHubTip = true;
         }
         xMap = gm(hs) || xMap;
         if (pk || (pki && (pki.ll || pki.u || pki.q || pki.n))) {
@@ -4337,9 +4352,15 @@ export async function showPop(bi, si, opts = {}) {
           });
         }
       }
+      if (!hasHubTkt && bi.tkt) {
+        const xfTkt = buildTicketRow(null, null, false, bi.ic, bi.tkt);
+        if (xfTkt.html) rows.push(xfTkt.html);
+      }
+      if (!hasHubTip && bi.tip) {
+        rows.push(popRow({ ic: 'chk', label: 'Важно', note: bi.tip }));
+      }
       acts.push(popBtn({ href: xMap, ic: 'pin', label: 'Google Maps', primary: true }), pkBtnHtml, menuBtnHtml, siteBtnHtml);
-      const xfDr = bi.dr && /пересад/i.test(bi.dr) ? bi.dr : ['Пересадка', bi.dr].filter(Boolean).join(' · ');
-      const sub = [!S.DAY && bi.d ? bi.d : '', xfDr].filter(Boolean).join(' · ');
+      const sub = [!S.DAY && bi.d ? bi.d : '', bi.dr].filter(Boolean).join(' · ');
       pop.innerHTML = buildPopHtml({ icon: bi.ic || 'xf', title: bi.n, sub, desc, rawDesc, rows, acts });
     } else if (bi.mid) {
       const mMap = bi.u || gSearchU(bi.n);

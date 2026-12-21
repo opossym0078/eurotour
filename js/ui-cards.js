@@ -336,19 +336,29 @@ function coreDayGrad(core, k) {
   const sg = (core && core.STRIP_GRAD) || {};
   const bi = dp[k] ? dp[k].b : 0;
   const fallbackCc = (bArr[bi] && bArr[bi].cc) || 'fr';
-  const parts = sg[k] && sg[k].length ? sg[k] : [[fallbackCc, 1]];
-  let a = 0;
-  return (
-    'linear-gradient(90deg,' +
-    parts
-      .map(([c, f]) => {
-        const s = `var(--c-${c}) ${(a * 100).toFixed(2)}% ${((a + f) * 100).toFixed(2)}%`;
-        a += f;
-        return s;
-      })
-      .join(',') +
-    ')'
-  );
+  const raw = sg[k] && sg[k].length ? sg[k] : [[fallbackCc, 1]];
+  if (raw.length === 1) {
+    const c = raw[0][0];
+    return `linear-gradient(90deg,var(--c-${c}) 0%,var(--c-${c}) 100%)`;
+  }
+  const tot = raw.reduce((s, [, f]) => s + (Number(f) || 0), 0) || 1;
+  const segs = [];
+  let acc = 0;
+  for (const [c, f] of raw) {
+    const start = (acc / tot) * 100;
+    acc += Number(f) || 0;
+    const end = (acc / tot) * 100;
+    segs.push({ c, start, end, mid: (start + end) * 0.5 });
+  }
+  const BLEND_HALF = 14;
+  const stops = [];
+  segs.forEach((seg, i) => {
+    const s = i === 0 ? 0 : Math.min(seg.mid, seg.start + BLEND_HALF);
+    const e = i === segs.length - 1 ? 100 : Math.max(seg.mid, seg.end - BLEND_HALF);
+    stops.push(`var(--c-${seg.c}) ${s.toFixed(1)}%`);
+    if (e > s + 0.2) stops.push(`var(--c-${seg.c}) ${e.toFixed(1)}%`);
+  });
+  return `linear-gradient(90deg,${stops.join(',')})`;
 }
 
 function dayGrad(k) {
