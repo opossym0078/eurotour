@@ -43,6 +43,7 @@ ISTANBUL_RELIC_RE = re.compile(
 OSM_RIEHEN = (47.58331, 7.65195)
 OSM_WEIL_AM_RHEIN = (47.59410, 7.60789)
 OSM_LOERRACH_STETTEN = (47.60180, 7.65918)
+OSM_LOERRACH_SCHWARZWALDSTR = (47.62468, 7.67257)
 OSM_BASEL_SBB = (47.54740, 7.58960)
 OSM_KELENFOLD = (47.46430, 19.02060)
 OSM_KALVIN_TER = (47.48990, 19.06137)
@@ -1470,7 +1471,7 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                 v.check(in_bbox(pll), f"C[{trip_id}]: Place {pname!r} ll out of bbox: {pll}")
 
     if is_eurotour:
-        v.check(len(all_places) == 173, f"C[{trip_id}]: Expected 173 unique places in B, got {len(all_places)}")
+        v.check(len(all_places) == 171, f"C[{trip_id}]: Expected 171 unique places in B, got {len(all_places)}")
     elif is_istanbul:
         v.check(len(all_places) == 37, f"C[{trip_id}]: Expected 37 unique places in B, got {len(all_places)}")
     else:
@@ -2567,7 +2568,7 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
             )
 
         # --- Guard 5: OSM Geometry & Anti-Coarsening Guard ---
-        # 5a. 23.01 S6 Wiesentalbahn: must pass near Riehen (<= 250 m), end at Lörrach-Stetten (<= 60 m), never S5 Weil am Rhein
+        # 5a. 23.01 S6 Wiesentalbahn: must pass near Riehen (<= 250 m) & Lörrach-Stetten (<= 120 m), end at Lörrach Schwarzwaldstraße (<= 80 m), never S5 Weil am Rhein
         s22_s6 = [
             (si, seg, decoded_polys[seg["ref"]])
             for si, seg in enumerate(dayr.get("23.01", {}).get("s", []))
@@ -2578,15 +2579,20 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
         if v.check(bool(s22_s6), "D[G5]: Missing 23.01 S6 segment starting at Basel SBB"):
             si_s6, seg_s6, pts_s6 = s22_s6[0]
             d_riehen = pt_to_poly_m(OSM_RIEHEN, pts_s6)
-            d_stetten = hv(pts_s6[-1], OSM_LOERRACH_STETTEN)
+            d_stetten = pt_to_poly_m(OSM_LOERRACH_STETTEN, pts_s6)
+            d_schw = hv(pts_s6[-1], OSM_LOERRACH_SCHWARZWALDSTR)
             d_weil = pt_to_poly_m(OSM_WEIL_AM_RHEIN, pts_s6)
             v.check(
                 d_riehen <= 250.0,
                 f"D[G5]: 23.01 S6 (s[{si_s6}]) misses Riehen by {d_riehen:.1f} m (limit <= 250 m)",
             )
             v.check(
-                d_stetten <= 60.0,
-                f"D[G5]: 23.01 S6 (s[{si_s6}]) ends {d_stetten:.1f} m from Lörrach-Stetten (limit <= 60 m)",
+                d_stetten <= 120.0,
+                f"D[G5]: 23.01 S6 (s[{si_s6}]) misses Lörrach-Stetten by {d_stetten:.1f} m (limit <= 120 m)",
+            )
+            v.check(
+                d_schw <= 80.0,
+                f"D[G5]: 23.01 S6 (s[{si_s6}]) ends {d_schw:.1f} m from Lörrach Schwarzwaldstraße (limit <= 80 m)",
             )
             v.check(
                 d_weil > 500.0,
