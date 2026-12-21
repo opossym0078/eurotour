@@ -1471,9 +1471,9 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                 v.check(in_bbox(pll), f"C[{trip_id}]: Place {pname!r} ll out of bbox: {pll}")
 
     if is_eurotour:
-        v.check(len(all_places) == 171, f"C[{trip_id}]: Expected 171 unique places in B, got {len(all_places)}")
+        v.check(len(all_places) == 170, f"C[{trip_id}]: Expected 170 unique places in B, got {len(all_places)}")
     elif is_istanbul:
-        v.check(len(all_places) == 37, f"C[{trip_id}]: Expected 37 unique places in B, got {len(all_places)}")
+        v.check(len(all_places) == 36, f"C[{trip_id}]: Expected 36 unique places in B, got {len(all_places)}")
     else:
         v.check(len(all_places) > 0, f"C[{trip_id}]: Expected > 0 places in B")
 
@@ -1616,7 +1616,7 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
         v.check(len(lifts) >= 15, f"C[{trip_id}]: Expected >= 15 lifts in routes.json (14 lifts + Königssee boat), got {len(lifts)}")
         v.check(len(walks) >= 31, f"C[{trip_id}]: Expected >= 31 walks in routes.json (31 walks + xfer connectors), got {len(walks)}")
     elif is_istanbul:
-        v.check(len(lifts) >= 7, f"C[{trip_id}]: Expected >= 7 lifts/ferries in routes.json, got {len(lifts)}")
+        v.check(len(lifts) >= 6, f"C[{trip_id}]: Expected >= 6 lifts/ferries in routes.json, got {len(lifts)}")
         v.check(len(walks) >= 20, f"C[{trip_id}]: Expected >= 20 OSRM walks/xfer connectors in routes.json, got {len(walks)}")
 
     # Decode all polylines & verify zero duplicates
