@@ -1471,7 +1471,7 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                 v.check(in_bbox(pll), f"C[{trip_id}]: Place {pname!r} ll out of bbox: {pll}")
 
     if is_eurotour:
-        v.check(len(all_places) == 168, f"C[{trip_id}]: Expected 168 unique places in B, got {len(all_places)}")
+        v.check(len(all_places) == 169, f"C[{trip_id}]: Expected 169 unique places in B, got {len(all_places)}")
     elif is_istanbul:
         v.check(len(all_places) == 36, f"C[{trip_id}]: Expected 36 unique places in B, got {len(all_places)}")
     else:
@@ -2916,8 +2916,12 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
         )
         rows27_chk = bases[3]["days"][0].get("r", [])
         v.check(
-            len(rows27_chk) >= 8 and len(rows27_chk[7]) == 4 and rows27_chk[7][2] == 1 and rows27_chk[7][3] == [10, 10],
-            f"D[Click][eurotour]: 27.01 r[7] (Tubladel) must have r[2]=1 and r[3]=[10, 10], got {rows27_chk[7] if len(rows27_chk) >= 8 else None!r}",
+            len(rows27_chk) == 11
+            and len(rows27_chk[-1]) == 4
+            and "Tubladel" in str(rows27_chk[-1][1])
+            and rows27_chk[-1][2] == 1
+            and rows27_chk[-1][3] == [10, 10],
+            f"D[Click][eurotour]: 27.01 last row (Tubladel) must have r[2]=1 and r[3]=[10, 10], got {rows27_chk[-1] if rows27_chk else None!r}",
         )
 
     if is_eurotour:
