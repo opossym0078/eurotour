@@ -2908,11 +2908,11 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                     0 <= si_hit < len(esegs_leg) and _is_mode_compat(esegs_leg[si_hit].get("m"), pm_p),
                     f"D[Pill][eurotour]: {lk_leg} ({d0_leg}) legl[{pi_p}] ({p_obj.get('t')!r}, mode={pm_p}) resolved to incompatible e[{si_hit}]",
                 )
-        # Regression guard: 27.01 v=398 Ortisei / Tubladel split
+        # Regression guard: 27.01 v=448 Ortisei (August Luxury B&B) / Tubladel split
         tl27_chk = timeline.get("27.01", [])
         v.check(
-            len(tl27_chk) == 11 and tl27_chk[9] == ["s", 0, 334, 398] and tl27_chk[10] == ["s", 0, 398, 410],
-            f"D[Click][eurotour]: timeline['27.01'] must split 334..410 at v=398 (Ortisei/Tubladel), got tail {tl27_chk[-2:]!r}",
+            len(tl27_chk) == 11 and tl27_chk[9] == ["s", 0, 338, 448] and tl27_chk[10] == ["s", 0, 448, 485],
+            f"D[Click][eurotour]: timeline['27.01'] must split 338..485 at v=448 (Ortisei/Tubladel), got tail {tl27_chk[-2:]!r}",
         )
         rows27_chk = bases[3]["days"][0].get("r", [])
         v.check(
