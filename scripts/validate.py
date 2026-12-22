@@ -2485,11 +2485,15 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
         re.I,
     )
     hotel_base_re = re.compile(
-        r"(?:^|[^а-яёa-z])(?:заселен\w*|выселен\w*|размещени\w*|в\s+отел[ьяюе]|к\s+отелю|у\s+отеля|от\s+отеля|из\s+отеля|в\s+отеле|отель(?:\s+или|\s*$|\s*[·.,])|квартир[ауые]|апартамент\w*|на\s+баз[уе]|в\s+баз[уе]|из\s+базы|к\s+базе|домой|дома\s+перед|check-?in|check-?out)",
+        r"(?:^|[^а-яёa-z])(?:заселен\w*|выселен\w*|размещени\w*|в\s+отел[ьяюе]|к\s+отелю|у\s+отеля|от\s+отеля|из\s+отеля|в\s+отеле|→\s*отел[ьяюе]|отель(?:\s+или|\s*$|\s*[·.,])|квартир[ауые]|апартамент\w*|на\s+баз[уе]|в\s+баз[уе]|из\s+базы|к\s+базе|домой|дома\s+перед|check-?in|check-?out)",
         re.I,
     )
     airport_row_re = re.compile(
         r"(?:^|[^а-яёa-z])(?:прил[её]т\w*|вылет\w*|регистраци\w*\s*(?:\(|и\s+досмотр)|паспортн\w*\s+контрол\w*|cdg|bud|ist)(?=$|[^а-яёa-z])",
+        re.I,
+    )
+    backup_clause_re = re.compile(
+        r"(?:запас\w*|альт(?:ернатива|\.)|или\s+(?:прямо|ячейк\w*)|ехать\s+прямо|при\s+плохой)[^·.;)]*",
         re.I,
     )
 
@@ -2503,7 +2507,12 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
         hn = re.split(r"[(:·]", hn_raw)[0].strip().lower()
         return len(hn) >= 5 and hn in plain_low
 
-    def _chipify_mirror(tx: str, bi_cur: int, seen_chips: set[tuple[int, int]]) -> tuple[list[str], str, list[str]]:
+    def _chipify_mirror(
+        tx: str,
+        bi_cur: int,
+        seen_chips: set[tuple[int, int]],
+        skip_spans: list[tuple[int, int]] | None = None,
+    ) -> tuple[list[str], str, list[str]]:
         ordered = sorted(pidx_all, key=lambda x: (-len(x[0]), 0 if x[1] == bi_cur else 1))
         used: list[tuple[int, int]] = []
         hits: list[tuple[int, int, int, int, str, str]] = []
@@ -2538,10 +2547,12 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
         for k, e, _cb, _cj, s_name, cand in hits:
             if (cand[0].isalnum() and k > 0 and tx[k - 1].isalnum()) or (cand[-1].isalnum() and e < len(tx) and tx[e].isalnum()):
                 partial_bad.append(f"{cand!r} inside {tx[max(0, k - 4):min(len(tx), e + 6)]!r}")
-            matched_names.append(s_name)
-            disp_n = name_map.get(s_name, s_name)
-            if disp_n and disp_n != s_name:
-                matched_names.append(disp_n)
+            in_skipped = bool(skip_spans and any(k < sp1 and e > sp0 for sp0, sp1 in skip_spans))
+            if not in_skipped:
+                matched_names.append(s_name)
+                disp_n = name_map.get(s_name, s_name)
+                if disp_n and disp_n != s_name:
+                    matched_names.append(disp_n)
             rest_parts.append(tx[p_cur:k] + " ")
             p_cur = e
         rest_parts.append(tx[p_cur:])
@@ -2627,7 +2638,10 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
 
                 seen_chips: set[tuple[int, int]] = set()
                 h_m, h_rest, h_part = _chipify_mirror(head_r, bi_c, seen_chips)
-                n_m, n_rest, n_part = _chipify_mirror(note_r, bi_c, seen_chips) if note_r else ([], "", [])
+                note_skip_spans = [(m.start(), m.end()) for m in backup_clause_re.finditer(note_r)] if note_r else None
+                n_m, n_rest, n_part = (
+                    _chipify_mirror(note_r, bi_c, seen_chips, note_skip_spans) if note_r else ([], "", [])
+                )
                 v.check(
                     not (h_part or n_part),
                     f"D[Click][{trip_id}]: {dk} r[{ri_c}] ({r_row[0]}) partial-word chipify match: {h_part + n_part}",
@@ -2636,9 +2650,11 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                 place_targets: set[str] = set(h_m + n_m)
                 plain_lines = [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", ln)).strip() for ln in lines_r]
                 plain_lines = [ln for ln in plain_lines if ln]
-                plain_low = " ".join(plain_lines).lower()
+                note_plain_clean = backup_clause_re.sub(" ", " ".join(plain_lines[1:]))
+                plain_low = re.sub(r"\s+", " ", f"{plain_lines[0] if plain_lines else ''} {note_plain_clean}").strip().lower()
                 head_low = (plain_lines[0] if plain_lines else "").lower()
-                rest_low = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", f"{h_rest} {n_rest}")).strip().lower()
+                n_rest_clean = backup_clause_re.sub(" ", n_rest)
+                rest_low = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", f"{h_rest} {n_rest_clean}")).strip().lower()
 
                 want_air = bool(airport_row_re.search(head_low))
                 for st_obj in day_stop_objs:
@@ -2667,7 +2683,7 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                         (prev_base_n and prev_base_n.lower() in rest_low)
                         or _mentions_hotel(plain_low, prev_obj_c)
                         or hotel_checkout_re.search(plain_low)
-                        or (0 <= ri_c <= 1 and hotel_leave_re.search(plain_low) and not hotel_checkin_re.search(plain_low))
+                        or (ri_c == 0 and hotel_leave_re.search(plain_low) and not hotel_checkin_re.search(plain_low))
                     ):
                         place_targets.add(f"@{bi_c - 1}")
                     if (
@@ -2688,6 +2704,40 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                     if prev_obj_c and ((prev_base_n and prev_base_n.lower() in rest_low) or _mentions_hotel(plain_low, prev_obj_c)):
                         place_targets.add(f"@{bi_c - 1}")
 
+                if is_mvd_day and ri_c > 0 and prev_obj_c:
+                    explicit_prev = bool(
+                        (prev_base_n and prev_base_n.lower() in rest_low)
+                        or _mentions_hotel(plain_low, prev_obj_c)
+                        or hotel_checkout_re.search(plain_low)
+                    )
+                    if hotel_leave_re.search(plain_low) and not explicit_prev:
+                        v.check(
+                            f"@{bi_c - 1}" not in place_targets,
+                            f"D[Click][{trip_id}]: {dk} r[{ri_c}] ({head_r!r}) cross-base bleed @{bi_c - 1} from HOTEL_LEAVE_RE at rowIdx > 0",
+                        )
+
+                if is_eurotour:
+                    if dk == "27.01" and ri_c == 1:
+                        v.check(
+                            "@2" not in place_targets,
+                            f"D[Click][eurotour]: 27.01 r[1] (Abbazia di Novacella) must NOT include @2 (Längenfeld), got {sorted(place_targets)}",
+                        )
+                    elif dk == "26.01" and ri_c == 7:
+                        v.check(
+                            "Restaurant Dorfwirt" not in place_targets,
+                            f"D[Click][eurotour]: 26.01 r[7] backup note must NOT bleed 'Restaurant Dorfwirt' into data-sp ({sorted(place_targets)})",
+                        )
+                    elif dk == "3.02" and ri_c == 6:
+                        v.check(
+                            "Wien Hbf" not in place_targets,
+                            f"D[Click][eurotour]: 3.02 r[6] backup note must NOT bleed 'Wien Hbf' into data-sp ({sorted(place_targets)})",
+                        )
+                    elif dk == "5.02" and ri_c == 0:
+                        v.check(
+                            "Wien Hbf" not in place_targets,
+                            f"D[Click][eurotour]: 5.02 r[0] backup note must NOT bleed 'Wien Hbf' into data-sp ({sorted(place_targets)})",
+                        )
+
                 has_rendered_marker = any(
                     (pt in rendered_base_tokens) if pt.startswith("@") else (pt in rendered_place_names)
                     for pt in place_targets
@@ -2696,6 +2746,179 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                     has_rendered_marker or (ti_val is not None),
                     f"D[Click][{trip_id}]: {dk} r[{ri_c}] ({r_row[0]} {head_r!r}) is a dead schedule row (no rendered non-VP marker & no r[3] ti)",
                 )
+
+    # --- D6d. Map legl Pill 1st-Click Accuracy & Anti-Collision Guard (EuroTour + Istanbul) ---
+    non_speed_km_re = re.compile(r"(?:^|[^\d.,])(\d+(?:[.,]\d+)?)\s*км(?![/\w])", re.I)
+
+    def _pill_mode_of(p_obj: dict[str, Any]) -> str:
+        ico = p_obj.get("ico")
+        if ico == "bus":
+            return "bus"
+        if ico == "metro":
+            return "metro"
+        if p_obj.get("trn") or ico == "trn":
+            return "rail"
+        return "car"
+
+    def _parse_pill_km(txt: Any) -> float | None:
+        if not txt:
+            return None
+        last_v: float | None = None
+        for m in non_speed_km_re.finditer(str(txt)):
+            val = float(m.group(1).replace(",", "."))
+            if val > 0:
+                last_v = val
+        return last_v
+
+    def _is_mode_compat(seg_m: str | None, want_m: str | None) -> bool:
+        if not want_m or not seg_m:
+            return True
+        if seg_m == want_m:
+            return True
+        return want_m in ("rail", "metro") and seg_m in ("rail", "metro")
+
+    def _match_legl_seg_idx(p_obj: dict[str, Any], s_list: list[dict[str, Any]]) -> int:
+        if not s_list:
+            return -1
+        if len(s_list) == 1:
+            return 0
+        want_m = _pill_mode_of(p_obj)
+        best_ci, best_cd = -1, float("inf")
+        best_ai, best_ad = -1, float("inf")
+        for idx_s, sg in enumerate(s_list):
+            pts = decoded_polys.get(sg.get("ref", ""))
+            if not pts or len(pts) < 2:
+                continue
+            d_km = pt_to_poly_m(p_obj["ll"], pts) / 1000.0
+            k_m = sg.get("kind") or "car"
+            if d_km < best_ad:
+                best_ad, best_ai = d_km, idx_s
+            if _is_mode_compat(k_m, want_m) and d_km < best_cd:
+                best_cd, best_ci = d_km, idx_s
+        return best_ci if best_ci >= 0 else best_ai
+
+    def _resolve_elev_seg_for_pill(
+        p_obj: dict[str, Any],
+        s_list: list[dict[str, Any]],
+        tl_list: list[Any],
+        e_segs: list[dict[str, Any]],
+    ) -> tuple[int, int]:
+        ref_idx = _match_legl_seg_idx(p_obj, s_list)
+        if not e_segs:
+            return -1, ref_idx
+        if len(e_segs) == 1:
+            return 0, ref_idx
+        pm = _pill_mode_of(p_obj)
+        pkm = _parse_pill_km(p_obj.get("t"))
+        cands: list[tuple[int, float, str, float]] = []
+        for si_e, seg_e in enumerate(e_segs):
+            ti_e = seg_e.get("ti")
+            if not isinstance(ti_e, list) or len(ti_e) < 2:
+                continue
+            a_e, b_e = min(ti_e[0], ti_e[1]), max(ti_e[0], ti_e[1])
+            matched_e = False
+            best_d_e = float("inf")
+            for k_e in range(a_e, min(b_e + 1, len(tl_list))):
+                st_e = tl_list[k_e]
+                if st_e[0] == "s" and st_e[1] == ref_idx:
+                    matched_e = True
+                    pts_e = decoded_polys.get(s_list[ref_idx].get("ref", ""))
+                    if pts_e and len(pts_e) >= 2:
+                        lo_e, hi_e = (
+                            (0, len(pts_e) - 1)
+                            if len(st_e) <= 3
+                            else (min(st_e[2], st_e[3]), max(st_e[2], st_e[3]))
+                        )
+                        d_e = pt_to_poly_m(p_obj["ll"], pts_e[lo_e : hi_e + 1]) / 1000.0
+                        if d_e < best_d_e:
+                            best_d_e = d_e
+            if matched_e:
+                cands.append((si_e, best_d_e, str(seg_e.get("m") or ""), float(seg_e.get("km") or 0.0)))
+        if len(cands) == 1:
+            return cands[0][0], ref_idx
+        if len(cands) > 1:
+            min_d_e = min(c[1] for c in cands)
+            tied = [c for c in cands if math.isfinite(min_d_e) and abs(c[1] - min_d_e) <= 0.05] or list(cands)
+            if len(tied) > 1 and pm:
+                exact_m = [c for c in tied if c[2] == pm]
+                compat_m = exact_m or [c for c in tied if _is_mode_compat(c[2], pm)]
+                if compat_m:
+                    tied = compat_m
+            if len(tied) > 1 and pkm is not None and pkm > 0:
+                wkm = [c for c in tied if c[3] > 0]
+                if wkm:
+                    min_rel = min(abs(c[3] - pkm) / max(pkm, 1.0) for c in wkm)
+                    near_best = [
+                        c for c in wkm if abs(abs(c[3] - pkm) / max(pkm, 1.0) - min_rel) <= 0.05
+                    ]
+                    if near_best:
+                        tied = near_best
+            return tied[0][0], ref_idx
+        return 0, ref_idx
+
+    for dk_p in dayplan:
+        pills_d = legl.get(dk_p, [])
+        if not pills_d:
+            continue
+        day_s_p = dayr.get(dk_p, {}).get("s", [])
+        tl_p = timeline.get(dk_p, [])
+        esegs_p = elev.get(dk_p, {}).get("segs", [])
+        used_seg_pills: dict[int, list[tuple[int, float | None, str]]] = {}
+        for pi_p, p_obj in enumerate(pills_d):
+            si_hit, ref_hit = _resolve_elev_seg_for_pill(p_obj, day_s_p, tl_p, esegs_p)
+            if not v.check(
+                0 <= ref_hit < len(day_s_p) and 0 <= si_hit < len(esegs_p),
+                f"D[Pill][{trip_id}]: {dk_p} legl[{pi_p}] ({p_obj.get('t')!r}) failed to resolve (ref={ref_hit}, seg={si_hit})",
+            ):
+                continue
+            pm_p = _pill_mode_of(p_obj)
+            pkm_p = _parse_pill_km(p_obj.get("t"))
+            seg_hit = esegs_p[si_hit]
+            v.check(
+                _is_mode_compat(seg_hit.get("m"), pm_p),
+                f"D[Pill][{trip_id}]: {dk_p} legl[{pi_p}] ({p_obj.get('t')!r}, mode={pm_p}) resolved to incompatible e[{si_hit}] ({seg_hit.get('n')!r}, m={seg_hit.get('m')!r})",
+            )
+            if pkm_p is not None:
+                tol_p = max(2.0, 0.22 * pkm_p)
+                v.check(
+                    abs(float(seg_hit.get("km", 0.0)) - pkm_p) <= tol_p,
+                    f"D[Pill][{trip_id}]: {dk_p} legl[{pi_p}] ({p_obj.get('t')!r}, {pkm_p} km) resolved to e[{si_hit}] ({seg_hit.get('n')!r}, {seg_hit.get('km')} km, tol {tol_p:.1f})",
+                )
+            used_seg_pills.setdefault(si_hit, []).append((pi_p, pkm_p, str(p_obj.get("t") or "")))
+        for si_hit, p_items in used_seg_pills.items():
+            kms_p = [x[1] for x in p_items if x[1] is not None]
+            if len(kms_p) >= 2:
+                rel_spread = (max(kms_p) - min(kms_p)) / max(max(kms_p), 1e-6)
+                v.check(
+                    rel_spread <= 0.25,
+                    f"D[Pill][{trip_id}]: {dk_p} distinct-km legl pills collided on e[{si_hit}] ({esegs_p[si_hit].get('n')!r}): {p_items}",
+                )
+
+    if is_eurotour:
+        for li_leg in (1, 6, 7):
+            lk_leg = f"L{li_leg}"
+            d0_leg = bases[li_leg]["days"][0]["d"]
+            r_segs_leg = routes_arr[li_leg].get("s", [])
+            tl_leg = [["s", idx_r] for idx_r in range(len(r_segs_leg))]
+            esegs_leg = elev.get(lk_leg, {}).get("segs", [])
+            for pi_p, p_obj in enumerate(legl.get(d0_leg, [])):
+                si_hit, _ = _resolve_elev_seg_for_pill(p_obj, r_segs_leg, tl_leg, esegs_leg)
+                pm_p = _pill_mode_of(p_obj)
+                v.check(
+                    0 <= si_hit < len(esegs_leg) and _is_mode_compat(esegs_leg[si_hit].get("m"), pm_p),
+                    f"D[Pill][eurotour]: {lk_leg} ({d0_leg}) legl[{pi_p}] ({p_obj.get('t')!r}, mode={pm_p}) resolved to incompatible e[{si_hit}]",
+                )
+        # Regression guard: 27.01 v=398 Ortisei / Tubladel split
+        tl27_chk = timeline.get("27.01", [])
+        v.check(
+            len(tl27_chk) == 11 and tl27_chk[9] == ["s", 0, 334, 398] and tl27_chk[10] == ["s", 0, 398, 410],
+            f"D[Click][eurotour]: timeline['27.01'] must split 334..410 at v=398 (Ortisei/Tubladel), got tail {tl27_chk[-2:]!r}",
+        )
+        rows27_chk = bases[3]["days"][0].get("r", [])
+        v.check(
+            len(rows27_chk) >= 8 and len(rows27_chk[7]) == 4 and rows27_chk[7][2] == 1 and rows27_chk[7][3] == [10, 10],
+            f"D[Click][eurotour]: 27.01 r[7] (Tubladel) must have r[2]=1 and r[3]=[10, 10], got {rows27_chk[7] if len(rows27_chk) >= 8 else None!r}",
+        )
 
     if is_eurotour:
         # --- D7. 24.01 (shifted 23.01) Explicit Regression Guard ---
@@ -3589,6 +3812,55 @@ def validate_section_e(v: Validator) -> None:
             len(re.findall(r"Render clickable route pills for active Leg view", map_raw)) <= 1,
             "E[v25]: js/map.js must not duplicate the active Leg route pill block outside Leg render()",
         )
+        # Fallback matcher & pill resolution guards (v78)
+        dsm_m = re.search(r"\bfunction\s+detectScheduleMode\s*\([^)]*\)\s*\{", map_clean)
+        dsm_body = extract_braced_block(map_clean, dsm_m.end() - 1) if dsm_m else None
+        if v.check(dsm_body is not None, "E[Click]: js/map.js missing detectScheduleMode()"):
+            v.check(
+                "санк|" not in dsm_body and "санк\\" not in dsm_body,
+                "E[Click]: js/map.js detectScheduleMode() must not use bare 'санк' (matches Санкт-Гильген / Санкт-Вольфганг)",
+            )
+            lift_re_m = re.search(r"/([^/\n]*канат[^/\n]*)/[a-z]*\.test", dsm_body)
+            if v.check(lift_re_m is not None, "E[Click]: js/map.js detectScheduleMode() missing lift regex"):
+                lift_py = re.compile(lift_re_m.group(1), re.I)
+                v.check(
+                    not lift_py.search("Санкт-Гильген") and not lift_py.search("Санкт-Вольфганг"),
+                    "E[Click]: js/map.js lift regex must NOT match 'Санкт-Гильген' or 'Санкт-Вольфганг'",
+                )
+                v.check(
+                    bool(lift_py.search("санки")) and bool(lift_py.search("на санках")),
+                    "E[Click]: js/map.js lift regex must still match 'санки' / 'на санках'",
+                )
+            car_verb_pos = dsm_body.find("переезд|выезд|подъезд|возврат")
+            lift_pos = dsm_body.find("канат|гондол")
+            v.check(
+                car_verb_pos >= 0 and lift_pos >= 0 and car_verb_pos < lift_pos,
+                "E[Click]: js/map.js detectScheduleMode() must check car verbs (переезд|выезд|подъезд|возврат) before lift keywords",
+            )
+        km_re_m = re.search(r"const\s+NON_SPEED_KM_RE\s*=\s*/(.+?)/[a-z]*;", map_clean)
+        if v.check(km_re_m is not None, "E[Click]: js/map.js missing NON_SPEED_KM_RE"):
+            km_py = re.compile(km_re_m.group(1), re.I)
+            v.check(
+                not km_py.findall("IG-L 100 км/ч · 80 км/ч") and km_py.findall("A12 100 км/ч · 146 км") == ["146"],
+                "E[Click]: js/map.js NON_SPEED_KM_RE must ignore 'км/ч' speed limits and capture real distances",
+            )
+        mls_m = re.search(r"\bfunction\s+matchLeglSegIdx\s*\([^)]*\)\s*\{", map_clean)
+        mls_body = extract_braced_block(map_clean, mls_m.end() - 1) if mls_m else None
+        v.check(
+            mls_body is not None and "isModeCompatible" in mls_body,
+            "E[Click]: js/map.js matchLeglSegIdx() must filter candidate segments by mode compatibility",
+        )
+        res_m = re.search(r"\bfunction\s+resolveElevSegForPill\s*\([^)]*\)\s*\{", map_clean)
+        res_body = extract_braced_block(map_clean, res_m.end() - 1) if res_m else None
+        v.check(
+            res_body is not None and "meta.pillMode" in res_body and "meta.pillKm" in res_body,
+            "E[Click]: js/map.js resolveElevSegForPill() must break distance ties using meta.pillMode and meta.pillKm",
+        )
+        v.check(
+            len(re.findall(r"pillMeta\.pillMode\s*=", map_clean)) >= 3
+            and len(re.findall(r"pillMeta\.pillKm\s*=", map_clean)) >= 3,
+            "E[Click]: js/map.js must attach pillMode and pillKm to pillMeta at all 3 D.LEGL registerRoutePill() sites",
+        )
 
     elev_path = ROOT / "js" / "elev-chart.js"
     if elev_path.is_file():
@@ -3660,6 +3932,15 @@ def validate_section_e(v: Validator) -> None:
         v.check(
             "data-ti=" in sheet_clean and "WORD_CHAR_RE" in sheet_clean,
             "E[Click]: js/ui-sheet.js must emit data-ti for explicit r[3] binding and enforce WORD_CHAR_RE boundaries in chipifyWithHits()",
+        )
+        v.check(
+            "data-sm=" in sheet_clean and "data-skm=" in sheet_clean and "BACKUP_CLAUSE_RE" in sheet_clean,
+            "E[Click]: js/ui-sheet.js must emit data-sm & data-skm and strip BACKUP_CLAUSE_RE from row-level data-sp",
+        )
+        v.check(
+            "rowIdx === 0 && HOTEL_LEAVE_RE.test" in sheet_clean
+            and not re.search(r"rowIdx\s*<=\s*1\s*&&\s*HOTEL_LEAVE_RE", sheet_clean),
+            "E[Click]: js/ui-sheet.js must restrict MVD HOTEL_LEAVE_RE to rowIdx === 0 (no cross-base bleed on rowIdx >= 1)",
         )
 
     if layout_path.is_file() and tokens_path.is_file():

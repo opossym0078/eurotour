@@ -424,31 +424,56 @@ function ptToPolyKm(ll, pts) {
   return best;
 }
 
+const NON_SPEED_KM_RE = /(?:^|[^\d.,])(\d+(?:[.,]\d+)?)\s*км(?![/\w])/gi;
+
+function parseNonSpeedKm(str) {
+  if (!str) return null;
+  let last = null;
+  for (const m of String(str).matchAll(NON_SPEED_KM_RE)) {
+    const v = parseFloat(m[1].replace(',', '.'));
+    if (Number.isFinite(v) && v > 0) last = v;
+  }
+  return last;
+}
+
+function pillModeOf(l) {
+  if (!l) return 'car';
+  if (l.ico === 'bus') return 'bus';
+  if (l.ico === 'metro') return 'metro';
+  if (l.trn || l.ico === 'trn') return 'rail';
+  return 'car';
+}
+
+function isModeCompatible(segMode, wantMode) {
+  if (!wantMode || !segMode) return true;
+  if (segMode === wantMode) return true;
+  if ((wantMode === 'rail' || wantMode === 'metro') && (segMode === 'rail' || segMode === 'metro')) return true;
+  return false;
+}
+
 function matchLeglSegIdx(l, segs) {
   if (!Array.isArray(segs) || !segs.length) return -1;
   if (segs.length === 1) return 0;
-  let bestIdx = -1;
-  let bestScore = Infinity;
+  const wantMode = pillModeOf(l);
+  let bestCompatIdx = -1;
+  let bestCompatD = Infinity;
+  let bestAnyIdx = -1;
+  let bestAnyD = Infinity;
   for (let i = 0; i < segs.length; i++) {
     const sg = segs[i];
     if (!sg || !Array.isArray(sg.p) || sg.p.length < 2) continue;
-    let d = ptToPolyKm(l.ll, sg.p);
+    const d = ptToPolyKm(l.ll, sg.p);
     const k = sg.kind || 'car';
-    const wantBus = l.ico === 'bus';
-    const wantMetro = l.ico === 'metro';
-    const wantRail = !!(l.trn || l.ico === 'trn');
-    const modeMatch =
-      (wantBus && k === 'bus') ||
-      (wantMetro && k === 'metro') ||
-      (wantRail && (k === 'rail' || k === 'metro')) ||
-      (!wantBus && !wantMetro && !wantRail && k === 'car');
-    if (!modeMatch) d += 0.08;
-    if (d < bestScore) {
-      bestScore = d;
-      bestIdx = i;
+    if (d < bestAnyD) {
+      bestAnyD = d;
+      bestAnyIdx = i;
+    }
+    if (isModeCompatible(k, wantMode) && d < bestCompatD) {
+      bestCompatD = d;
+      bestCompatIdx = i;
     }
   }
-  return bestIdx;
+  return bestCompatIdx >= 0 ? bestCompatIdx : bestAnyIdx;
 }
 
 function resolveElevSegForPill(activeKey, meta, pillLl) {
@@ -483,7 +508,7 @@ function resolveElevSegForPill(activeKey, meta, pillLl) {
         }
       }
     }
-    if (matched) candidates.push({ si, ti: [a, b], d: bestD });
+    if (matched) candidates.push({ si, ti: [a, b], d: bestD, m: seg.m || '', km: Number(seg.km) || 0 });
   }
 
   if (candidates.length === 1) return candidates[0].si;
@@ -493,22 +518,50 @@ function resolveElevSegForPill(activeKey, meta, pillLl) {
     for (let i = 0; i < candidates.length; i++) {
       if (candidates[i].d < minD) minD = candidates[i].d;
     }
-    const tied = candidates.filter(c => Math.abs(c.d - minD) <= 0.05);
+    let tied = Number.isFinite(minD)
+      ? candidates.filter(c => Math.abs(c.d - minD) <= 0.05)
+      : candidates.slice();
+    if (!tied.length) tied = candidates.slice();
+
+    if (tied.length > 1 && meta.pillMode) {
+      const exactMode = tied.filter(c => c.m === meta.pillMode);
+      const compatMode = exactMode.length ? exactMode : tied.filter(c => isModeCompatible(c.m, meta.pillMode));
+      if (compatMode.length) tied = compatMode;
+    }
+
+    if (tied.length > 1 && meta.pillKm != null && meta.pillKm > 0) {
+      const withKm = tied.filter(c => c.km > 0);
+      if (withKm.length) {
+        let minRel = Infinity;
+        for (let i = 0; i < withKm.length; i++) {
+          const rel = Math.abs(withKm[i].km - meta.pillKm) / Math.max(meta.pillKm, 1);
+          if (rel < minRel) minRel = rel;
+        }
+        const nearBest = withKm.filter(
+          c => Math.abs(Math.abs(c.km - meta.pillKm) / Math.max(meta.pillKm, 1) - minRel) <= 0.05
+        );
+        if (nearBest.length) tied = nearBest;
+      }
+    }
+
     if (tied.length > 1 && _hlState && _hlState.key === activeKey) {
       const curPos = tied.findIndex(
         c => c.ti[0] === _hlState.range[0] && c.ti[1] === _hlState.range[1]
       );
       if (curPos >= 0) return tied[(curPos + 1) % tied.length].si;
     }
-    return tied.length ? tied[0].si : candidates[0].si;
+    return tied[0].si;
   }
 
   // Geographic fallback when pill has no direct ref match
   if (pillLl && planSteps.length) {
+    let bestCompatSi = -1;
+    let bestCompatD = Infinity;
     let bestSi = 0;
     let bestD = Infinity;
     for (let si = 0; si < segs.length; si++) {
-      const ti = segs[si] && segs[si].ti;
+      const seg = segs[si];
+      const ti = seg && seg.ti;
       if (!Array.isArray(ti) || ti.length < 2) continue;
       const a = Math.min(ti[0], ti[1]);
       const b = Math.max(ti[0], ti[1]);
@@ -520,9 +573,13 @@ function resolveElevSegForPill(activeKey, meta, pillLl) {
           bestD = d;
           bestSi = si;
         }
+        if (meta.pillMode && isModeCompatible(seg.m, meta.pillMode) && d < bestCompatD) {
+          bestCompatD = d;
+          bestCompatSi = si;
+        }
       }
     }
-    return bestSi;
+    return bestCompatSi >= 0 ? bestCompatSi : bestSi;
   }
 
   return 0;
@@ -808,12 +865,13 @@ function markerSearchNames(m) {
 
 function detectScheduleMode(str) {
   if (!str) return null;
-  if (/(?:канат|гондол|фуникул|кресельн|снегоход|санк|\blift\b|\bcable\b)/i.test(str)) return 'lift';
   if (/(?:паром|корабл|катер|теплоход|\bboat\b|\bferry\b|şehir hatları|dentur|turyol)/i.test(str)) return 'boat';
-  if (/(?:метро|\bmetro\b|\b[um]\d+\b)/i.test(str)) return 'metro';
+  if (/(?:метро|\bmetro\b|\b[um]\d+\b|\bcdgval\b)/i.test(str)) return 'metro';
   if (/(?:автобус|ски-?бас|\bавт\.|\bbus\b|\b100e\b|шаттл|havaist)/i.test(str)) return 'bus';
   if (/(?:поезд|электрич|трамвай|\btgv\b|\brailjet\b|\brjx?\b|\brer\b|\bwab\b|\bbob\b|\bs-bahn\b|\bwestbahn\b|\bmarmaray\b|\bt[135]\b|\bs[1-9]\b)/i.test(str)) return 'rail';
-  if (/(?:авто|машин|рул|переезд|выезд|подъезд|возврат|транзит|трасс|перевал|тоннел|такси)/i.test(str)) return 'car';
+  if (/(?:^|[^а-яё])(?:переезд|выезд|подъезд|возврат)\w*/i.test(str)) return 'car';
+  if (/(?:канат|гондол|фуникул|кресельн|снегоход|санк(?:и|ах|ами|ам)(?=$|[^а-яё])|\blift\b|\bcable\b)/i.test(str)) return 'lift';
+  if (/(?:авто|машин|рул|транзит|трасс|перевал|тоннел|такси)/i.test(str)) return 'car';
   if (/(?:пешк|прогулк|тропа|\bwalk\b)/i.test(str)) return 'walk';
   return null;
 }
@@ -830,7 +888,7 @@ function extractSchCodes(normStr) {
   return out;
 }
 
-function matchScheduleLegTi(dayKey, legText, rowIdx = -1, rowTotal = 0) {
+function matchScheduleLegTi(dayKey, legText, rowIdx = -1, rowTotal = 0, legMode = '', legKm = null) {
   if (!dayKey || !legText || !D.ELEV || !D.ELEV[dayKey]) return null;
   const segs = D.ELEV[dayKey].segs;
   if (!Array.isArray(segs) || !segs.length) return null;
@@ -846,11 +904,13 @@ function matchScheduleLegTi(dayKey, legText, rowIdx = -1, rowTotal = 0) {
   const normTxt = normSch(legText);
   if (!normTxt) return null;
 
-  const kmM = String(legText).match(/(\d+(?:[.,]\d+)?)\s*км/i);
-  const wantKm = kmM ? parseFloat(kmM[1].replace(',', '.')) : null;
+  const wantKm =
+    Number.isFinite(legKm) && legKm > 0
+      ? legKm
+      : parseNonSpeedKm(legText);
   const headCodes = extractSchCodes(normHead);
   const noteCodes = headCodes.length ? [] : extractSchCodes(normSch(noteStr));
-  const wantMode = detectScheduleMode(headStr) || detectScheduleMode(noteStr);
+  const wantMode = legMode || detectScheduleMode(headStr) || detectScheduleMode(noteStr);
   const rowFrac = rowIdx >= 0 && rowTotal > 1 ? rowIdx / (rowTotal - 1) : null;
 
   let bestTi = null;
@@ -996,6 +1056,8 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
     Number.isFinite(opts.legTi[1])
       ? [Math.trunc(opts.legTi[0]), Math.trunc(opts.legTi[1])]
       : null;
+  const legMode = typeof opts.legMode === 'string' ? opts.legMode.trim() : '';
+  const legKm = Number.isFinite(opts.legKm) && opts.legKm > 0 ? opts.legKm : null;
   const rowIdx = Number.isFinite(opts.rowIdx) ? opts.rowIdx : -1;
   const rowTotal = Number.isFinite(opts.rowTotal) ? opts.rowTotal : 0;
   const wantPan = !!opts.pan;
@@ -1013,7 +1075,7 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
     if (n.length >= 2 && !wantPlaces.includes(n)) wantPlaces.push(n);
   }
 
-  const sig = `${dayKey || ''}|${[...wantBases].sort().join(',')}|${wantPlaces.join(',')}|${explicitTi ? explicitTi.join(',') : ''}|${legText}`;
+  const sig = `${dayKey || ''}|${[...wantBases].sort().join(',')}|${wantPlaces.join(',')}|${explicitTi ? explicitTi.join(',') : ''}|${legMode}|${legKm ?? ''}|${legText}`;
   if (_schState && _schState.sig === sig && !wantPan) return;
 
   // Finish any in-flight route entry animation so all markers are revealed before emphasis
@@ -1100,7 +1162,7 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
         legTi = [Math.min(a, b), Math.max(a, b)];
       }
     } else if (legText) {
-      legTi = matchScheduleLegTi(dayKey, legText, rowIdx, rowTotal);
+      legTi = matchScheduleLegTi(dayKey, legText, rowIdx, rowTotal, legMode, legKm);
     }
   }
 
@@ -2777,7 +2839,10 @@ export function render(anim = true) {
               .addTo(lyrSights);
             const refIdx = matchLeglSegIdx(l, segs);
             const refPts = refIdx >= 0 && segs[refIdx] ? segs[refIdx].p : null;
-            registerRoutePill(tt, computeSegMeta(refPts, 'leg', 's', refIdx), l.ll);
+            const pillMeta = computeSegMeta(refPts, 'leg', 's', refIdx);
+            pillMeta.pillMode = pillModeOf(l);
+            pillMeta.pillKm = parseNonSpeedKm(l.t);
+            registerRoutePill(tt, pillMeta, l.ll);
           });
         } else {
           segs.forEach(sg => {
@@ -3162,6 +3227,8 @@ export function renderEndLeg(anim = true) {
     const refIdx = matchLeglSegIdx(l, segs);
     const refPts = refIdx >= 0 && segs[refIdx] ? segs[refIdx].p : null;
     const pillMeta = computeSegMeta(refPts, 'leg', 's', refIdx);
+    pillMeta.pillMode = pillModeOf(l);
+    pillMeta.pillKm = parseNonSpeedKm(l.t);
     registerRoutePill(tt, pillMeta, l.ll);
     revealItems.push({ layer: tt, ll: l.ll, pillMeta });
   });
@@ -3893,6 +3960,8 @@ export function renderDay(anim = true) {
     const refIdx = matchLeglSegIdx(l, segs);
     const refPts = refIdx >= 0 && segs[refIdx] ? segs[refIdx].p : null;
     const pillMeta = computeSegMeta(refPts, 'leg', 's', refIdx);
+    pillMeta.pillMode = pillModeOf(l);
+    pillMeta.pillKm = parseNonSpeedKm(l.t);
     registerRoutePill(tt, pillMeta, l.ll);
     dayRevealMarkers.push({ layer: tt, ll: l.ll, pillMeta });
   });

@@ -95,9 +95,12 @@ function activateScheduleRow(srEl, pan = false) {
       legTi = [Math.trunc(parts[0]), Math.trunc(parts[1])];
     }
   }
+  const legMode = srEl.dataset.sm || '';
+  const rawKm = srEl.dataset.skm;
+  const legKm = rawKm != null && rawKm !== '' && Number.isFinite(Number(rawKm)) ? Number(rawKm) : null;
   const rowIdx = srEl.dataset.ri != null ? Number(srEl.dataset.ri) : -1;
   const rowTotal = srEl.dataset.rt != null ? Number(srEl.dataset.rt) : 0;
-  highlightScheduleTargets(dayKey, { places, legText, legTi, rowIdx, rowTotal, pan });
+  highlightScheduleTargets(dayKey, { places, legText, legTi, legMode, legKm, rowIdx, rowTotal, pan });
 }
 
 function pickScrollScheduleRow(sbd) {
@@ -460,7 +463,7 @@ function hasWord(hay, needle) {
   return false;
 }
 
-function chipifyWithHits(tx, bi, seenChips = null) {
+function chipifyWithHits(tx, bi, seenChips = null, skipSpans = null) {
   const used = [];
   const hits = [];
   const list = pidxForBase(bi);
@@ -497,8 +500,11 @@ function chipifyWithHits(tx, bi, seenChips = null) {
   for (const h of hits) {
     const s = D.B[h.b].all[h.j];
     const disp = nm(s[0]);
-    matched.push(s[0]);
-    if (disp && disp !== s[0]) matched.push(disp);
+    const inSkipped = skipSpans && skipSpans.some(sp => h.k < sp[1] && h.e > sp[0]);
+    if (!inSkipped) {
+      matched.push(s[0]);
+      if (disp && disp !== s[0]) matched.push(disp);
+    }
     const seg = tx.slice(p, h.k);
     rest += seg + ' ';
     o +=
@@ -513,8 +519,32 @@ function chipifyWithHits(tx, bi, seenChips = null) {
 
 // Word-bounded transit regex (prevents false matches like Reiserer/Acherer -> RER)
 const RAIL_RE = /\b(?:TGV|SBB|BOB|WAB|Railjet|RJX|WESTbahn|RER|S-Bahn|S3|S6|U1|U2|U4|M1|M2|M3|M4|M5|M6|M8|M11|M12|M13|M14|T1|T3|T5|F1|F2|Marmaray|Tünel|Express)\b|ÖBB|поезд|метро|трамвай|фуникулёр/i;
+const METRO_RE = /метро|\b(?:U\d+|M\d+|CDGVAL)\b/i;
+const RAIL_ONLY_RE = /\b(?:TGV|SBB|BOB|WAB|Railjet|RJX|WESTbahn|RER|S-Bahn|S[1-9]|T[135]|F[12]|Marmaray|Tünel|Express)\b|ÖBB|поезд|трамвай|фуникулёр/i;
 const BUS_RE = /\b(?:100E|Bus|Havaist)\b|автобус/i;
 const BOAT_RE = /паром|Şehir Hatları|\b(?:BUDO|IDO|ferry)\b/i;
+const NON_SPEED_KM_RE = /(?:^|[^\d.,])(\d+(?:[.,]\d+)?)\s*км(?![/\w])/gi;
+const BACKUP_CLAUSE_RE =
+  /(?:запас\w*|альт(?:ернатива|\.)|или\s+(?:прямо|ячейк\w*)|ехать\s+прямо|при\s+плохой)[^·.;)]*/gi;
+
+function parseNonSpeedKm(str) {
+  if (!str) return null;
+  let last = null;
+  for (const m of String(str).matchAll(NON_SPEED_KM_RE)) {
+    const v = parseFloat(m[1].replace(',', '.'));
+    if (Number.isFinite(v) && v > 0) last = v;
+  }
+  return last;
+}
+
+function backupClauseSpans(str) {
+  if (!str) return null;
+  const spans = [];
+  for (const m of String(str).matchAll(BACKUP_CLAUSE_RE)) {
+    spans.push([m.index, m.index + m[0].length]);
+  }
+  return spans.length ? spans : null;
+}
 
 const DUR_TAIL_RE =
   /\s*·\s*((?:[≈~]?[\d.,–]+\s*(?:ч|мин)[^·]*·\s*)?[≈~]?[\d.,–]+\s*км|[≈~]?[\d.,–]+\s*(?:ч|мин)[^·]*)$/;
@@ -564,15 +594,21 @@ function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0) {
     }
   }
   const modeIco = isBoat ? 'boat' : isBus ? 'bus' : isRail ? 'trn' : 'car';
+  const isMetro = isRail && METRO_RE.test(raw) && !RAIL_ONLY_RE.test(raw);
+  const schMode = r[2] ? (isBoat ? 'boat' : isBus ? 'bus' : isRail ? (isMetro ? 'metro' : 'rail') : 'car') : '';
   const seenChips = new Set();
   const headCh = chipifyWithHits(headRaw, bi, seenChips);
-  const noteCh = noteRaw ? chipifyWithHits(noteRaw, bi, seenChips) : { html: '', matched: [], rest: '' };
+  const noteSkipSpans = noteRaw ? backupClauseSpans(noteRaw) : null;
+  const noteCh = noteRaw ? chipifyWithHits(noteRaw, bi, seenChips, noteSkipSpans) : { html: '', matched: [], rest: '' };
   const placeSet = new Set([...headCh.matched, ...noteCh.matched]);
   const plainLines = lines.map(l => l.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
   const plain = plainLines.join(' ');
-  const plainLow = plain.toLowerCase();
-  const restLow = `${headCh.rest || ''} ${noteCh.rest || ''}`.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  const notePlainClean = plainLines.slice(1).join(' ').replace(BACKUP_CLAUSE_RE, ' ');
+  const plainLow = `${plainLines[0] || ''} ${notePlainClean}`.replace(/\s+/g, ' ').trim().toLowerCase();
+  const noteRestClean = (noteCh.rest || '').replace(BACKUP_CLAUSE_RE, ' ');
+  const restLow = `${headCh.rest || ''} ${noteRestClean}`.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
   const headLow = (plainLines[0] || '').toLowerCase();
+  const schKm = parseNonSpeedKm(durTag) ?? (r[2] ? parseNonSpeedKm(plain) : null);
   const dayStops = dayKey ? stopsOf(dayKey) : [];
   const curObj = D.B[bi] || null;
   const prevObj = bi > 0 ? D.B[bi - 1] || null : null;
@@ -624,7 +660,7 @@ function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0) {
       ((prevBase && restLow.includes(prevBase.toLowerCase())) ||
         mentionsHotelName(plainLow, prevObj) ||
         HOTEL_CHECKOUT_RE.test(plainLow) ||
-        (rowIdx >= 0 && rowIdx <= 1 && HOTEL_LEAVE_RE.test(plainLow) && !HOTEL_CHECKIN_RE.test(plainLow)))
+        (rowIdx === 0 && HOTEL_LEAVE_RE.test(plainLow) && !HOTEL_CHECKIN_RE.test(plainLow)))
     ) {
       addBasePlaceTargets(placeSet, bi - 1);
     }
@@ -661,6 +697,8 @@ function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0) {
   const legText = r[2] || isBoat || isRail || isBus ? plainLines.join('\n') : '';
   const placesAttr = placeSet.size ? ` data-sp="${escAttr([...placeSet].join('|'))}"` : '';
   const legAttr = legText ? ` data-sl="${escAttr(legText)}"` : '';
+  const smAttr = schMode ? ` data-sm="${schMode}"` : '';
+  const skmAttr = schKm != null ? ` data-skm="${schKm}"` : '';
   const tiAttr = explicitTi ? ` data-ti="${explicitTi[0]},${explicitTi[1]}"` : '';
   const riAttr = rowIdx >= 0 ? ` data-ri="${rowIdx}"` : '';
   const rtAttr = rowTotal > 0 ? ` data-rt="${rowTotal}"` : '';
@@ -671,7 +709,7 @@ function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0) {
     : '';
   const headIco = r[2] && !durTag ? `<i class="cr">${svgI(modeIco, '')}</i>` : '';
   const subHtml = noteCh.html ? `<div class="sr-sub">${noteCh.html}</div>` : '';
-  return `<div class="sr sr-t${r[2] ? ' dr' : ''}${isNow ? ' nw' : ''}${isInter ? ' sr-i' : ''}"${placesAttr}${legAttr}${tiAttr}${riAttr}${rtAttr}><b class="sr-tm">${r[0]}</b><span class="sr-rail" aria-hidden="true"><i></i></span><div class="sr-body"><div class="sr-h">${headIco}${headCh.html}${!metaHtml ? nowPill : ''}</div>${subHtml}${metaHtml}</div></div>`;
+  return `<div class="sr sr-t${r[2] ? ' dr' : ''}${isNow ? ' nw' : ''}${isInter ? ' sr-i' : ''}"${placesAttr}${legAttr}${smAttr}${skmAttr}${tiAttr}${riAttr}${rtAttr}><b class="sr-tm">${r[0]}</b><span class="sr-rail" aria-hidden="true"><i></i></span><div class="sr-body"><div class="sr-h">${headIco}${headCh.html}${!metaHtml ? nowPill : ''}</div>${subHtml}${metaHtml}</div></div>`;
 }
 
 function chkIn(b, bi) {
