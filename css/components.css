@@ -2412,12 +2412,16 @@ html[data-theme=dark] .tmr {
 
 .hrw {
   display: grid;
-  grid-template-columns: 18px 96px minmax(0, 1fr);
+  grid-template-columns: 18px 82px minmax(0, 1fr);
   gap: 10px;
   align-items: start;
   padding: 8px 0;
   font-size: 13px;
   line-height: 1.4;
+}
+.hrw > div {
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 .hrw + .hrw {
   border-top: 1px solid rgba(46, 32, 26, .06);
@@ -2441,21 +2445,27 @@ html[data-theme=dark] .hrw + .hrw {
   color: var(--color-neutral-900);
 }
 .sd .hl {
-  margin: 10px 0 8px;
-  gap: 6px;
+  display: flex;
+  flex-wrap: nowrap;
+  width: 100%;
+  gap: 8px;
+  margin: 14px 0 10px;
 }
 .sd .hl .btn {
-  flex: 0 1 auto;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px;
   justify-content: center;
-  padding: 7px 10px;
-  gap: 5px;
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  gap: 6px;
   white-space: nowrap;
 }
-.sd .hl .btn .ic {
-  width: 14px;
-  height: 14px;
-  flex: 0 0 14px;
+.sd .hl .btn svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
   margin-top: 0;
 }
 
@@ -2729,6 +2739,22 @@ html[data-theme=dark] .ckp {
   .vp-row .meta-r,
   .pl.is-food .meta-r {
     column-gap: 6px;
+  }
+  .hrw {
+    grid-template-columns: 16px 74px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .sd .hl {
+    gap: 6px;
+  }
+  .sd .hl .btn {
+    padding: 0 4px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .sd .hl .btn svg {
+    width: 14px;
+    height: 14px;
   }
 }
 

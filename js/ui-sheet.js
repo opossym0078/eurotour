@@ -57,6 +57,7 @@ let _PIDX = null;
 const _PIDX_BY_BASE = new Map();
 let _sheetSeq = 0;
 let _sheetPopTimer = null;
+let _sheetStripActive = false;
 let _schRows = [];
 let _schActiveEl = null;
 let _schRaf = 0;
@@ -134,6 +135,7 @@ export function syncScheduleMode() {
 export function resetSheetCache() {
   _PIDX = null;
   _PIDX_BY_BASE.clear();
+  _sheetStripActive = false;
   ++_sheetSeq;
   closeSheet();
 }
@@ -940,6 +942,7 @@ export function renderGuide() {
 }
 
 export async function openGuide(t = 'chk') {
+  restoreSheetStrip();
   stopScheduleSync();
   clearTimeout(_sheetPopTimer);
   _sheetPopTimer = null;
@@ -1019,6 +1022,7 @@ export function renderTab() {
     const o = b.h || {};
     const io = String(o.io || '').split(' / ');
     const isEuro = !S.TRIP || S.TRIP.id === 'eurotour';
+    const needPark = Boolean(o.p && !/^не нужна(?=$|[\s.,;:()–—-])/i.test(String(o.p).trim()));
     const taxRow = o.tax
       ? ['tkt', 'Налог', lnk(o.tax)]
       : isEuro
@@ -1039,27 +1043,38 @@ export function renderTab() {
     const mapBtn = o.m
       ? `<a class="btn ${o.u ? 'btn-secondary' : 'btn-primary'}" href="${escAttr(o.m)}" target="_blank" rel="noopener">${svgI('pin')}На карте</a>`
       : '';
-    const hasParkBtn = Boolean(
-      o.pk || o.pku || (o.booked && o.p && !/^не нужна(?=$|[\s.,;:()–—-])/i.test(String(o.p).trim()))
-    );
+    const hasParkBtn = Boolean(o.pk || o.pku || (o.booked && needPark));
     const pkHref = hasParkBtn ? parkDirUrl(o.pk || o.pku || o.m || b.ll) : '';
     const parkBtn = pkHref
       ? `<a class="btn btn-secondary" href="${escAttr(pkHref)}" target="_blank" rel="noopener">${svgI('car')}Парковка</a>`
       : '';
-    const noteTxt = o.note || o.o || '';
+    const noteItems =
+      Array.isArray(o.notes) && o.notes.length
+        ? o.notes
+        : o.note || o.o
+          ? [['Примечание', o.note || o.o]]
+          : [];
+    const notesHtml = noteItems
+      .filter(it => Array.isArray(it) && it[0] && it[1])
+      .map(([t, txt]) => `<div class="sn nt"><b>${escH(t)}</b><span>${lnk(txt)}</span></div>`)
+      .join('');
     const hNote = !o.booked && D.HNOTE[S.sb] ? D.HNOTE[S.sb] : '';
     h = `<div class="sd"><div class="sdh"><div class="sdd">${svgI('bed', '')}</div><div class="sdt"><h4>${escH(o.n || b.n)}</h4><small>${escH(o.w || '')}</small></div></div>
       ${[
         ['ci', 'Заселение', b.days && b.days[0] ? `<b>${b.days[0].d}</b>${io[0] ? ' · ' + io[0] : ''}` : ''],
         ['co', 'Выезд', `<b>${coD(S.sb)}</b> · ${io[1] || '—'}`],
-        ['car', 'Парковка', lnk(o.p || '')],
-        taxRow
+        o.bf ? ['fod', 'Завтрак', lnk(o.bf)] : null,
+        needPark ? ['car', 'Парковка', lnk(o.p)] : null,
+        o.room ? ['bed', 'О жилье', lnk(o.room)] : null,
+        o.tr ? ['bus', 'Транспорт', lnk(o.tr)] : null,
+        taxRow,
+        o.ct ? ['web', 'Контакты', lnk(o.ct)] : null
       ]
         .filter(r => r && r[2])
         .map(r => `<div class="hrw">${svgI(r[0], '')}<span>${r[1]}</span><div>${r[2]}</div></div>`)
         .join('')}
       ${bookBtn || mapBtn || parkBtn ? `<div class="hl">${bookBtn}${mapBtn}${parkBtn}</div>` : ''}
-      ${noteTxt ? `<div class="sn nt"><b>Примечание</b><span>${lnk(noteTxt)}</span></div>` : ''}
+      ${notesHtml}
       ${hNote ? `<div class="sn nt"><b>На что смотреть</b><span>${lnk(hNote)}</span></div>` : ''}</div>`;
   }
   if (S.stab === 'days') h += bkBlock(S.SDAY ? [S.SDAY] : b.days.map(d => d.d));
@@ -1073,6 +1088,51 @@ export function renderTab() {
     if (t) sbd.scrollTop = t.offsetTop - 8;
     animateSheetBody();
     initScheduleSyncForBody(sbd);
+  }
+}
+
+function applyBaseStripHighlight(bi) {
+  if (S.SGUIDE || isSingleBase()) return;
+  _sheetStripActive = true;
+  document.querySelectorAll('#strip .sg').forEach((el, j) => el.classList.toggle('on', j === bi));
+  const bar = $('#euroInlineBar');
+  if (bar && (!S.TRIP || S.TRIP.id === 'eurotour')) {
+    bar.querySelectorAll('.sg').forEach((el, j) => el.classList.toggle('on', j === bi));
+  }
+}
+
+function restoreSheetStrip() {
+  if (!_sheetStripActive) return;
+  _sheetStripActive = false;
+  if (isSingleBase()) return;
+  let cc;
+  let isOn;
+  if (S.DAY && D.DAYPLAN[S.DAY]) {
+    const db = D.DAYPLAN[S.DAY].b;
+    cc = ctB(db);
+    isOn = j => j === db;
+  } else if (S.LEGM) {
+    const lb = Math.max(0, Math.min(S.LEGM, D.B.length) - 1);
+    cc = ctB(lb);
+    isOn = j => j === lb;
+  } else if (S.OV_CTRY) {
+    cc = S.OV_CTRY;
+    isOn = j => {
+      const b = D.B[j];
+      return (
+        !!b &&
+        (ctB(j) === cc || (b.days || []).some(dy => (D.STRIP_GRAD[dy.d] || []).some(([c]) => c === cc)))
+      );
+    };
+  } else {
+    cc = S.cur > 0 ? ctB(Math.min(S.cur - 1, Math.max(0, D.B.length - 1))) : (S.TRIP && S.TRIP.cc) || ctB(0) || 'fr';
+    isOn = j => S.cur === 0 || j === S.cur - 1;
+  }
+  setCtry(cc);
+  document.querySelectorAll('#strip .sg').forEach((el, j) => el.classList.toggle('on', isOn(j)));
+  const bar = $('#euroInlineBar');
+  if (bar && (!S.TRIP || S.TRIP.id === 'eurotour')) {
+    bar.querySelectorAll('.sg').forEach((el, j) => el.classList.toggle('on', isOn(j)));
   }
 }
 
@@ -1092,6 +1152,8 @@ export async function openSheet(i, tab, dk) {
   const cc = ctB(i);
   setCtry(cc);
   sheet.dataset.ctry = cc;
+  if (!dk) applyBaseStripHighlight(i);
+  else restoreSheetStrip();
   if (S.SLEG === 1) S.stab = 'pl';
   $('#tabs').style.display = S.SLEG === 1 ? 'none' : '';
   const homeBtn = $('#tabs [data-t=home]');
@@ -1146,6 +1208,7 @@ export async function openSheet(i, tab, dk) {
 }
 
 export function closeSheet() {
+  restoreSheetStrip();
   stopScheduleSync();
   clearTimeout(_sheetPopTimer);
   _sheetPopTimer = null;
