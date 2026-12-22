@@ -2313,9 +2313,14 @@ html[data-theme=dark] .sn b {
   color: var(--color-neutral-900);
 }
 .sn.nt {
+  flex-direction: column;
+  gap: 3px;
   border-left: 1px solid var(--line);
   background: rgba(255, 255, 255, .52);
   color: var(--color-neutral-800);
+}
+.sn.nt + .sn.nt {
+  margin-top: 8px;
 }
 html[data-theme=dark] .sn.nt {
   background: rgba(255, 255, 255, .04);
@@ -2436,7 +2441,22 @@ html[data-theme=dark] .hrw + .hrw {
   color: var(--color-neutral-900);
 }
 .sd .hl {
-  margin: 8px 0 6px;
+  margin: 10px 0 8px;
+  gap: 6px;
+}
+.sd .hl .btn {
+  flex: 0 1 auto;
+  justify-content: center;
+  padding: 7px 10px;
+  gap: 5px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.sd .hl .btn .ic {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  margin-top: 0;
 }
 
 .cpy {

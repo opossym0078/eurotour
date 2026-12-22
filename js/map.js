@@ -3904,10 +3904,35 @@ function popBtn({ href, ic, label, primary = false, title = '', aria = '' }) {
 const POP_CHEV_DOWN =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 
+function dedupSubAltitude(title, sub) {
+  const s = String(sub || '').trim();
+  if (!s || !title) return s;
+  const alts = [];
+  const re = /(?:^|[^\d])(\d{3,4})\s*м(?=$|[\s.,;:)!?–—-])/gi;
+  let m;
+  while ((m = re.exec(String(title))) !== null) alts.push(m[1]);
+  if (!alts.length) return s;
+  const parts = s.split(/\s*·\s*/).filter(Boolean);
+  const out = [];
+  for (const raw of parts) {
+    let p = raw;
+    for (const a of alts) {
+      p = p
+        .replace(new RegExp(`^\\s*${a}\\s*м\\s*$`, 'i'), '')
+        .replace(new RegExp(`\\s*\\(${a}\\s*м\\)`, 'gi'), '')
+        .replace(new RegExp(`(?:^|\\s)${a}\\s*м(?=$|[\\s.,;:)–—-])`, 'gi'), '')
+        .trim();
+    }
+    if (p) out.push(p);
+  }
+  return out.join(' · ');
+}
+
 function buildPopHtml({ icon, title, sub = '', desc = '', rawDesc = false, rows = [], acts = [] }) {
   const rowsHtml = rows.filter(Boolean).join('');
   const actsHtml = acts.filter(Boolean).join('');
-  const subHtml = sub ? `<div class="pop-sub">${escH(sub)}</div>` : '';
+  const cleanSub = dedupSubAltitude(title, sub);
+  const subHtml = cleanSub ? `<div class="pop-sub">${escH(cleanSub)}</div>` : '';
   const descStr = String(desc || '').trim();
   const descHtml = descStr ? `<p class="pop-desc">${rawDesc ? descStr : escH(descStr)}</p>` : '';
   let moreHtml = '';

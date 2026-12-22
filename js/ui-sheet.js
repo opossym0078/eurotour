@@ -597,9 +597,12 @@ function sRow(r, bi, isNow, dayKey, rowIdx = -1) {
 function chkIn(b) {
   const o = b.h;
   if (!o) return '';
-  const io = String(o.io).split(' / ')[0];
+  const io = String(o.io || '').split(' / ')[0].trim();
+  const hasPark = o.p && !/^не нужна(?=$|[\s.,;:()–—-])/i.test(String(o.p).trim());
+  const pTxt = hasPark ? (/парковк/i.test(o.p) ? o.p : 'парковка: ' + o.p) : '';
   const sp = [shortN(b.n), o.n].filter(Boolean).join('|');
-  return `<div class="chk"${sp ? ` data-sp="${escAttr(sp)}"` : ''}>${svgI('bed', '')}<div><b>${o.n}</b><small>заезд ${io}${o.p ? ' · парковка: ' + o.p : ''}</small></div><a class="btn btn-secondary" href="${o.m}" target="_blank" rel="noopener">${svgI('pin')}На карте</a></div>`;
+  const subParts = [io ? 'заезд ' + io : '', pTxt].filter(Boolean).join(' · ');
+  return `<div class="chk"${sp ? ` data-sp="${escAttr(sp)}"` : ''}>${svgI('bed', '')}<div><b>${escH(o.n)}</b>${subParts ? `<small>${escH(subParts)}</small>` : ''}</div><a class="btn btn-secondary" href="${escAttr(o.m)}" target="_blank" rel="noopener">${svgI('pin')}На карте</a></div>`;
 }
 
 function sDay(bi, d, { hideHead = false } = {}) {
@@ -1019,14 +1022,16 @@ export function renderTab() {
     const taxRow = o.tax
       ? ['tkt', 'Налог', lnk(o.tax)]
       : isEuro
-        ? ['tkt', 'Налог', 'City Tax / Kurtaxe €2–6 с чел./ночь (спросите гостевую карту!)']
+        ? ['tkt', 'Налог', 'Курортный сбор €2–6 с чел./ночь (уточните гостевую карту)']
         : null;
     const bookLbl = o.u
       ? /airbnb/i.test(o.u)
-        ? 'Открыть на Airbnb'
+        ? 'Airbnb'
         : /booking/i.test(o.u)
-          ? 'Искать на Booking'
-          : 'Бронирование'
+          ? o.booked
+            ? 'Booking'
+            : 'Искать на Booking'
+          : 'Сайт'
       : '';
     const bookBtn = o.u
       ? `<a class="btn btn-primary" href="${escAttr(o.u)}" target="_blank" rel="noopener">${svgI('lnk')}${bookLbl}</a>`
@@ -1034,19 +1039,28 @@ export function renderTab() {
     const mapBtn = o.m
       ? `<a class="btn ${o.u ? 'btn-secondary' : 'btn-primary'}" href="${escAttr(o.m)}" target="_blank" rel="noopener">${svgI('pin')}На карте</a>`
       : '';
+    const hasParkBtn = Boolean(
+      o.pk || o.pku || (o.booked && o.p && !/^не нужна(?=$|[\s.,;:()–—-])/i.test(String(o.p).trim()))
+    );
+    const pkHref = hasParkBtn ? parkDirUrl(o.pk || o.pku || o.m || b.ll) : '';
+    const parkBtn = pkHref
+      ? `<a class="btn btn-secondary" href="${escAttr(pkHref)}" target="_blank" rel="noopener">${svgI('car')}Парковка</a>`
+      : '';
+    const noteTxt = o.note || o.o || '';
+    const hNote = !o.booked && D.HNOTE[S.sb] ? D.HNOTE[S.sb] : '';
     h = `<div class="sd"><div class="sdh"><div class="sdd">${svgI('bed', '')}</div><div class="sdt"><h4>${escH(o.n || b.n)}</h4><small>${escH(o.w || '')}</small></div></div>
       ${[
         ['ci', 'Заселение', b.days && b.days[0] ? `<b>${b.days[0].d}</b>${io[0] ? ' · ' + io[0] : ''}` : ''],
         ['co', 'Выезд', `<b>${coD(S.sb)}</b> · ${io[1] || '—'}`],
         ['car', 'Парковка', lnk(o.p || '')],
-        ['idc', 'Статус', lnk(o.o || '')],
         taxRow
       ]
         .filter(r => r && r[2])
         .map(r => `<div class="hrw">${svgI(r[0], '')}<span>${r[1]}</span><div>${r[2]}</div></div>`)
         .join('')}
-      ${bookBtn || mapBtn ? `<div class="hl">${bookBtn}${mapBtn}</div>` : ''}
-      ${D.HNOTE[S.sb] ? `<div class="sn nt"><b>На что смотреть</b><span>${lnk(D.HNOTE[S.sb])}</span></div>` : ''}</div>`;
+      ${bookBtn || mapBtn || parkBtn ? `<div class="hl">${bookBtn}${mapBtn}${parkBtn}</div>` : ''}
+      ${noteTxt ? `<div class="sn nt"><b>Примечание</b><span>${lnk(noteTxt)}</span></div>` : ''}
+      ${hNote ? `<div class="sn nt"><b>На что смотреть</b><span>${lnk(hNote)}</span></div>` : ''}</div>`;
   }
   if (S.stab === 'days') h += bkBlock(S.SDAY ? [S.SDAY] : b.days.map(d => d.d));
   if (S.stab === 'days' && !S.SDAY) h += srcLinks(S.sb);
