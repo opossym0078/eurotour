@@ -512,7 +512,7 @@ function toB(i) {
         ...new Set(
           [...b.en]
             .sort(byC)
-            .filter(s => D.PARK[s[0]] || !dpS.includes('~' + s[0]))
+            .filter(s => !dpS.includes('~' + s[0]))
             .map(s => {
               const p = D.PARK[s[0]];
               return (p ? p[0] : s[1]) + ',' + (p ? p[1] : s[2]);

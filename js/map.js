@@ -2216,6 +2216,7 @@ export function toggleViewpoints() {
   S.VP_ON = !S.VP_ON;
   lsSet('eurotour_vp_v2', S.VP_ON ? '1' : '0');
   syncVpBtn();
+  schedDeclutter(0);
 }
 
 export function selVp(id) {
@@ -2906,14 +2907,15 @@ export function render(anim = true) {
       const scc = ctP(s, i);
       if (ovCtry) {
         if (scc === ovCtry && !ovCtryHasBase) {
+          const ic = s[3] || 'pin';
           const m = L.marker(ll, {
             icon: L.divIcon({
               className: '',
-              html: `<div class="sm" data-i="${i}_${j}" style="--cc:var(--c-${ovCtry})">${svgI(s[3], '')}</div>`,
+              html: `<div class="sm" data-i="${i}_${j}" data-ic="${ic}" style="--cc:var(--c-${ovCtry})">${svgI(ic, '')}</div>`,
               iconSize: [28, 28],
               iconAnchor: [14, 14]
             }),
-            zIndexOffset: 500
+            zIndexOffset: ic === 'cof' || ic === 'fod' || ic === 'shp' ? 480 : 520
           }).addTo(lyrSights);
           tagMarkerNames(m, [s[0], nm(s[0])]);
           m.bindTooltip(nm(s[0]), { permanent: true, direction: 'right', offset: [12, 0], className: 'lb ls' });
@@ -2972,14 +2974,15 @@ export function render(anim = true) {
             interactive: false
           }).addTo(lyrSights);
         }
+        const ic = s[3] || 'pin';
         const m = L.marker(ll, {
           icon: L.divIcon({
             className: '',
-            html: `<div class="sm" data-i="${i}_${j}" style="--cc:var(--c-${scc})">${svgI(s[3], '')}</div>`,
+            html: `<div class="sm" data-i="${i}_${j}" data-ic="${ic}" style="--cc:var(--c-${scc})">${svgI(ic, '')}</div>`,
             iconSize: [28, 28],
             iconAnchor: [14, 14]
           }),
-          zIndexOffset: 500
+          zIndexOffset: ic === 'cof' || ic === 'fod' || ic === 'shp' ? 480 : 520
         }).addTo(lyrSights);
         tagMarkerNames(m, [s[0], nm(s[0])]);
         m.bindTooltip(nm(s[0]), { permanent: true, direction: 'right', offset: [12, 0], className: 'lb ls' });
@@ -3171,7 +3174,7 @@ export function renderEndLeg(anim = true) {
   const mAir = L.marker(budLl, {
     icon: L.divIcon({
       className: '',
-      html: `<div class="sm" style="--cc:var(--c-${cc})">${svgI('pln', '')}</div>`,
+      html: `<div class="sm" data-ic="pln" style="--cc:var(--c-${cc})">${svgI('pln', '')}</div>`,
       iconSize: [28, 28],
       iconAnchor: [14, 14]
     }),
@@ -3515,14 +3518,15 @@ export function renderDay(anim = true) {
     n++;
     const cc = ctOfPlace(s.n, baseCc);
     const ic = s.s[3] || 'pin';
+    const isSec = ic === 'cof' || ic === 'fod' || ic === 'shp';
     const m = L.marker(s.ll, {
       icon: L.divIcon({
         className: '',
-        html: `<div class="dn" data-i="${s.bi}_${s.si}" style="--cc:var(--c-${cc})">${svgI(ic, 'dnh')}${svgI(ic, 'dni')}</div>`,
+        html: `<div class="dn" data-i="${s.bi}_${s.si}" data-ic="${ic}" style="--cc:var(--c-${cc})">${svgI(ic, 'dnh')}${svgI(ic, 'dni')}</div>`,
         iconSize: [16, 16],
         iconAnchor: [8, 8]
       }),
-      zIndexOffset: 1000 - n
+      zIndexOffset: (isSec ? 960 : 1000) - n
     }).addTo(lyrSights);
     tagMarkerNames(m, [s.n, nm(s.n)]);
     m.bindTooltip(nm(s.n), { permanent: true, direction: 'right', offset: [10, 0], className: 'lb ls' });
@@ -3539,7 +3543,14 @@ export function renderDay(anim = true) {
     ...st.filter(s => s.base != null || !suppressedStops.has(s.n)).map(s => s.ll),
     ...dayXfers.map(x => x.ll)
   ].filter(Boolean);
-  const hasNearStMarker = pt => stOccupiedPts.some(p => hv(p, pt) < 0.08);
+  const stMainPts = [
+    ...st
+      .filter(s => s.base != null || (!suppressedStops.has(s.n) && s.s && s.s[3] !== 'cof' && s.s[3] !== 'fod'))
+      .map(s => s.ll),
+    ...dayXfers.map(x => x.ll)
+  ].filter(Boolean);
+  const hasNearStMarker = pt =>
+    stOccupiedPts.some(p => hv(p, pt) < 0.08) || stMainPts.some(p => hv(p, pt) < 0.15);
   dayWalks.forEach((w, wi) => {
     const cc = w.cc || baseCc;
     const col = CC(cc);

@@ -442,8 +442,9 @@ function pidxForBase(bi) {
 }
 
 const WORD_CHAR_RE = /[\p{L}\p{N}]/u;
+const VIEW_OF_PREFIX_RE = /(?:^|[^а-яёa-z])вид(?:ом|а|ы|е|ов)?\s+на\s+$/i;
 
-function hasWord(hay, needle) {
+function hasWord(hay, needle, skipViewPrefix = false) {
   if (!hay || !needle) return false;
   const startsWord = WORD_CHAR_RE.test(needle[0]);
   const endsWord = WORD_CHAR_RE.test(needle[needle.length - 1]);
@@ -456,7 +457,9 @@ function hasWord(hay, needle) {
       (!startsWord || k === 0 || !WORD_CHAR_RE.test(hay[k - 1])) &&
       (!endsWord || e === hay.length || !WORD_CHAR_RE.test(hay[e]))
     ) {
-      return true;
+      if (!skipViewPrefix || !VIEW_OF_PREFIX_RE.test(hay.slice(Math.max(0, k - 24), k))) {
+        return true;
+      }
     }
     from = k + 1;
   }
@@ -646,8 +649,8 @@ function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0) {
       const vn = String(v.n || '').trim();
       const vCore = vn.split(/\s*[(:·]/)[0].trim();
       if (
-        (vn.length >= 4 && hasWord(restLow, vn.toLowerCase())) ||
-        (vCore.length >= 4 && !baseCityLows.has(vCore.toLowerCase()) && hasWord(restLow, vCore.toLowerCase()))
+        (vn.length >= 4 && hasWord(restLow, vn.toLowerCase(), true)) ||
+        (vCore.length >= 4 && !baseCityLows.has(vCore.toLowerCase()) && hasWord(restLow, vCore.toLowerCase(), true))
       ) {
         placeSet.add(vn);
       }

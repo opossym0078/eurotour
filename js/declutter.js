@@ -5,15 +5,23 @@ import { S } from './state.js';
 let _dcRaf = 0;
 let _dcTimer = null;
 
-// Screen-space non-occlusion thresholds for .dn / .pk / .sm near 24px .xf icon badges
+// Screen-space non-occlusion thresholds for .dn / .pk / .sm near 24px .xf icon badges & mutual icon clusters
 const XF_ICON_SZ = 24;
 const XF_MIN_DIST = XF_ICON_SZ + 4;
 const XF_TRIGGER_DIST = XF_ICON_SZ + 6;
 const XF_PUSH_RADII = [28, 32, 36, 40];
 const XF_HALO_PAD = 4;
+const VP_HALO_PAD = 2;
+const ICON_MIN_DIST = 20;
+const ICON_MAX_DIST = 27;
+const MAX_ICON_DISP = 42;
 const BASE_GAP_X = 6;
 const BASE_GAP_Y = 4;
 const ANGLE_STEPS = [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180].map(a => (a * Math.PI) / 180);
+
+function iconMinDist(szA, szB) {
+  return Math.max(ICON_MIN_DIST, Math.min(ICON_MAX_DIST, Math.round((szA + szB) * 0.48)));
+}
 
 // Zoom-proportional screen-length culling constants (Web Mercator px/m)
 const EARTH_CIRCUM_M = 40075016.686;
@@ -176,22 +184,47 @@ export function declutter() {
     .map(e => e.getBoundingClientRect())
     .filter(r => r.width > 0 && r.height > 0);
 
-  const stRects = [...document.querySelectorAll('.st-dot')]
-    .map(e => e.getBoundingClientRect())
-    .filter(r => r.width > 0 && r.height > 0);
-
-  const iconItems = rawIcons
+  const stItems = [...document.querySelectorAll('.st-dot')]
     .map(el => {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return null;
+      return {
+        cx: (r.left + r.right) / 2,
+        cy: (r.top + r.bottom) / 2,
+        sz: Math.max(r.width, r.height),
+        r
+      };
+    })
+    .filter(Boolean);
+  const stRects = stItems.map(s => s.r);
+
+  const vpRects = [...document.querySelectorAll('.vp')]
+    .map(e => e.getBoundingClientRect())
+    .filter(r => r.width > 0 && r.height > 0)
+    .map(r => padRect(r, VP_HALO_PAD));
+
+  const isZi = zoom != null && zoom >= 12;
+  const iconItems = rawIcons
+    .map((el, idx) => {
       const rawR = el.getBoundingClientRect();
       if (!rawR.width || !rawR.height) return null;
       const ox = el._dcOx || 0;
       const oy = el._dcOy || 0;
       const r = unshiftRect(rawR, ox, oy);
+      const isPk = el.classList.contains('pk');
+      const isSm = el.classList.contains('sm');
+      const ic = el.dataset.ic || '';
+      const isSec = isPk || ic === 'cof' || ic === 'fod' || ic === 'shp';
+      const par = el.parentElement && el.parentElement.classList.contains('leaflet-marker-icon') ? el.parentElement : null;
       return {
         el,
+        par,
+        idx,
         ox,
         oy,
         r,
+        sz: isSm ? 28 : isPk ? 24 : isZi ? 26 : 20,
+        rank: isPk ? 1 : isSec ? 2 : 3,
         cx: (r.left + r.right) / 2,
         cy: (r.top + r.bottom) / 2
       };
@@ -309,32 +342,35 @@ export function declutter() {
   // Phase 2: Pure JS layout solver (zero DOM reads or writes)
   const iconWrites = [];
   const iconRects = [];
+  const placedIcons = [];
+  const sortedIcons = iconItems.slice().sort((a, b) => b.rank - a.rank || a.idx - b.idx);
 
-  iconItems.forEach(item => {
-    let nearest = null;
-    let minD = Infinity;
+  sortedIcons.forEach(item => {
+    let nearestXf = null;
+    let minXfD = Infinity;
     let touchesXf = false;
     for (const x of xfItems) {
       const d = Math.hypot(item.cx - x.cx, item.cy - x.cy);
-      if (d < minD) {
-        minD = d;
-        nearest = x;
+      if (d < minXfD) {
+        minXfD = d;
+        nearestXf = x;
       }
       if (overlapArea(item.r, x.padded) > 0) touchesXf = true;
     }
 
-    if (nearest && (minD < XF_TRIGGER_DIST || touchesXf)) {
-      const baseAngle = minD >= 2 ? Math.atan2(item.cy - nearest.cy, item.cx - nearest.cx) : -Math.PI / 4;
-      let bestDx = 0;
-      let bestDy = 0;
-      let bestRect = item.r;
+    let bestDx = 0;
+    let bestDy = 0;
+    let bestRect = item.r;
+
+    if (nearestXf && (minXfD < XF_TRIGGER_DIST || touchesXf)) {
+      const baseAngle = minXfD >= 2 ? Math.atan2(item.cy - nearestXf.cy, item.cx - nearestXf.cx) : -Math.PI / 4;
       let bestScore = Infinity;
 
       for (const rad of XF_PUSH_RADII) {
         for (const dAng of ANGLE_STEPS) {
           const ang = baseAngle + dAng;
-          const tx = nearest.cx + rad * Math.cos(ang);
-          const ty = nearest.cy + rad * Math.sin(ang);
+          const tx = nearestXf.cx + rad * Math.cos(ang);
+          const ty = nearestXf.cy + rad * Math.sin(ang);
           const dx = Math.round(tx - item.cx);
           const dy = Math.round(ty - item.cy);
           const candR = {
@@ -357,12 +393,24 @@ export function declutter() {
             const distXf = Math.hypot(candCx - x.cx, candCy - x.cy);
             if (distXf < XF_MIN_DIST) score += 10000 + (XF_MIN_DIST - distXf) * 200;
           }
+          for (const s of stItems) {
+            const sReq = Math.max(21, iconMinDist(item.sz, s.sz));
+            const distSt = Math.hypot(candCx - s.cx, candCy - s.cy);
+            if (distSt < sReq) score += 8000 + (sReq - distSt) * 200;
+          }
           for (const br of bmRects) {
             const bov = overlapArea(candR, br);
             if (bov > 0) score += 800 + bov * 20;
           }
-          for (const ir of iconRects) {
-            const iov = overlapArea(candR, ir);
+          for (const vr of vpRects) {
+            const vov = overlapArea(candR, vr);
+            if (vov > 0) score += 400 + vov * 12;
+          }
+          for (const p of placedIcons) {
+            const pReq = iconMinDist(item.sz, p.sz);
+            const distP = Math.hypot(candCx - p.cx, candCy - p.cy);
+            if (distP < pReq) score += 4000 + (pReq - distP) * 180;
+            const iov = overlapArea(candR, p.r);
             if (iov > 0) score += 400 + iov * 12;
           }
           if (candR.left < SW + 4 || candR.right > W - 4 || candR.top < topH + 2 || candR.bottom > H - cardsH - 2) {
@@ -377,20 +425,105 @@ export function declutter() {
           }
         }
       }
-
-      if (bestDx !== item.ox || bestDy !== item.oy) {
-        iconWrites.push([item.el, bestDx, bestDy]);
-      }
-      iconRects.push(bestRect);
     } else {
-      if (item.ox || item.oy) {
-        iconWrites.push([item.el, 0, 0]);
+      // Mutual separation of closely-spaced icons (.dn / .sm / .pk) and .st-dot stations
+      let conflict = null;
+      let minRatio = Infinity;
+      for (const p of placedIcons) {
+        const req = iconMinDist(item.sz, p.sz);
+        const d = Math.hypot(item.cx - p.cx, item.cy - p.cy);
+        if (d < req && d / req < minRatio) {
+          minRatio = d / req;
+          conflict = { cx: p.cx, cy: p.cy, req, d };
+        }
       }
-      iconRects.push(item.r);
+      for (const s of stItems) {
+        const req = Math.max(21, iconMinDist(item.sz, s.sz));
+        const d = Math.hypot(item.cx - s.cx, item.cy - s.cy);
+        if (d < req && d / req < minRatio) {
+          minRatio = d / req;
+          conflict = { cx: s.cx, cy: s.cy, req, d };
+        }
+      }
+
+      if (conflict) {
+        const baseAngle = conflict.d >= 2 ? Math.atan2(item.cy - conflict.cy, item.cx - conflict.cx) : Math.PI;
+        const radii = [conflict.req, conflict.req + 5, conflict.req + 12];
+        let bestScore = Infinity;
+
+        for (const rad of radii) {
+          for (const dAng of ANGLE_STEPS) {
+            const ang = baseAngle + dAng;
+            const tx = conflict.cx + rad * Math.cos(ang);
+            const ty = conflict.cy + rad * Math.sin(ang);
+            const dx = Math.round(tx - item.cx);
+            const dy = Math.round(ty - item.cy);
+            const disp = Math.hypot(dx, dy);
+            if (disp > MAX_ICON_DISP) continue;
+            const candR = {
+              left: item.r.left + dx,
+              right: item.r.right + dx,
+              top: item.r.top + dy,
+              bottom: item.r.bottom + dy,
+              width: item.r.width,
+              height: item.r.height
+            };
+            const candCx = item.cx + dx;
+            const candCy = item.cy + dy;
+            let score = disp * 3 + Math.abs(dAng) * 14;
+
+            for (const x of xfItems) {
+              const rawOv = overlapArea(candR, x.r);
+              if (rawOv > 0) score += 50000 + rawOv * 500;
+              const padOv = overlapArea(candR, x.padded);
+              if (padOv > 0) score += 10000 + padOv * 200;
+              const distXf = Math.hypot(candCx - x.cx, candCy - x.cy);
+              if (distXf < XF_MIN_DIST) score += 10000 + (XF_MIN_DIST - distXf) * 200;
+            }
+            for (const s of stItems) {
+              const sReq = Math.max(21, iconMinDist(item.sz, s.sz));
+              const distSt = Math.hypot(candCx - s.cx, candCy - s.cy);
+              if (distSt < sReq) score += 8000 + (sReq - distSt) * 200;
+            }
+            for (const p of placedIcons) {
+              const pReq = iconMinDist(item.sz, p.sz);
+              const distP = Math.hypot(candCx - p.cx, candCy - p.cy);
+              if (distP < pReq) score += 4000 + (pReq - distP) * 200;
+              if (candCx > p.cx + 6 && candCx < p.cx + 46 && Math.abs(candCy - p.cy) < 11) {
+                score += 120;
+              }
+            }
+            for (const br of bmRects) {
+              const bov = overlapArea(candR, br);
+              if (bov > 0) score += 1200 + bov * 30;
+            }
+            for (const vr of vpRects) {
+              const vov = overlapArea(candR, vr);
+              if (vov > 0) score += 600 + vov * 15;
+            }
+            if (candR.left < SW + 4 || candR.right > W - 4 || candR.top < topH + 2 || candR.bottom > H - cardsH - 2) {
+              score += 2000;
+            }
+
+            if (score < bestScore) {
+              bestScore = score;
+              bestDx = dx;
+              bestDy = dy;
+              bestRect = candR;
+            }
+          }
+        }
+      }
     }
+
+    if (bestDx !== item.ox || bestDy !== item.oy) {
+      iconWrites.push([item.el, item.par, bestDx, bestDy]);
+    }
+    placedIcons.push({ cx: item.cx + bestDx, cy: item.cy + bestDy, sz: item.sz, r: bestRect });
+    iconRects.push(bestRect);
   });
 
-  // Assemble obstacle rects (with +4 px halo on every .xf ring)
+  // Assemble obstacle rects (with +4 px halo on every .xf ring and +2 px halo on .vp viewpoints)
   const xfRects = xfItems.map(x => x.padded);
   const placed = [...xfRects, ...bmRects, ...stRects, ...iconRects];
 
@@ -410,7 +543,8 @@ export function declutter() {
         r.right <= W - 6 &&
         r.top >= topH &&
         r.bottom <= H - cardsH &&
-        !placed.some(p => (!own || p.left !== own.left || p.top !== own.top) && ov(r, p))
+        !placed.some(p => (!own || p.left !== own.left || p.top !== own.top) && ov(r, p)) &&
+        !vpRects.some(v => ov(r, v))
       ) {
         bestD = d;
         bestR = r;
@@ -477,7 +611,7 @@ export function declutter() {
             width: r0.width,
             height: r0.height
           };
-          if (inBox(r) && !placed.some(p => hit(r, p))) {
+          if (inBox(r) && !placed.some(p => hit(r, p)) && !vpRects.some(v => hit(r, v))) {
             nextDx = dx;
             nextDy = dy;
             placed.push(r);
@@ -501,6 +635,8 @@ export function declutter() {
               };
               let xfOv = 0;
               for (const x of xfRects) xfOv += overlapArea(r, x);
+              let vpOv = 0;
+              for (const v of vpRects) vpOv += overlapArea(r, v);
               let ovSum = 0;
               for (const p of placed) ovSum += overlapArea(r, p);
               const oob =
@@ -508,13 +644,13 @@ export function declutter() {
                 Math.max(0, r.right - (W - 4)) +
                 Math.max(0, topH + 2 - r.top) +
                 Math.max(0, r.bottom - (H - cardsH - 2));
-              const score = xfOv * 500 + ovSum + oob * 80 + Math.hypot(dx, dy) * 0.4;
+              const score = xfOv * 500 + vpOv * 300 + ovSum + oob * 80 + Math.hypot(dx, dy) * 0.4;
               if (score < bestScore) {
                 bestScore = score;
-                best = { dx, dy, r, xfOv, oob };
+                best = { dx, dy, r, xfOv, vpOv, oob };
               }
             }
-            if (best && (keepVis || (best.xfOv === 0 && best.oob === 0))) {
+            if (best && (keepVis || (best.xfOv === 0 && best.vpOv === 0 && best.oob === 0))) {
               nextDx = best.dx;
               nextDy = best.dy;
               placed.push(best.r);
@@ -532,7 +668,8 @@ export function declutter() {
         return;
       }
 
-      const nextVis = !inBox(r0) || placed.some(p => hit(r0, p)) ? 'hidden' : '';
+      const nextVis =
+        !inBox(r0) || placed.some(p => hit(r0, p)) || vpRects.some(v => overlapArea(r0, v) > 80) ? 'hidden' : '';
       if (!nextVis) placed.push(r0);
       if (tx || ty || vis !== nextVis) {
         pillWrites.push([e, 0, 0, nextVis, pillW]);
@@ -542,16 +679,20 @@ export function declutter() {
 
   // Phase 3: Pure DOM write batch (CSS custom props --ox/--oy drive transform: translate() in map.css;
   // independent CSS translate shifts pills on GPU without touching Leaflet's style.transform)
-  iconWrites.forEach(([el, dx, dy]) => {
+  iconWrites.forEach(([el, par, dx, dy]) => {
     el._dcOx = dx;
     el._dcOy = dy;
     if (el.style.transform) el.style.transform = '';
     if (dx || dy) {
       el.style.setProperty('--ox', dx + 'px');
       el.style.setProperty('--oy', dy + 'px');
+      el.style.pointerEvents = 'auto';
+      if (par) par.style.pointerEvents = 'none';
     } else {
       el.style.removeProperty('--ox');
       el.style.removeProperty('--oy');
+      if (el.style.pointerEvents) el.style.pointerEvents = '';
+      if (par && par.style.pointerEvents) par.style.pointerEvents = '';
     }
   });
 
