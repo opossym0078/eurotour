@@ -2457,8 +2457,263 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                 f"D[Elev][{trip_id}]: elev[{ek!r}].up ({ev_up!r}) != sum(seg.up) ({sum_seg_up})",
             )
 
+    # --- D6c. Schedule Click Integrity, Explicit r[3] Timeline Binding & Zero-Dead-Row Guard ---
+    name_map: dict[str, str] = itin.get("NAME", {})
+    mvd_set_click = set(mvd)
+    pidx_all: list[tuple[str, int, int, str]] = []
+    all_by_base: list[list[list[Any]]] = []
+    idx_lookup: dict[str, tuple[int, int, list[Any]]] = {}
+    for bi_c, b_c in enumerate(bases):
+        b_all = list(b_c.get("en", [])) + list(b_c.get("pl", []))
+        all_by_base.append(b_all)
+        for si_c, s_c in enumerate(b_all):
+            if s_c[0] not in idx_lookup:
+                idx_lookup[s_c[0]] = (bi_c, si_c, s_c)
+            seen_v: set[str] = set()
+            for cand in (s_c[0], name_map.get(s_c[0], s_c[0])):
+                if isinstance(cand, str) and len(cand) >= 5 and cand not in seen_v:
+                    seen_v.add(cand)
+                    pidx_all.append((cand, bi_c, si_c, s_c[0]))
+
+    dur_tail_re = re.compile(
+        r"\s*·\s*((?:[≈~]?[\d.,–]+\s*(?:ч|мин)[^·]*·\s*)?[≈~]?[\d.,–]+\s*км|[≈~]?[\d.,–]+\s*(?:ч|мин)[^·]*)$"
+    )
+    hotel_checkin_re = re.compile(r"(?:^|[^а-яёa-z])(?:заселен\w*|размещени\w*|check-?in)", re.I)
+    hotel_checkout_re = re.compile(r"(?:^|[^а-яёa-z])(?:выселен\w*|check-?out)", re.I)
+    hotel_leave_re = re.compile(
+        r"(?:^|[^а-яёa-z])(?:выселен\w*|выезд\w*|выход\s+(?:в|к|на|из|до)(?=$|[^а-яёa-z])|завтрак\s*(?:·|в)\s*отел\w*|check-?out)",
+        re.I,
+    )
+    hotel_base_re = re.compile(
+        r"(?:^|[^а-яёa-z])(?:заселен\w*|выселен\w*|размещени\w*|в\s+отел[ьяюе]|к\s+отелю|у\s+отеля|от\s+отеля|из\s+отеля|в\s+отеле|отель(?:\s+или|\s*$|\s*[·.,])|квартир[ауые]|апартамент\w*|на\s+баз[уе]|в\s+баз[уе]|из\s+базы|к\s+базе|домой|дома\s+перед|check-?in|check-?out)",
+        re.I,
+    )
+    airport_row_re = re.compile(
+        r"(?:^|[^а-яёa-z])(?:прил[её]т\w*|вылет\w*|регистраци\w*\s*(?:\(|и\s+досмотр)|паспортн\w*\s+контрол\w*|cdg|bud|ist)(?=$|[^а-яёa-z])",
+        re.I,
+    )
+
+    def _short_base_n(n_val: str) -> str:
+        return str(n_val).split(" · ")[0]
+
+    def _mentions_hotel(plain_low: str, b_obj: dict[str, Any] | None) -> bool:
+        if not b_obj:
+            return False
+        hn_raw = str((b_obj.get("h") or {}).get("n") or "")
+        hn = re.split(r"[(:·]", hn_raw)[0].strip().lower()
+        return len(hn) >= 5 and hn in plain_low
+
+    def _chipify_mirror(tx: str, bi_cur: int, seen_chips: set[tuple[int, int]]) -> tuple[list[str], str, list[str]]:
+        ordered = sorted(pidx_all, key=lambda x: (-len(x[0]), 0 if x[1] == bi_cur else 1))
+        used: list[tuple[int, int]] = []
+        hits: list[tuple[int, int, int, int, str, str]] = []
+        partial_bad: list[str] = []
+        for cand, cb, cj, s_name in ordered:
+            if (cb, cj) in seen_chips:
+                continue
+            starts_w = cand[0].isalnum()
+            ends_w = cand[-1].isalnum()
+            pos = 0
+            while pos < len(tx):
+                k = tx.find(cand, pos)
+                if k < 0:
+                    break
+                e = k + len(cand)
+                if (starts_w and k > 0 and tx[k - 1].isalnum()) or (ends_w and e < len(tx) and tx[e].isalnum()):
+                    pos = k + 1
+                    continue
+                if any(k < u1 and e > u0 for u0, u1 in used):
+                    pos = k + 1
+                    continue
+                if any(h[2] == cb and h[3] == cj for h in hits):
+                    break
+                used.append((k, e))
+                hits.append((k, e, cb, cj, s_name, cand))
+                seen_chips.add((cb, cj))
+                break
+        hits.sort(key=lambda h: h[0])
+        matched_names: list[str] = []
+        rest_parts: list[str] = []
+        p_cur = 0
+        for k, e, _cb, _cj, s_name, cand in hits:
+            if (cand[0].isalnum() and k > 0 and tx[k - 1].isalnum()) or (cand[-1].isalnum() and e < len(tx) and tx[e].isalnum()):
+                partial_bad.append(f"{cand!r} inside {tx[max(0, k - 4):min(len(tx), e + 6)]!r}")
+            matched_names.append(s_name)
+            disp_n = name_map.get(s_name, s_name)
+            if disp_n and disp_n != s_name:
+                matched_names.append(disp_n)
+            rest_parts.append(tx[p_cur:k] + " ")
+            p_cur = e
+        rest_parts.append(tx[p_cur:])
+        return matched_names, "".join(rest_parts), partial_bad
+
+    for bi_c, b_c in enumerate(bases):
+        cur_base_n = _short_base_n(b_c.get("n", ""))
+        prev_obj_c = bases[bi_c - 1] if bi_c > 0 else None
+        prev_base_n = _short_base_n(prev_obj_c.get("n", "")) if prev_obj_c else ""
+        base_city_lows = {x.lower() for x in (cur_base_n, prev_base_n) if x}
+
+        for dy in b_c.get("days", []):
+            dk = dy.get("d", "")
+            tl_steps = timeline.get(dk, [])
+            dp_stops = dayplan.get(dk, {}).get("s", [])
+            day_stop_objs: list[dict[str, Any]] = []
+            rendered_place_names: set[str] = set()
+            rendered_base_tokens: set[str] = set()
+            for raw_st in dp_stops:
+                if not isinstance(raw_st, str) or raw_st.startswith("#"):
+                    continue
+                st_n = raw_st[1:] if raw_st.startswith("~") else raw_st
+                if st_n.startswith("@") and st_n[1:].isdigit():
+                    rendered_base_tokens.add(st_n)
+                elif st_n in idx_lookup:
+                    _bi_s, _si_s, s_arr = idx_lookup[st_n]
+                    day_stop_objs.append({"n": st_n, "s": s_arr})
+                    rendered_place_names.add(st_n)
+                    disp_s = name_map.get(st_n, st_n)
+                    if disp_s:
+                        rendered_place_names.add(disp_s)
+            day_xfers = xfer.get(dk, [])
+            for xf_obj in day_xfers:
+                xn = str(xf_obj.get("n") or "").strip()
+                if xn:
+                    rendered_place_names.add(xn)
+
+            rows = dy.get("r", [])
+            is_mvd_day = dk in mvd_set_click and bi_c > 0
+            for ri_c, r_row in enumerate(rows):
+                ok_shape = (
+                    isinstance(r_row, list)
+                    and len(r_row) in (2, 3, 4)
+                    and isinstance(r_row[0], str)
+                    and bool(r_row[0].strip())
+                    and isinstance(r_row[1], str)
+                    and bool(r_row[1].strip())
+                )
+                if not v.check(ok_shape, f"D[Click][{trip_id}]: {dk} r[{ri_c}] malformed schedule tuple"):
+                    continue
+
+                tr_flag = bool(r_row[2]) if len(r_row) >= 3 else False
+                ti_val = r_row[3] if len(r_row) >= 4 else None
+                if ti_val is not None:
+                    ok_ti_r = (
+                        isinstance(ti_val, list)
+                        and len(ti_val) == 2
+                        and all(isinstance(x, int) and not isinstance(x, bool) for x in ti_val)
+                        and 0 <= ti_val[0] <= ti_val[1] < len(tl_steps)
+                    )
+                    v.check(
+                        ok_ti_r,
+                        f"D[Click][{trip_id}]: {dk} r[{ri_c}] ({r_row[0]}) invalid r[3] ti={ti_val!r} for timeline len={len(tl_steps)}",
+                    )
+                if tr_flag:
+                    v.check(
+                        ti_val is not None,
+                        f"D[Click][{trip_id}]: {dk} r[{ri_c}] ({r_row[0]}) has tr=1 without explicit r[3] timeline range",
+                    )
+
+                raw_txt = r_row[1]
+                lines_r = [ln.strip() for ln in raw_txt.split("\n") if ln.strip()]
+                head_r = lines_r[0] if lines_r else ""
+                note_r = " · ".join(lines_r[1:])
+                if tr_flag:
+                    mh_r = dur_tail_re.search(head_r)
+                    if mh_r:
+                        head_r = head_r[: mh_r.start()].strip()
+                    elif note_r:
+                        mn_r = dur_tail_re.search(note_r)
+                        if mn_r:
+                            note_r = note_r[: mn_r.start()].strip()
+
+                seen_chips: set[tuple[int, int]] = set()
+                h_m, h_rest, h_part = _chipify_mirror(head_r, bi_c, seen_chips)
+                n_m, n_rest, n_part = _chipify_mirror(note_r, bi_c, seen_chips) if note_r else ([], "", [])
+                v.check(
+                    not (h_part or n_part),
+                    f"D[Click][{trip_id}]: {dk} r[{ri_c}] ({r_row[0]}) partial-word chipify match: {h_part + n_part}",
+                )
+
+                place_targets: set[str] = set(h_m + n_m)
+                plain_lines = [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", ln)).strip() for ln in lines_r]
+                plain_lines = [ln for ln in plain_lines if ln]
+                plain_low = " ".join(plain_lines).lower()
+                head_low = (plain_lines[0] if plain_lines else "").lower()
+                rest_low = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", f"{h_rest} {n_rest}")).strip().lower()
+
+                want_air = bool(airport_row_re.search(head_low))
+                for st_obj in day_stop_objs:
+                    bn = st_obj["n"]
+                    dn = name_map.get(bn, bn)
+                    cn = re.split(r"\s*[(:·]", dn)[0].strip()
+                    if (
+                        (len(bn) >= 4 and bn.lower() in rest_low)
+                        or (len(dn) >= 4 and dn.lower() in rest_low)
+                        or (len(cn) >= 4 and cn.lower() not in base_city_lows and cn.lower() in rest_low)
+                        or (want_air and st_obj["s"][3] == "pln")
+                    ):
+                        place_targets.add(bn)
+                        if dn and dn != bn:
+                            place_targets.add(dn)
+                for xf_obj in day_xfers:
+                    xn = str(xf_obj.get("n") or "").strip()
+                    xc = re.split(r"\s*[(:·]", xn)[0].strip()
+                    if (len(xn) >= 4 and xn.lower() in plain_low) or (
+                        len(xc) >= 5 and xc.lower() not in base_city_lows and xc.lower() in rest_low
+                    ):
+                        place_targets.add(xn)
+
+                if is_mvd_day:
+                    if prev_obj_c and (
+                        (prev_base_n and prev_base_n.lower() in rest_low)
+                        or _mentions_hotel(plain_low, prev_obj_c)
+                        or hotel_checkout_re.search(plain_low)
+                        or (0 <= ri_c <= 1 and hotel_leave_re.search(plain_low) and not hotel_checkin_re.search(plain_low))
+                    ):
+                        place_targets.add(f"@{bi_c - 1}")
+                    if (
+                        (cur_base_n and cur_base_n.lower() in rest_low)
+                        or _mentions_hotel(plain_low, b_c)
+                        or hotel_checkin_re.search(plain_low)
+                        or (ri_c >= 2 and hotel_base_re.search(plain_low) and not hotel_checkout_re.search(plain_low))
+                    ):
+                        place_targets.add(f"@{bi_c}")
+                else:
+                    if (
+                        (cur_base_n and cur_base_n.lower() in rest_low)
+                        or _mentions_hotel(plain_low, b_c)
+                        or hotel_base_re.search(plain_low)
+                        or (ri_c == 0 and not place_targets and hotel_leave_re.search(plain_low))
+                    ):
+                        place_targets.add(f"@{bi_c}")
+                    if prev_obj_c and ((prev_base_n and prev_base_n.lower() in rest_low) or _mentions_hotel(plain_low, prev_obj_c)):
+                        place_targets.add(f"@{bi_c - 1}")
+
+                has_rendered_marker = any(
+                    (pt in rendered_base_tokens) if pt.startswith("@") else (pt in rendered_place_names)
+                    for pt in place_targets
+                )
+                v.check(
+                    has_rendered_marker or (ti_val is not None),
+                    f"D[Click][{trip_id}]: {dk} r[{ri_c}] ({r_row[0]} {head_r!r}) is a dead schedule row (no rendered non-VP marker & no r[3] ti)",
+                )
+
     if is_eurotour:
         # --- D7. 24.01 (shifted 23.01) Explicit Regression Guard ---
+        # Grindelwald evening Bus 122 regression guard (23.01_4 shared on 23.01 & 24.01)
+        gw_hotel_ll = bases[1]["ll"]
+        for gw_dk in ("23.01", "24.01"):
+            gw_bus_segs = [
+                seg for seg in dayr.get(gw_dk, {}).get("s", [])
+                if seg.get("ref") == "23.01_4" and seg.get("kind") == "bus"
+            ]
+            if v.check(bool(gw_bus_segs), f"D[Bus122]: dayr[{gw_dk!r}] missing Bus 122 segment ref='23.01_4' (kind='bus')"):
+                gw_pts = decoded_polys.get("23.01_4", [])
+                if gw_pts:
+                    d_gw_end = hv(gw_pts[-1], gw_hotel_ll)
+                    v.check(
+                        d_gw_end <= 25.0,
+                        f"D[Bus122]: 23.01_4 ends {d_gw_end:.1f} m from Boutique Hotel Panorama (limit <= 25 m)",
+                    )
         xf23 = xfer.get("24.01", [])
         v.check(len(xf23) >= 5, f"D[24.01]: Expected >= 5 XFER hubs on 24.01, got {len(xf23)}")
         expected_23_hubs = [
@@ -2993,6 +3248,10 @@ def validate_section_e(v: Validator) -> None:
             "_segMeta" in map_clean and "_segForceShow" in map_clean,
             "E[Perf]: js/map.js must attach _segMeta and _segForceShow on route pills for zoom-proportional culling",
         )
+        v.check(
+            "opts.legTi" in map_clean and "Number(seg.km)" in map_clean and "seg.d" not in map_clean,
+            "E[Click]: js/map.js must consume explicit opts.legTi and use seg.km (never stale seg.d) in matchScheduleLegTi()",
+        )
 
     # 1b. js/route-anim.js & js/elev-chart.js Canvas animation & elevation guards
     ra_path = ROOT / "js" / "route-anim.js"
@@ -3397,6 +3656,10 @@ def validate_section_e(v: Validator) -> None:
         v.check(
             all(tok in sheet_clean for tok in ("sr-t", "sr-h", "sr-sub", "sr-meta", '<div class="stl">')),
             "E[v28]: js/ui-sheet.js must render the 2-level vertical timeline (.stl, .sr-t, .sr-h, .sr-sub, .sr-meta)",
+        )
+        v.check(
+            "data-ti=" in sheet_clean and "WORD_CHAR_RE" in sheet_clean,
+            "E[Click]: js/ui-sheet.js must emit data-ti for explicit r[3] binding and enforce WORD_CHAR_RE boundaries in chipifyWithHits()",
         )
 
     if layout_path.is_file() and tokens_path.is_file():

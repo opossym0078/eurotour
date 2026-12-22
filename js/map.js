@@ -806,29 +806,55 @@ function markerSearchNames(m) {
   return [];
 }
 
-function matchScheduleLegTi(dayKey, legText) {
+function detectScheduleMode(str) {
+  if (!str) return null;
+  if (/(?:канат|гондол|фуникул|кресельн|снегоход|санк|\blift\b|\bcable\b)/i.test(str)) return 'lift';
+  if (/(?:паром|корабл|катер|теплоход|\bboat\b|\bferry\b|şehir hatları|dentur|turyol)/i.test(str)) return 'boat';
+  if (/(?:метро|\bmetro\b|\b[um]\d+\b)/i.test(str)) return 'metro';
+  if (/(?:автобус|ски-?бас|\bавт\.|\bbus\b|\b100e\b|шаттл|havaist)/i.test(str)) return 'bus';
+  if (/(?:поезд|электрич|трамвай|\btgv\b|\brailjet\b|\brjx?\b|\brer\b|\bwab\b|\bbob\b|\bs-bahn\b|\bwestbahn\b|\bmarmaray\b|\bt[135]\b|\bs[1-9]\b)/i.test(str)) return 'rail';
+  if (/(?:авто|машин|рул|переезд|выезд|подъезд|возврат|транзит|трасс|перевал|тоннел|такси)/i.test(str)) return 'car';
+  if (/(?:пешк|прогулк|тропа|\bwalk\b)/i.test(str)) return 'walk';
+  return null;
+}
+
+const SCH_CODE_RE = /\b(tgv|railjet|rjx?|ice|rer\s*[a-e]|s[1-9]|u\d+|m\d+|t[135]|f[12]|100e|wab|bob)\b/gi;
+
+function extractSchCodes(normStr) {
+  if (!normStr) return [];
+  const out = [];
+  for (const m of normStr.matchAll(SCH_CODE_RE)) {
+    const c = m[1].replace(/\s+/g, '');
+    if (c && !out.includes(c)) out.push(c);
+  }
+  return out;
+}
+
+function matchScheduleLegTi(dayKey, legText, rowIdx = -1, rowTotal = 0) {
   if (!dayKey || !legText || !D.ELEV || !D.ELEV[dayKey]) return null;
   const segs = D.ELEV[dayKey].segs;
   if (!Array.isArray(segs) || !segs.length) return null;
 
+  if (segs.length === 1 && Array.isArray(segs[0].ti) && segs[0].ti.length >= 2) {
+    return [segs[0].ti[0], segs[0].ti[1]];
+  }
+
+  const rawLines = String(legText).split('\n');
+  const headStr = rawLines[0] || '';
+  const noteStr = rawLines.slice(1).join(' ');
+  const normHead = normSch(headStr);
   const normTxt = normSch(legText);
   if (!normTxt) return null;
+
   const kmM = String(legText).match(/(\d+(?:[.,]\d+)?)\s*км/i);
   const wantKm = kmM ? parseFloat(kmM[1].replace(',', '.')) : null;
-  const codeMatches = [...normTxt.matchAll(/\b(tgv|railjet|rjx?|ice|ic\d*|rer\s*[a-e]|s\d+|u\d+|m\d+|t\d+|100e)\b/gi)].map(
-    x => x[1].replace(/\s+/g, '')
-  );
-  let wantMode = null;
-  if (/канат|гондол|фуникул|подъем|подъём|lift|cable|bahn/i.test(legText)) wantMode = 'lift';
-  else if (/паром|корабл|катер|теплоход|boat|ferry/i.test(legText)) wantMode = 'boat';
-  else if (/метро|metro|\bu\d|\bm\d/i.test(legText)) wantMode = 'metro';
-  else if (/автобус|bus|100e|шаттл/i.test(legText)) wantMode = 'bus';
-  else if (/поезд|электрич|tgv|railjet|rer|\bs\d/i.test(legText)) wantMode = 'rail';
-  else if (/пешк|прогулк|тропа|walk/i.test(legText)) wantMode = 'walk';
-  else if (/авто|машин|рул|переезд|трасс|перевал/i.test(legText)) wantMode = 'car';
+  const headCodes = extractSchCodes(normHead);
+  const noteCodes = headCodes.length ? [] : extractSchCodes(normSch(noteStr));
+  const wantMode = detectScheduleMode(headStr) || detectScheduleMode(noteStr);
+  const rowFrac = rowIdx >= 0 && rowTotal > 1 ? rowIdx / (rowTotal - 1) : null;
 
   let bestTi = null;
-  let bestScore = 0;
+  let bestScore = -Infinity;
 
   for (let i = 0; i < segs.length; i++) {
     const seg = segs[i];
@@ -839,25 +865,44 @@ function matchScheduleLegTi(dayKey, legText) {
       score += 8;
     } else if (sn) {
       const words = sn.split(' ').filter(w => w.length >= 4);
-      let hits = 0;
+      let headHits = 0;
+      let noteHits = 0;
       for (let w = 0; w < words.length; w++) {
-        if (normTxt.includes(words[w])) hits++;
+        if (normHead.includes(words[w])) headHits++;
+        else if (normTxt.includes(words[w])) noteHits++;
       }
-      if (hits) score += Math.min(6, hits * 2.5);
+      if (headHits || noteHits) score += Math.min(6, headHits * 2.5 + noteHits * 1.25);
     }
-    if (codeMatches.length && sn) {
-      const snCompact = sn.replace(/\s+/g, '');
-      for (let c = 0; c < codeMatches.length; c++) {
-        if (snCompact.includes(codeMatches[c])) score += 7;
+    if ((headCodes.length || noteCodes.length) && sn) {
+      const snTokens = new Set(sn.split(/[^a-zа-я0-9]+/i).filter(Boolean));
+      const snJoined = sn.replace(/\s+/g, '');
+      const hasCode = c => snTokens.has(c) || (c.length >= 3 && snJoined.includes(c));
+      for (let c = 0; c < headCodes.length; c++) {
+        if (hasCode(headCodes[c])) score += 7;
+      }
+      for (let c = 0; c < noteCodes.length; c++) {
+        if (hasCode(noteCodes[c])) score += 4;
       }
     }
-    if (wantKm != null && seg.d > 0) {
-      const rel = Math.abs(seg.d - wantKm) / Math.max(wantKm, 1);
+    const modeMatch =
+      !wantMode ||
+      seg.m === wantMode ||
+      (wantMode === 'lift' && seg.m === 'snow') ||
+      (wantMode === 'metro' && seg.m === 'rail') ||
+      (wantMode === 'rail' && seg.m === 'metro');
+    if (wantMode) {
+      if (seg.m === wantMode || (wantMode === 'lift' && seg.m === 'snow')) score += 3;
+      else if (!modeMatch) score -= 4;
+    }
+    const segKm = Number(seg.km);
+    if (wantKm != null && segKm > 0 && modeMatch) {
+      const rel = Math.abs(segKm - wantKm) / Math.max(wantKm, 1);
       if (rel <= 0.12) score += 6;
       else if (rel <= 0.22) score += 3.5;
     }
-    if (wantMode && seg.m === wantMode) {
-      score += 2;
+    if (rowFrac != null && segs.length > 1 && score > 0) {
+      const segFrac = i / (segs.length - 1);
+      score += (1 - Math.abs(segFrac - rowFrac)) * 1.0;
     }
     if (score > bestScore) {
       bestScore = score;
@@ -944,15 +989,31 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
   if (!S.map) return;
   const places = Array.isArray(opts.places) ? opts.places : [];
   const legText = typeof opts.legText === 'string' ? opts.legText.trim() : '';
+  const explicitTi =
+    Array.isArray(opts.legTi) &&
+    opts.legTi.length === 2 &&
+    Number.isFinite(opts.legTi[0]) &&
+    Number.isFinite(opts.legTi[1])
+      ? [Math.trunc(opts.legTi[0]), Math.trunc(opts.legTi[1])]
+      : null;
+  const rowIdx = Number.isFinite(opts.rowIdx) ? opts.rowIdx : -1;
+  const rowTotal = Number.isFinite(opts.rowTotal) ? opts.rowTotal : 0;
   const wantPan = !!opts.pan;
 
-  const want = [];
+  const wantBases = new Set();
+  const wantPlaces = [];
   for (let i = 0; i < places.length; i++) {
-    const n = normSch(places[i]);
-    if (n.length >= 2 && !want.includes(n)) want.push(n);
+    const rawP = String(places[i] || '').trim();
+    const bm = /^@(\d+)$/.exec(rawP);
+    if (bm) {
+      wantBases.add(Number(bm[1]));
+      continue;
+    }
+    const n = normSch(rawP);
+    if (n.length >= 2 && !wantPlaces.includes(n)) wantPlaces.push(n);
   }
 
-  const sig = `${dayKey || ''}|${want.join(',')}|${legText}`;
+  const sig = `${dayKey || ''}|${[...wantBases].sort().join(',')}|${wantPlaces.join(',')}|${explicitTi ? explicitTi.join(',') : ''}|${legText}`;
   if (_schState && _schState.sig === sig && !wantPan) return;
 
   // Finish any in-flight route entry animation so all markers are revealed before emphasis
@@ -974,30 +1035,74 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
   collect(S.lyrView);
 
   const matched = [];
-  if (want.length) {
+  const matchedSetInit = new Set();
+  const addHit = m => {
+    if (!matchedSetInit.has(m)) {
+      matchedSetInit.add(m);
+      matched.push(m);
+    }
+  };
+
+  if (wantBases.size) {
     for (let i = 0; i < allMarkers.length; i++) {
       const m = allMarkers[i];
-      const names = markerSearchNames(m);
-      if (!names.length) continue;
-      let hit = false;
-      for (let a = 0; a < want.length && !hit; a++) {
-        const w = want[a];
-        for (let b = 0; b < names.length; b++) {
-          const mn = names[b];
-          if (mn === w || (Math.min(mn.length, w.length) >= 4 && (mn.includes(w) || w.includes(mn)))) {
-            hit = true;
-            break;
-          }
-        }
-      }
-      if (hit) matched.push(m);
+      if (m._isBase && wantBases.has(m._baseIdx)) addHit(m);
     }
   }
 
-  const legTi =
-    legText && dayKey && _activeRouteCtx && _activeRouteCtx.key === dayKey
-      ? matchScheduleLegTi(dayKey, legText)
-      : null;
+  if (wantPlaces.length) {
+    const nonBaseMarkers = [];
+    for (let i = 0; i < allMarkers.length; i++) {
+      const m = allMarkers[i];
+      if (m._isBase) continue;
+      const names = markerSearchNames(m);
+      if (names.length) nonBaseMarkers.push({ m, names });
+    }
+    // Pass 1: exact normalized name hits (prevents city-name / partial substring pollution)
+    const unmatchedPlaces = [];
+    for (let a = 0; a < wantPlaces.length; a++) {
+      const w = wantPlaces[a];
+      let gotExact = false;
+      for (let i = 0; i < nonBaseMarkers.length; i++) {
+        if (nonBaseMarkers[i].names.includes(w)) {
+          addHit(nonBaseMarkers[i].m);
+          gotExact = true;
+        }
+      }
+      if (!gotExact && w.length >= 4) unmatchedPlaces.push(w);
+    }
+    // Pass 2: substring fallback ONLY for place tokens that had zero exact matches
+    if (unmatchedPlaces.length) {
+      for (let a = 0; a < unmatchedPlaces.length; a++) {
+        const w = unmatchedPlaces[a];
+        for (let i = 0; i < nonBaseMarkers.length; i++) {
+          const { m, names } = nonBaseMarkers[i];
+          for (let b = 0; b < names.length; b++) {
+            const mn = names[b];
+            if (Math.min(mn.length, w.length) >= 4 && (mn.includes(w) || w.includes(mn))) {
+              addHit(m);
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  let legTi = null;
+  if (dayKey && _activeRouteCtx && _activeRouteCtx.key === dayKey) {
+    if (explicitTi) {
+      const steps = (_activeRouteCtx.plan && _activeRouteCtx.plan.steps) || [];
+      if (steps.length) {
+        const maxStep = steps.length - 1;
+        const a = Math.max(0, Math.min(maxStep, explicitTi[0]));
+        const b = Math.max(0, Math.min(maxStep, explicitTi[1]));
+        legTi = [Math.min(a, b), Math.max(a, b)];
+      }
+    } else if (legText) {
+      legTi = matchScheduleLegTi(dayKey, legText, rowIdx, rowTotal);
+    }
+  }
 
   if (!matched.length && !legTi) {
     clearScheduleHighlight();
@@ -2336,7 +2441,9 @@ export function render(anim = true) {
       offset: o0,
       className: 'lb lbase on'
     });
-    tagMarkerNames(mBase, [b0.n, shortN(b0.n), b0.h && b0.h.n]);
+    mBase._isBase = true;
+    mBase._baseIdx = 0;
+    tagMarkerNames(mBase, ['@0', b0.n, shortN(b0.n), b0.h && b0.h.n]);
     S.BT.push({ m: mBase, d: d0, w: hh, hh });
     mBase.on('click', e => {
       L.DomEvent.stop(e);
@@ -2857,7 +2964,9 @@ export function render(anim = true) {
       }),
       zIndexOffset: on ? 2000 : dim ? 800 : 1000
     }).addTo(lyrBases);
-    tagMarkerNames(m, [b.n, shortN(b.n), b.h && b.h.n]);
+    m._isBase = true;
+    m._baseIdx = i;
+    tagMarkerNames(m, [`@${i}`, b.n, shortN(b.n), b.h && b.h.n]);
     const d = DIR_MAP[b.lab] || 'right';
     const o =
       d === 'left'
@@ -2986,7 +3095,9 @@ export function renderEndLeg(anim = true) {
     className: 'lb lbase on'
   });
   S.BT.push({ m: mBase, d: 'left', w: hh, hh });
-  tagMarkerNames(mBase, [lastBase.n, shortN(lastBase.n), lastBase.h && lastBase.h.n]);
+  mBase._isBase = true;
+  mBase._baseIdx = D.B.length - 1;
+  tagMarkerNames(mBase, [`@${D.B.length - 1}`, lastBase.n, shortN(lastBase.n), lastBase.h && lastBase.h.n]);
   revealItems.push({ layer: mBase, ll: lastBase.ll, isOrigin: true });
 
   // Airport BUD destination marker
@@ -3028,6 +3139,7 @@ export function renderEndLeg(anim = true) {
       }),
       zIndexOffset: 2200
     }).addTo(lyrSights);
+    tagMarkerNames(m, [x.n]);
     m.on('click', e => {
       L.DomEvent.stop(e);
       showPop({ xf: 1, ic: xIc, n: x.n, ll: x.ll, d: dk, dr: x.d, ds: x.ds, tkt: x.tkt, tip: x.tip, u: x.u, cc: xcc });
@@ -3326,7 +3438,9 @@ export function renderDay(anim = true) {
       });
       S.BT.push({ m, d: 'right', w, hh });
       const bObj = D.B[s.base];
-      tagMarkerNames(m, [s.n, bObj && bObj.n, bObj && shortN(bObj.n), bObj && bObj.h && bObj.h.n]);
+      m._isBase = true;
+      m._baseIdx = s.base;
+      tagMarkerNames(m, [`@${s.base}`, s.n, bObj && bObj.n, bObj && shortN(bObj.n), bObj && bObj.h && bObj.h.n]);
       dayRevealMarkers.push({ layer: m, ll: s.ll, isBase: true, firstBase: seen.size === 1 });
       return;
     }

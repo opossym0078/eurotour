@@ -87,7 +87,17 @@ function activateScheduleRow(srEl, pan = false) {
   const rawPlaces = srEl.dataset.sp || '';
   const places = rawPlaces ? rawPlaces.split('|').filter(Boolean) : [];
   const legText = srEl.dataset.sl || '';
-  highlightScheduleTargets(dayKey, { places, legText, pan });
+  const rawTi = srEl.dataset.ti || '';
+  let legTi = null;
+  if (rawTi) {
+    const parts = rawTi.split(',').map(Number);
+    if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+      legTi = [Math.trunc(parts[0]), Math.trunc(parts[1])];
+    }
+  }
+  const rowIdx = srEl.dataset.ri != null ? Number(srEl.dataset.ri) : -1;
+  const rowTotal = srEl.dataset.rt != null ? Number(srEl.dataset.rt) : 0;
+  highlightScheduleTargets(dayKey, { places, legText, legTi, rowIdx, rowTotal, pan });
 }
 
 function pickScrollScheduleRow(sbd) {
@@ -428,21 +438,60 @@ function pidxForBase(bi) {
   return list;
 }
 
-function chipifyWithHits(tx, bi) {
+const WORD_CHAR_RE = /[\p{L}\p{N}]/u;
+
+function hasWord(hay, needle) {
+  if (!hay || !needle) return false;
+  const startsWord = WORD_CHAR_RE.test(needle[0]);
+  const endsWord = WORD_CHAR_RE.test(needle[needle.length - 1]);
+  let from = 0;
+  while (from < hay.length) {
+    const k = hay.indexOf(needle, from);
+    if (k < 0) return false;
+    const e = k + needle.length;
+    if (
+      (!startsWord || k === 0 || !WORD_CHAR_RE.test(hay[k - 1])) &&
+      (!endsWord || e === hay.length || !WORD_CHAR_RE.test(hay[e]))
+    ) {
+      return true;
+    }
+    from = k + 1;
+  }
+  return false;
+}
+
+function chipifyWithHits(tx, bi, seenChips = null) {
   const used = [];
   const hits = [];
   const list = pidxForBase(bi);
   for (const [v, b, j] of list) {
-    const k = tx.indexOf(v);
-    if (k < 0) continue;
-    const e = k + v.length;
-    if (used.some(u => k < u[1] && e > u[0])) continue;
-    if (hits.some(h => h.b === b && h.j === j)) continue;
-    used.push([k, e]);
-    hits.push({ k, e, b, j });
+    const hitKey = `${b}:${j}`;
+    if (seenChips && seenChips.has(hitKey)) continue;
+    const startsWord = WORD_CHAR_RE.test(v[0]);
+    const endsWord = WORD_CHAR_RE.test(v[v.length - 1]);
+    let from = 0;
+    while (from < tx.length) {
+      const k = tx.indexOf(v, from);
+      if (k < 0) break;
+      const e = k + v.length;
+      if ((startsWord && k > 0 && WORD_CHAR_RE.test(tx[k - 1])) || (endsWord && e < tx.length && WORD_CHAR_RE.test(tx[e]))) {
+        from = k + 1;
+        continue;
+      }
+      if (used.some(u => k < u[1] && e > u[0])) {
+        from = k + 1;
+        continue;
+      }
+      if (hits.some(h => h.b === b && h.j === j)) break;
+      used.push([k, e]);
+      hits.push({ k, e, b, j });
+      if (seenChips) seenChips.add(hitKey);
+      break;
+    }
   }
   hits.sort((a, c) => a.k - c.k);
   let o = '';
+  let rest = '';
   let p = 0;
   const matched = [];
   for (const h of hits) {
@@ -450,12 +499,16 @@ function chipifyWithHits(tx, bi) {
     const disp = nm(s[0]);
     matched.push(s[0]);
     if (disp && disp !== s[0]) matched.push(disp);
+    const seg = tx.slice(p, h.k);
+    rest += seg + ' ';
     o +=
-      lnk(tx.slice(p, h.k)) +
+      lnk(seg) +
       `<button class="pc" data-b="${h.b}" data-j="${h.j}">${svgI(s[3], '')}${disp}</button>`;
     p = h.e;
   }
-  return { html: o + lnk(tx.slice(p)), matched };
+  const tail = tx.slice(p);
+  rest += tail;
+  return { html: o + lnk(tail), matched, rest };
 }
 
 // Word-bounded transit regex (prevents false matches like Reiserer/Acherer -> RER)
@@ -470,23 +523,22 @@ const HOTEL_CHECKOUT_RE = /(?:^|[^а-яёa-z])(?:выселен\w*|check-?out)/i
 const HOTEL_LEAVE_RE =
   /(?:^|[^а-яёa-z])(?:выселен\w*|выезд\w*|выход\s+(?:в|к|на|из|до)(?=$|[^а-яёa-z])|завтрак\s*(?:·|в)\s*отел\w*|check-?out)/i;
 const HOTEL_BASE_RE =
-  /(?:^|[^а-яёa-z])(?:заселен\w*|выселен\w*|размещени\w*|в\s+отел[ьяюе]|к\s+отелю|у\s+отеля|от\s+отеля|из\s+отеля|в\s+отеле|отель(?:\s+или|\s*$|\s*[·.,])|квартир[ауые]|апартамент\w*|на\s+баз[уе]|в\s+баз[уе]|из\s+базы|к\s+базе|домой|дома\s+перед|check-?in|check-?out)/i;
+  /(?:^|[^а-яёa-z])(?:заселен\w*|выселен\w*|размещени\w*|в\s+отел[ьяюе]|к\s+отелю|у\s+отеля|от\s+отеля|из\s+отеля|в\s+отеле|→\s*отел[ьяюе]|отель(?:\s+или|\s*$|\s*[·.,])|квартир[ауые]|апартамент\w*|на\s+баз[уе]|в\s+баз[уе]|из\s+базы|к\s+базе|домой|дома\s+перед|check-?in|check-?out)/i;
 const AIRPORT_ROW_RE =
-  /(?:^|[^а-яёa-z])(?:прил[её]т\w*|вылет\w*|регистраци\w*\s+и\s+досмотр|cdg|bud|ist)(?=$|[^а-яёa-z])/i;
+  /(?:^|[^а-яёa-z])(?:прил[её]т\w*|вылет\w*|регистраци\w*\s*(?:\(|и\s+досмотр)|паспортн\w*\s+контрол\w*|cdg|bud|ist)(?=$|[^а-яёa-z])/i;
 
 function mentionsHotelName(plainLow, bObj) {
   const hn = bObj && bObj.h && bObj.h.n ? String(bObj.h.n).split(/[(:·]/)[0].trim().toLowerCase() : '';
   return hn.length >= 5 && plainLow.includes(hn);
 }
 
-function addBasePlaceTargets(placeSet, bObj) {
-  if (!bObj) return;
-  const sn = shortN(bObj.n);
-  if (sn) placeSet.add(sn);
-  if (bObj.h && bObj.h.n) placeSet.add(bObj.h.n);
+function addBasePlaceTargets(placeSet, baseIdx) {
+  if (baseIdx != null && baseIdx >= 0 && D.B[baseIdx]) {
+    placeSet.add(`@${baseIdx}`);
+  }
 }
 
-function sRow(r, bi, isNow, dayKey, rowIdx = -1) {
+function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0) {
   const raw = String(r[1] || '');
   const lines = raw
     .split('\n')
@@ -512,97 +564,123 @@ function sRow(r, bi, isNow, dayKey, rowIdx = -1) {
     }
   }
   const modeIco = isBoat ? 'boat' : isBus ? 'bus' : isRail ? 'trn' : 'car';
-  const headCh = chipifyWithHits(headRaw, bi);
-  const noteCh = noteRaw ? chipifyWithHits(noteRaw, bi) : { html: '', matched: [] };
+  const seenChips = new Set();
+  const headCh = chipifyWithHits(headRaw, bi, seenChips);
+  const noteCh = noteRaw ? chipifyWithHits(noteRaw, bi, seenChips) : { html: '', matched: [], rest: '' };
   const placeSet = new Set([...headCh.matched, ...noteCh.matched]);
-  const plain = raw.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+  const plainLines = lines.map(l => l.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const plain = plainLines.join(' ');
   const plainLow = plain.toLowerCase();
+  const restLow = `${headCh.rest || ''} ${noteCh.rest || ''}`.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  const headLow = (plainLines[0] || '').toLowerCase();
   const dayStops = dayKey ? stopsOf(dayKey) : [];
+  const curObj = D.B[bi] || null;
+  const prevObj = bi > 0 ? D.B[bi - 1] || null : null;
+  const curBase = curObj && shortN(curObj.n);
+  const prevBase = prevObj && shortN(prevObj.n);
+  const baseCityLows = new Set([curBase, prevBase].filter(Boolean).map(s => s.toLowerCase()));
   if (dayKey) {
-    const wantAirport = AIRPORT_ROW_RE.test(plainLow);
+    const wantAirport = AIRPORT_ROW_RE.test(headLow);
     for (const st of dayStops) {
+      if (st.base != null) continue;
       const baseN = st.n || '';
       const dispN = nm(baseN);
       const coreN = dispN.split(/\s*[(:·]/)[0].trim();
       if (
-        (baseN.length >= 4 && plainLow.includes(baseN.toLowerCase())) ||
-        (dispN.length >= 4 && plainLow.includes(dispN.toLowerCase())) ||
-        (coreN.length >= 4 && plainLow.includes(coreN.toLowerCase())) ||
+        (baseN.length >= 4 && hasWord(restLow, baseN.toLowerCase())) ||
+        (dispN.length >= 4 && hasWord(restLow, dispN.toLowerCase())) ||
+        (coreN.length >= 4 && !baseCityLows.has(coreN.toLowerCase()) && hasWord(restLow, coreN.toLowerCase())) ||
         (wantAirport && st.s && st.s[3] === 'pln')
       ) {
         placeSet.add(baseN);
         if (dispN && dispN !== baseN) placeSet.add(dispN);
       }
     }
+    for (const x of D.XFER[dayKey] || []) {
+      const xn = String(x.n || '').trim();
+      const xCore = xn.split(/\s*[(:·]/)[0].trim();
+      if (
+        (xn.length >= 4 && hasWord(plainLow, xn.toLowerCase())) ||
+        (xCore.length >= 5 && !baseCityLows.has(xCore.toLowerCase()) && hasWord(restLow, xCore.toLowerCase()))
+      ) {
+        placeSet.add(xn);
+      }
+    }
     for (const v of D.VIEWPOINTS[dayKey] || []) {
       const vn = String(v.n || '').trim();
       const vCore = vn.split(/\s*[(:·]/)[0].trim();
       if (
-        (vn.length >= 4 && plainLow.includes(vn.toLowerCase())) ||
-        (vCore.length >= 4 && plainLow.includes(vCore.toLowerCase()))
+        (vn.length >= 4 && hasWord(restLow, vn.toLowerCase())) ||
+        (vCore.length >= 4 && !baseCityLows.has(vCore.toLowerCase()) && hasWord(restLow, vCore.toLowerCase()))
       ) {
         placeSet.add(vn);
       }
     }
   }
-  const curObj = D.B[bi] || null;
-  const prevObj = bi > 0 ? D.B[bi - 1] || null : null;
-  const curBase = curObj && shortN(curObj.n);
-  const prevBase = prevObj && shortN(prevObj.n);
   const isMvd = Boolean(dayKey && D.MVD && D.MVD.has(dayKey) && bi > 0);
   if (isMvd) {
     if (
       prevObj &&
-      ((prevBase && plainLow.includes(prevBase.toLowerCase())) ||
+      ((prevBase && restLow.includes(prevBase.toLowerCase())) ||
         mentionsHotelName(plainLow, prevObj) ||
         HOTEL_CHECKOUT_RE.test(plainLow) ||
         (rowIdx >= 0 && rowIdx <= 1 && HOTEL_LEAVE_RE.test(plainLow) && !HOTEL_CHECKIN_RE.test(plainLow)))
     ) {
-      addBasePlaceTargets(placeSet, prevObj);
+      addBasePlaceTargets(placeSet, bi - 1);
     }
     if (
       curObj &&
-      ((curBase && plainLow.includes(curBase.toLowerCase())) ||
+      ((curBase && restLow.includes(curBase.toLowerCase())) ||
         mentionsHotelName(plainLow, curObj) ||
         HOTEL_CHECKIN_RE.test(plainLow) ||
         ((rowIdx < 0 || rowIdx >= 2) && HOTEL_BASE_RE.test(plainLow) && !HOTEL_CHECKOUT_RE.test(plainLow)))
     ) {
-      addBasePlaceTargets(placeSet, curObj);
+      addBasePlaceTargets(placeSet, bi);
     }
   } else {
     if (
       curObj &&
-      ((curBase && plainLow.includes(curBase.toLowerCase())) ||
+      ((curBase && restLow.includes(curBase.toLowerCase())) ||
         mentionsHotelName(plainLow, curObj) ||
         HOTEL_BASE_RE.test(plainLow) ||
         (rowIdx === 0 && !placeSet.size && HOTEL_LEAVE_RE.test(plainLow)))
     ) {
-      addBasePlaceTargets(placeSet, curObj);
+      addBasePlaceTargets(placeSet, bi);
     }
-    if (prevObj && ((prevBase && plainLow.includes(prevBase.toLowerCase())) || mentionsHotelName(plainLow, prevObj))) {
-      addBasePlaceTargets(placeSet, prevObj);
+    if (prevObj && ((prevBase && restLow.includes(prevBase.toLowerCase())) || mentionsHotelName(plainLow, prevObj))) {
+      addBasePlaceTargets(placeSet, bi - 1);
     }
   }
-  const legText = r[2] || isBoat || isRail || isBus ? plain : '';
+  const explicitTi =
+    Array.isArray(r[3]) &&
+    r[3].length === 2 &&
+    Number.isFinite(Number(r[3][0])) &&
+    Number.isFinite(Number(r[3][1]))
+      ? [Math.trunc(Number(r[3][0])), Math.trunc(Number(r[3][1]))]
+      : null;
+  const legText = r[2] || isBoat || isRail || isBus ? plainLines.join('\n') : '';
   const placesAttr = placeSet.size ? ` data-sp="${escAttr([...placeSet].join('|'))}"` : '';
   const legAttr = legText ? ` data-sl="${escAttr(legText)}"` : '';
-  const isInter = placeSet.size > 0 || Boolean(legText);
+  const tiAttr = explicitTi ? ` data-ti="${explicitTi[0]},${explicitTi[1]}"` : '';
+  const riAttr = rowIdx >= 0 ? ` data-ri="${rowIdx}"` : '';
+  const rtAttr = rowTotal > 0 ? ` data-rt="${rowTotal}"` : '';
+  const isInter = placeSet.size > 0 || Boolean(legText) || Boolean(explicitTi);
   const nowPill = isNow ? '<i class="nwb">сейчас</i>' : '';
   const metaHtml = durTag
     ? `<div class="sr-meta"><span class="sr-leg">${svgI(modeIco, '')}${escH(durTag)}</span>${nowPill}</div>`
     : '';
   const headIco = r[2] && !durTag ? `<i class="cr">${svgI(modeIco, '')}</i>` : '';
   const subHtml = noteCh.html ? `<div class="sr-sub">${noteCh.html}</div>` : '';
-  return `<div class="sr sr-t${r[2] ? ' dr' : ''}${isNow ? ' nw' : ''}${isInter ? ' sr-i' : ''}"${placesAttr}${legAttr}><b class="sr-tm">${r[0]}</b><span class="sr-rail" aria-hidden="true"><i></i></span><div class="sr-body"><div class="sr-h">${headIco}${headCh.html}${!metaHtml ? nowPill : ''}</div>${subHtml}${metaHtml}</div></div>`;
+  return `<div class="sr sr-t${r[2] ? ' dr' : ''}${isNow ? ' nw' : ''}${isInter ? ' sr-i' : ''}"${placesAttr}${legAttr}${tiAttr}${riAttr}${rtAttr}><b class="sr-tm">${r[0]}</b><span class="sr-rail" aria-hidden="true"><i></i></span><div class="sr-body"><div class="sr-h">${headIco}${headCh.html}${!metaHtml ? nowPill : ''}</div>${subHtml}${metaHtml}</div></div>`;
 }
 
-function chkIn(b) {
+function chkIn(b, bi) {
   const o = b.h;
   if (!o) return '';
   const io = String(o.io || '').split(' / ')[0].trim();
   const hasPark = o.p && !/^не нужна(?=$|[\s.,;:()–—-])/i.test(String(o.p).trim());
   const pTxt = hasPark ? (/парковк/i.test(o.p) ? o.p : 'парковка: ' + o.p) : '';
-  const sp = [shortN(b.n), o.n].filter(Boolean).join('|');
+  const sp = bi != null && bi >= 0 ? `@${bi}` : '';
   const subParts = [io ? 'заезд ' + io : '', pTxt].filter(Boolean).join(' · ');
   return `<div class="chk"${sp ? ` data-sp="${escAttr(sp)}"` : ''}>${svgI('bed', '')}<div><b>${escH(o.n)}</b>${subParts ? `<small>${escH(subParts)}</small>` : ''}</div><a class="btn btn-secondary" href="${escAttr(o.m)}" target="_blank" rel="noopener">${svgI('pin')}На карте</a></div>`;
 }
@@ -641,7 +719,7 @@ function sDay(bi, d, { hideHead = false } = {}) {
   const hdHtml = hideHead
     ? ''
     : `<div class="sdh"><div class="sdd"><b>${d.d.split('.')[0]}</b><small>${d.wd}</small></div><div class="sdt"><h4>${ttl}</h4><small>${sub}</small></div>${d.d === TODAY ? '<span class="tdy">сегодня</span>' : ''}</div>`;
-  return `<div class="sd${d.d === TODAY ? ' today' : ''}${hideHead ? ' no-hd' : ''}" data-d="${d.d}">${hdHtml}${am.length ? `<div class="tmr am">${svgI('srise', '')}<div><b>Утром</b>${am.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>` : ''}${dayWx(bi, d.d)}<div class="stl">${d.r.map((r, ri) => sRow(r, bi, ri === nowRow(d.d), d.d, ri)).join('')}</div>${d.n ? `<div class="sn"><b>Важно</b><span>${lnk(d.n)}</span></div>` : ''}${D.MVD.has(d.d) ? chkIn(b) : ''}${d.tm ? `<div class="tmr">${svgI('moon', '')}<div><b>На завтра</b>${d.tm.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>` : ''}</div>`;
+  return `<div class="sd${d.d === TODAY ? ' today' : ''}${hideHead ? ' no-hd' : ''}" data-d="${d.d}">${hdHtml}${am.length ? `<div class="tmr am">${svgI('srise', '')}<div><b>Утром</b>${am.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>` : ''}${dayWx(bi, d.d)}<div class="stl">${d.r.map((r, ri) => sRow(r, bi, ri === nowRow(d.d), d.d, ri, d.r.length)).join('')}</div>${d.n ? `<div class="sn"><b>Важно</b><span>${lnk(d.n)}</span></div>` : ''}${D.MVD.has(d.d) ? chkIn(b, bi) : ''}${d.tm ? `<div class="tmr">${svgI('moon', '')}<div><b>На завтра</b>${d.tm.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>` : ''}</div>`;
 }
 
 const isFreeVal = p => {
