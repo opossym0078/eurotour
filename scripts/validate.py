@@ -2717,10 +2717,10 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                         )
 
                 if is_eurotour:
-                    if dk == "27.01" and ri_c == 1:
+                    if dk == "27.01" and ri_c == 2:
                         v.check(
                             "@2" not in place_targets,
-                            f"D[Click][eurotour]: 27.01 r[1] (Abbazia di Novacella) must NOT include @2 (Längenfeld), got {sorted(place_targets)}",
+                            f"D[Click][eurotour]: 27.01 r[2] (Abbazia di Novacella) must NOT include @2 (Längenfeld), got {sorted(place_targets)}",
                         )
                     elif dk == "26.01" and ri_c == 7:
                         v.check(
@@ -2916,7 +2916,7 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
         )
         rows27_chk = bases[3]["days"][0].get("r", [])
         v.check(
-            len(rows27_chk) == 11
+            len(rows27_chk) == 12
             and len(rows27_chk[-1]) == 4
             and "Tubladel" in str(rows27_chk[-1][1])
             and rows27_chk[-1][2] == 1
