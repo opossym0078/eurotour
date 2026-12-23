@@ -1,5 +1,5 @@
-// Eurotour · офлайн-режим (atomic shell v88 + strict cache-first tiles)
-const V = 'eurotour-shell-v88';
+// Eurotour · офлайн-режим (atomic shell v89 + strict cache-first tiles)
+const V = 'eurotour-shell-v89';
 const PRE = 'tiles-pre';
 const RT = 'tiles-rt';
 const MAX_RT = 1500;
@@ -23,6 +23,7 @@ const SHELL = [
   './css/layout.css',
   './css/components.css',
   './css/map.css',
+  './css/vault.css',
   './js/main.js',
   './js/state.js',
   './js/data.js',
@@ -37,6 +38,7 @@ const SHELL = [
   './js/weather.js',
   './js/gps.js',
   './js/offline.js',
+  './js/vault.js',
   './data/trips.json',
   './data/itinerary.json',
   './data/routes.json',
@@ -49,6 +51,31 @@ const SHELL = [
   './data/istanbul/places-extra.json',
   './data/istanbul/viewpoints.json',
   './data/istanbul/guide.json',
+  './data/vault/a_15147d41dad2.enc',
+  './data/vault/a_1e5a568736af.enc',
+  './data/vault/a_20282ed477a6.enc',
+  './data/vault/a_203b33008b22.enc',
+  './data/vault/a_221525deb8db.enc',
+  './data/vault/a_3655715b18be.enc',
+  './data/vault/a_52a32bbed29c.enc',
+  './data/vault/a_6176009bb311.enc',
+  './data/vault/a_725532c7da63.enc',
+  './data/vault/a_73ab536fd80c.enc',
+  './data/vault/a_7a33d0d02766.enc',
+  './data/vault/a_7bffec05b824.enc',
+  './data/vault/a_7d42491caa77.enc',
+  './data/vault/a_847521861689.enc',
+  './data/vault/a_91b3656301e0.enc',
+  './data/vault/a_9ac387bf100f.enc',
+  './data/vault/a_a704da63cbf1.enc',
+  './data/vault/a_a9e5c337aeea.enc',
+  './data/vault/a_bddc0647f7e1.enc',
+  './data/vault/a_c5705242e6cf.enc',
+  './data/vault/a_d280a711f830.enc',
+  './data/vault/a_d3e811e1022e.enc',
+  './data/vault/a_df06f5b82d2f.enc',
+  './data/vault/a_f0c29068f510.enc',
+  './data/vault/index.enc',
 ];
 
 const SHELL_URLS = new Set(SHELL.map(p => new URL(p, self.location.href).href));

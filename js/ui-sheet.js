@@ -49,6 +49,14 @@ import {
 } from './data.js';
 import { dayWx, srcLinks, fmtD } from './weather.js';
 import { showPop, syncVpBtn, highlightScheduleTargets, clearScheduleHighlight } from './map.js';
+import {
+  isVaultUnlocked,
+  getStayVault,
+  findScheduleItems,
+  openTicketViewer,
+  renderWalletHtml,
+  bindWalletEvents
+} from './vault.js';
 
 const GTABS = ['chk', 'ref', 'bk'];
 const TABS = ['pl', 'days', 'home'];
@@ -712,7 +720,20 @@ function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0) {
     : '';
   const headIco = r[2] && !durTag ? `<i class="cr">${svgI(modeIco, '')}</i>` : '';
   const subHtml = noteCh.html ? `<div class="sr-sub">${noteCh.html}</div>` : '';
-  return `<div class="sr sr-t${r[2] ? ' dr' : ''}${isNow ? ' nw' : ''}${isInter ? ' sr-i' : ''}"${placesAttr}${legAttr}${smAttr}${skmAttr}${tiAttr}${riAttr}${rtAttr}><b class="sr-tm">${r[0]}</b><span class="sr-rail" aria-hidden="true"><i></i></span><div class="sr-body"><div class="sr-h">${headIco}${headCh.html}${!metaHtml ? nowPill : ''}</div>${subHtml}${metaHtml}</div></div>`;
+  let vtChipsHtml = '';
+  if (isVaultUnlocked() && dayKey) {
+    const tripId = (S.TRIP && S.TRIP.id) || 'eurotour';
+    const matchedItems = findScheduleItems(tripId, dayKey, plain);
+    if (matchedItems.length) {
+      vtChipsHtml = `<div class="vt-chips-row">${matchedItems
+        .map(
+          it =>
+            `<button type="button" class="vt-chip" data-vault-open="${escAttr(it.id)}">${svgI('tkt', '')}${escH(it.chip || it.title)}</button>`
+        )
+        .join('')}</div>`;
+    }
+  }
+  return `<div class="sr sr-t${r[2] ? ' dr' : ''}${isNow ? ' nw' : ''}${isInter ? ' sr-i' : ''}"${placesAttr}${legAttr}${smAttr}${skmAttr}${tiAttr}${riAttr}${rtAttr}><b class="sr-tm">${r[0]}</b><span class="sr-rail" aria-hidden="true"><i></i></span><div class="sr-body"><div class="sr-h">${headIco}${headCh.html}${!metaHtml ? nowPill : ''}</div>${subHtml}${metaHtml}${vtChipsHtml}</div></div>`;
 }
 
 function chkIn(b, bi) {
@@ -1032,6 +1053,7 @@ export function vpSection(dayKeys) {
 export function renderGuide() {
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.g === S.GTAB));
   let h = '';
+  let walletPublicBk = null;
   if (S.GTAB === 'chk') {
     const st = chkState();
     const dn = D.CHECKLIST.filter(x => st[x[0]]).length;
@@ -1050,11 +1072,18 @@ export function renderGuide() {
   } else {
     const isEuro = !S.TRIP || S.TRIP.id === 'eurotour';
     const bkSub = isEuro ? '⏳ включая рестораны и виньетки' : '⏳ рестораны и билеты';
-    h = `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Все брони и слоты</h4><small>${bkSub}</small></div></div>${D.BK.map(x => `<div class="sr"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`).join('')}</div>`;
+    const publicBkHtml = `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Все брони и слоты</h4><small>${bkSub}</small></div></div>${D.BK.map(x => `<div class="sr"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`).join('')}</div>`;
+    if (isVaultUnlocked()) {
+      walletPublicBk = publicBkHtml;
+      h = renderWalletHtml(publicBkHtml);
+    } else {
+      h = publicBkHtml;
+    }
   }
   const sbd = $('#sbody');
   if (sbd) {
     sbd.innerHTML = h;
+    if (walletPublicBk !== null) bindWalletEvents(sbd, walletPublicBk);
     sbd.scrollTop = 0;
     animateSheetBody();
   }
@@ -1141,27 +1170,62 @@ export function renderTab() {
     const o = b.h || {};
     const io = String(o.io || '').split(' / ');
     const isEuro = !S.TRIP || S.TRIP.id === 'eurotour';
+    const tripId = (S.TRIP && S.TRIP.id) || 'eurotour';
+    const stay = isVaultUnlocked() ? getStayVault(tripId, S.sb) : null;
+    const stayUrl = o.u || (stay && stay.url) || '';
     const needPark = Boolean(o.p && !/^не нужна(?=$|[\s.,;:()–—-])/i.test(String(o.p).trim()));
     const taxRow = o.tax
       ? ['tkt', 'Налог', lnk(o.tax)]
       : isEuro
         ? ['tkt', 'Налог', 'Курортный сбор €2–6 с чел./ночь (уточните гостевую карту)']
         : null;
-    const bookLbl = o.u
-      ? /airbnb/i.test(o.u)
+    const bookLbl = stayUrl
+      ? /airbnb/i.test(stayUrl)
         ? 'Airbnb'
-        : /booking/i.test(o.u)
-          ? o.booked
+        : /booking/i.test(stayUrl)
+          ? o.booked || stay
             ? 'Booking'
             : 'Искать на Booking'
           : 'Сайт'
       : '';
-    const bookBtn = o.u
-      ? `<a class="btn btn-primary" href="${escAttr(o.u)}" target="_blank" rel="noopener">${svgI('lnk')}${bookLbl}</a>`
+    const bookBtn = stayUrl
+      ? `<a class="btn btn-primary" href="${escAttr(stayUrl)}" target="_blank" rel="noopener">${svgI('lnk')}${bookLbl}</a>`
       : '';
     const mapBtn = o.m
-      ? `<a class="btn ${o.u ? 'btn-secondary' : 'btn-primary'}" href="${escAttr(o.m)}" target="_blank" rel="noopener">${svgI('pin')}На карте</a>`
+      ? `<a class="btn ${stayUrl ? 'btn-secondary' : 'btn-primary'}" href="${escAttr(o.m)}" target="_blank" rel="noopener">${svgI('pin')}На карте</a>`
       : '';
+    const stayAddrRow =
+      stay && stay.address
+        ? [
+            'pin',
+            'Адрес',
+            `<button type="button" class="vw-copy-inline" data-vault-copy="${escAttr(stay.address)}" aria-label="Скопировать адрес"><span>${escH(stay.address)}</span><span class="vw-cp-ic">${svgI('copy', '')}</span><span class="vw-cp-ok">${svgI('ok', '')}</span></button>`
+          ]
+        : null;
+    const stayCodeRow =
+      stay && stay.code
+        ? [
+            'idc',
+            escH(stay.codeLabel || 'Код'),
+            `<button type="button" class="vw-code" data-vault-copy="${escAttr(stay.code)}" aria-label="Скопировать ${escAttr(stay.codeLabel || 'код')}"><code>${escH(stay.code)}</code><span class="vw-cp-ic">${svgI('copy', '')}</span><span class="vw-cp-ok">${svgI('ok', '')}</span></button>`
+          ]
+        : null;
+    const stayHostSuffix =
+      stay &&
+      stay.host &&
+      (!stay.phone || !stay.host.replace(/\s+/g, '').includes(stay.phone.replace(/\s+/g, '')))
+        ? ` · ${escH(stay.host)}`
+        : '';
+    const stayPhoneRow =
+      stay && stay.phone
+        ? [
+            'phone',
+            'Телефон',
+            `<a class="vw-inline-tel" href="tel:${escAttr(stay.phone)}">${escH(stay.phone)}</a>${stayHostSuffix}`
+          ]
+        : stay && stay.host && !o.ct
+          ? ['usr', 'Контакты', escH(stay.host)]
+          : null;
     const hasParkBtn = Boolean(o.pk || o.pku || (o.booked && needPark));
     const pkHref = hasParkBtn ? parkDirUrl(o.pk || o.pku || o.m || b.ll) : '';
     const parkBtn = pkHref
@@ -1182,6 +1246,9 @@ export function renderTab() {
       ${[
         ['ci', 'Заселение', b.days && b.days[0] ? `<b>${b.days[0].d}</b>${io[0] ? ' · ' + io[0] : ''}` : ''],
         ['co', 'Выезд', `<b>${coD(S.sb)}</b> · ${io[1] || '—'}`],
+        stayAddrRow,
+        stayCodeRow,
+        stayPhoneRow,
         o.bf ? ['fod', 'Завтрак', lnk(o.bf)] : null,
         needPark ? ['car', 'Парковка', lnk(o.p)] : null,
         o.room ? ['bed', 'О жилье', lnk(o.room)] : null,
@@ -1493,6 +1560,41 @@ export function initSheetEvents() {
     );
 
     sbd.onclick = e => {
+      const vo = e.target.closest('[data-vault-open]');
+      if (vo && !e.target.closest('.vw-root')) {
+        e.stopPropagation();
+        openTicketViewer(vo.dataset.vaultOpen);
+        return;
+      }
+      const vc = e.target.closest('[data-vault-copy]');
+      if (vc && !e.target.closest('.vw-root')) {
+        e.stopPropagation();
+        const val = vc.dataset.vaultCopy;
+        if (val) {
+          const done = () => {
+            vc.classList.add('copied');
+            clearTimeout(vc._cpTimer);
+            vc._cpTimer = setTimeout(() => vc.classList.remove('copied'), 1500);
+            showToast(`Скопировано: ${val}`, 2200);
+          };
+          const fb = () => {
+            const a = document.createElement('textarea');
+            a.value = val;
+            document.body.appendChild(a);
+            a.select();
+            try {
+              if (document.execCommand('copy')) done();
+            } catch (x) {}
+            a.remove();
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(val).then(done).catch(fb);
+          } else {
+            fb();
+          }
+        }
+        return;
+      }
       const ck = e.target.closest('[data-ck]');
       if (ck) {
         if (e.target.closest('a')) return;

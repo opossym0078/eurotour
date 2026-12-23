@@ -21,6 +21,7 @@
 <link rel="stylesheet" href="./css/layout.css">
 <link rel="stylesheet" href="./css/components.css">
 <link rel="stylesheet" href="./css/map.css">
+<link rel="stylesheet" href="./css/vault.css">
 <script defer src="./vendor/leaflet.min.js"></script>
 <script type="module" src="./js/main.js"></script>
 </head>
@@ -32,6 +33,7 @@
     <h1><span class="ht"><i class="h-long">EuroTour · 7 стран</i><i class="h-short">EuroTour · 7 стран</i><i class="h-min">EuroTour</i></span><span>20.01–8.02</span></h1>
   </div>
   <div class="tb">
+    <button class="btn btn-secondary btn-icon" id="vaultBtn" aria-label="Брони и билеты" title="Брони и билеты"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></button>
     <button class="btn btn-secondary btn-icon" id="themeBtn" aria-label="Тёмная / светлая тема"><svg class="ic th-m" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><svg class="ic th-s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-2.93 1.41-1.41m11.32-11.32 1.41-1.41M2 12h2m16 0h2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41"/></svg></button>
     <button class="btn btn-secondary btn-icon on" id="vpBtn" aria-label="Фототочки на карте" aria-pressed="true" title="Скрыть фототочки на карте"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg></button>
     <button class="btn btn-secondary btn-icon" id="fitBtn" aria-label="Весь маршрут"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>

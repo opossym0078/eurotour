@@ -1,0 +1,1597 @@
+// Eurotour · Zero-dependency Web Crypto AES-256-GCM Vault, Wallet & Offline Ticket/PDF Viewer
+
+import { S, $, escH, escAttr, lsGet, lsSet, showToast, getNowMs } from './state.js';
+import { svgI } from './icons.js';
+
+const STORAGE_KEY = 'eurotour_vault_key';
+const NATIVE_PREF_KEY = 'vault_key';
+const INDEX_URL = './data/vault/index.enc';
+const ASSET_BASE = './data/vault/';
+const MAGIC_INDEX = 'ETV1';
+const MAGIC_ASSET = 'ETV2';
+const WORD_RE = /[\p{L}\p{N}]/u;
+
+// Local SVG icon paths for vault-specific controls (independent of icons.js additions)
+const VI = {
+  lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  unlock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  qr: '<rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/>',
+  doc: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 13H8"/><path d="M16 17H8"/><path d="M16 13h-2"/>',
+  phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>',
+  paste: '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
+  back: '<path d="m15 18-6-6 6-6"/>',
+  bag: '<path d="M6 20h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2Z"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M8 20v2"/><path d="M16 20v2"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>'
+};
+
+function vIco(k, cls = 'ic') {
+  const path = VI[k];
+  if (!path) return svgI(k, cls);
+  return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+}
+
+// ─── Module runtime state ─────────────────────────────────────────────────────
+
+let _initialized = false;
+let _onChange = null;
+let _unlocked = false;
+let _data = null;
+let _cekKey = null;
+let _indexBufPromise = null;
+let _unlockInFlight = null;
+
+const _blobUrlCache = new Map();
+const _assetInFlight = new Map();
+
+let _walletFilter = 'all';
+let _viewerOpen = false;
+let _modalOpen = false;
+let _viewerToken = 0;
+let _viewerState = null;
+
+const _td = new TextDecoder();
+const _te = new TextEncoder();
+
+// ─── Key extraction, storage & Web Crypto helpers ─────────────────────────────
+
+function readNativeKey() {
+  try {
+    const app = window.EurotourApp;
+    if (app && typeof app.loadPref === 'function') {
+      const v = app.loadPref(NATIVE_PREF_KEY);
+      if (v && typeof v === 'string' && v.trim()) return v.trim();
+    }
+  } catch (e) {}
+  return '';
+}
+
+function savePersistedKey(key) {
+  lsSet(STORAGE_KEY, key);
+  try {
+    const app = window.EurotourApp;
+    if (app && typeof app.savePref === 'function') app.savePref(NATIVE_PREF_KEY, key);
+  } catch (e) {}
+}
+
+function extractKey(raw) {
+  let s = String(raw || '').trim();
+  if (!s) return '';
+  const mHash = /#unlock=([^\s&#]+)/i.exec(s);
+  if (mHash) {
+    s = mHash[1];
+  } else {
+    const mDeepHash = /eurotour:\/\/unlock#([^\s&#]+)/i.exec(s);
+    if (mDeepHash) {
+      s = mDeepHash[1];
+    } else {
+      const mDeepQuery = /eurotour:\/\/unlock\?(?:[^#\s]*&)?(?:key|unlock)=([^\s&#]+)/i.exec(s);
+      if (mDeepQuery) {
+        s = mDeepQuery[1];
+      } else {
+        const mQuery = /[?&](?:unlock|key)=([^\s&#]+)/i.exec(s);
+        if (mQuery) s = mQuery[1];
+      }
+    }
+  }
+  try {
+    s = decodeURIComponent(s);
+  } catch (e) {}
+  return s.trim();
+}
+
+function consumeHashUnlockKey() {
+  const h = String(location.hash || '');
+  const m = /^#unlock=(.+)$/i.exec(h);
+  if (!m) return '';
+  // Strip secret key from URL bar and history BEFORE any async work
+  try {
+    history.replaceState(null, '', location.pathname + location.search);
+  } catch (e) {}
+  return extractKey(h);
+}
+
+function b64ToBytes(b64) {
+  const bin = atob(String(b64 || '').trim());
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function readAscii(bytes, start, len) {
+  let out = '';
+  for (let i = 0; i < len; i++) out += String.fromCharCode(bytes[start + i]);
+  return out;
+}
+
+async function fetchIndexBuffer() {
+  if (!_indexBufPromise) {
+    _indexBufPromise = fetch(INDEX_URL, { cache: 'default' })
+      .then(res => {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.arrayBuffer();
+      })
+      .catch(err => {
+        _indexBufPromise = null;
+        throw err;
+      });
+  }
+  return _indexBufPromise;
+}
+
+async function decryptIndexWithKey(buf, passphrase) {
+  if (!window.crypto || !crypto.subtle) {
+    const err = new Error('Web Crypto недоступен (нужен HTTPS)');
+    err.code = 'NO_CRYPTO';
+    throw err;
+  }
+  if (!buf || buf.byteLength < 52) {
+    const err = new Error('Повреждённый индекс хранилища');
+    err.code = 'BAD_FORMAT';
+    throw err;
+  }
+  const bytes = new Uint8Array(buf);
+  if (readAscii(bytes, 0, 4) !== MAGIC_INDEX) {
+    const err = new Error('Неверный формат хранилища');
+    err.code = 'BAD_FORMAT';
+    throw err;
+  }
+  const dv = new DataView(buf);
+  const iterations = dv.getUint32(4, false);
+  const salt = new Uint8Array(buf, 8, 16);
+  const iv = new Uint8Array(buf, 24, 12);
+  const ctAndTag = new Uint8Array(buf, 36);
+
+  const baseKey = await crypto.subtle.importKey('raw', _te.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+  const kek = await crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['decrypt']
+  );
+
+  let plainBuf;
+  try {
+    plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, kek, ctAndTag);
+  } catch (e) {
+    const err = new Error('Неверный ключ доступа');
+    err.code = 'WRONG_KEY';
+    throw err;
+  }
+
+  const data = JSON.parse(_td.decode(plainBuf));
+  if (!data || typeof data !== 'object' || !data.cek) {
+    const err = new Error('Повреждённые данные хранилища');
+    err.code = 'BAD_FORMAT';
+    throw err;
+  }
+  const cekBytes = b64ToBytes(data.cek);
+  const cekKey = await crypto.subtle.importKey(
+    'raw',
+    cekBytes,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['decrypt']
+  );
+  return { data, cekKey };
+}
+
+async function decryptAssetUrl(fname, mime = 'image/jpeg') {
+  if (!_unlocked || !_cekKey || !fname) throw new Error('Хранилище закрыто');
+  const cached = _blobUrlCache.get(fname);
+  if (cached) return cached;
+  const inflight = _assetInFlight.get(fname);
+  if (inflight) return inflight;
+
+  const p = (async () => {
+    const res = await fetch(ASSET_BASE + encodeURIComponent(fname), { cache: 'default' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const buf = await res.arrayBuffer();
+    if (buf.byteLength < 32) throw new Error('Повреждённый файл билета');
+    const bytes = new Uint8Array(buf);
+    if (readAscii(bytes, 0, 4) !== MAGIC_ASSET) throw new Error('Неверный формат файла');
+    const iv = new Uint8Array(buf, 4, 12);
+    const ctAndTag = new Uint8Array(buf, 16);
+    const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, _cekKey, ctAndTag);
+    const blob = new Blob([plainBuf], { type: mime || 'image/jpeg' });
+    const url = URL.createObjectURL(blob);
+    _blobUrlCache.set(fname, url);
+    return url;
+  })().finally(() => {
+    _assetInFlight.delete(fname);
+  });
+
+  _assetInFlight.set(fname, p);
+  return p;
+}
+
+function copyText(text, toastLabel) {
+  const val = String(text || '').trim();
+  if (!val) return Promise.resolve(false);
+  const done = () => {
+    if (toastLabel !== null) {
+      showToast(toastLabel || `Скопировано: ${val}`, 2200);
+    }
+    return true;
+  };
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    return navigator.clipboard
+      .writeText(val)
+      .then(done)
+      .catch(() => fallbackCopy(val, done));
+  }
+  return Promise.resolve(fallbackCopy(val, done));
+}
+
+function fallbackCopy(val, onOk) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = val;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, val.length);
+    const ok = document.execCommand('copy');
+    ta.remove();
+    if (ok) return onOk();
+  } catch (e) {}
+  return false;
+}
+
+function showPostUnlockToast(usedKey, source) {
+  const isAndroidBrowser = /Android/i.test(navigator.userAgent || '') && !window.EurotourApp;
+  if (source === 'hash' && isAndroidBrowser) {
+    showToast(
+      'Брони открыты — перенести в APK?',
+      9000,
+      () => {
+        const deepUrl = 'eurotour://unlock#' + encodeURIComponent(usedKey);
+        try {
+          location.href = deepUrl;
+        } catch (e) {}
+        setTimeout(() => {
+          if (!document.hidden) {
+            copyText(usedKey, 'Ключ скопирован — вставьте в приложении');
+          }
+        }, 1200);
+      },
+      'Открыть в APK'
+    );
+    return;
+  }
+  showToast('Брони и билеты открыты', 3200);
+}
+
+async function unlockWithKey(rawInput, { source = 'silent', showSuccessToast = false } = {}) {
+  const key = extractKey(rawInput);
+  if (!key) {
+    const err = new Error('Введите ключ доступа');
+    err.code = 'EMPTY';
+    throw err;
+  }
+  if (_unlocked) {
+    if (showSuccessToast) showPostUnlockToast(key, source);
+    return true;
+  }
+  if (_unlockInFlight) {
+    try {
+      await _unlockInFlight;
+    } catch (e) {}
+    if (_unlocked) return true;
+  }
+
+  const run = (async () => {
+    const buf = await fetchIndexBuffer();
+    let usedKey = key;
+    let dec;
+    try {
+      dec = await decryptIndexWithKey(buf, usedKey);
+    } catch (err) {
+      if (err && err.code === 'WRONG_KEY' && /^[a-z0-9-]+$/i.test(usedKey) && usedKey !== usedKey.toUpperCase()) {
+        usedKey = usedKey.toUpperCase();
+        dec = await decryptIndexWithKey(buf, usedKey);
+      } else {
+        throw err;
+      }
+    }
+    _data = dec.data;
+    _cekKey = dec.cekKey;
+    _unlocked = true;
+    savePersistedKey(usedKey);
+    closeUnlockModal();
+    if (typeof _onChange === 'function') {
+      try {
+        _onChange(true);
+      } catch (e) {
+        console.error('[Vault] onChange callback error:', e);
+      }
+    }
+    if (showSuccessToast) showPostUnlockToast(usedKey, source);
+    return true;
+  })().finally(() => {
+    _unlockInFlight = null;
+  });
+
+  _unlockInFlight = run;
+  return run;
+}
+
+// ─── Public init & state query API ────────────────────────────────────────────
+
+export function isVaultUnlocked() {
+  return _unlocked;
+}
+
+export function initVault(onUnlock) {
+  if (typeof onUnlock === 'function') _onChange = onUnlock;
+
+  // Synchronously strip #unlock= fragment BEFORE async work
+  const hashKey = consumeHashUnlockKey();
+
+  if (!_initialized) {
+    _initialized = true;
+    window.addEventListener('eurotour:unlock', e => {
+      const detail = e && e.detail;
+      const raw = typeof detail === 'string' ? detail : detail && detail.key ? detail.key : '';
+      if (!raw) return;
+      unlockWithKey(raw, { source: 'deeplink', showSuccessToast: true }).catch(() => {
+        showToast('Не удалось открыть брони по ссылке', 3500);
+      });
+    });
+
+    window.addEventListener('hashchange', () => {
+      const hk = consumeHashUnlockKey();
+      if (!hk) return;
+      unlockWithKey(hk, { source: 'hash', showSuccessToast: true }).catch(() => {
+        showToast('Неверный ключ в ссылке', 3500);
+      });
+    });
+  }
+
+  if (_unlocked) {
+    if (typeof _onChange === 'function') {
+      try {
+        _onChange(true);
+      } catch (e) {}
+    }
+    return Promise.resolve(true);
+  }
+
+  const storedLs = String(lsGet(STORAGE_KEY) || '').trim();
+  const storedNative = readNativeKey();
+
+  return (async () => {
+    if (hashKey) {
+      try {
+        return await unlockWithKey(hashKey, { source: 'hash', showSuccessToast: true });
+      } catch (err) {
+        if (!storedLs && !storedNative) {
+          showToast(err && err.code === 'WRONG_KEY' ? 'Неверный ключ в ссылке' : 'Не удалось открыть брони', 3800);
+          return false;
+        }
+      }
+    }
+
+    const candidates = [];
+    if (storedLs) candidates.push(storedLs);
+    if (storedNative && storedNative !== storedLs) candidates.push(storedNative);
+
+    for (const cand of candidates) {
+      try {
+        return await unlockWithKey(cand, { source: 'silent', showSuccessToast: false });
+      } catch (e) {
+        // Stay quietly locked on startup if stored key is stale or offline uncached
+      }
+    }
+    return false;
+  })();
+}
+
+// ─── Data lookup API for schedule & accommodation ─────────────────────────────
+
+const normDay = k => String(k || '').trim().replace(/^0(\d\.)/, '$1');
+
+function hasWordMatch(hayLow, kwLow) {
+  if (!hayLow || !kwLow) return false;
+  const startsW = WORD_RE.test(kwLow[0]);
+  const endsW = WORD_RE.test(kwLow[kwLow.length - 1]);
+  let pos = 0;
+  while (pos < hayLow.length) {
+    const idx = hayLow.indexOf(kwLow, pos);
+    if (idx < 0) return false;
+    const end = idx + kwLow.length;
+    const okLeft = !startsW || idx === 0 || !WORD_RE.test(hayLow[idx - 1]);
+    const okRight = !endsW || end === hayLow.length || !WORD_RE.test(hayLow[end]);
+    if (okLeft && okRight) return true;
+    pos = idx + 1;
+  }
+  return false;
+}
+
+export function getStayVault(tripId, baseIdx) {
+  if (!_unlocked || !_data || !Array.isArray(_data.stays)) return null;
+  const tid = tripId || (S.TRIP && S.TRIP.id) || 'eurotour';
+  const bi = Number(baseIdx);
+  if (!Number.isFinite(bi)) return null;
+  return _data.stays.find(s => s && s.trip === tid && Number(s.baseIdx) === bi) || null;
+}
+
+export function findScheduleItems(tripId, dayKey, rowText) {
+  if (!_unlocked || !_data || !Array.isArray(_data.items)) return [];
+  const tid = tripId || (S.TRIP && S.TRIP.id) || 'eurotour';
+  const nd = normDay(dayKey);
+  const raw = String(rowText || '').trim();
+  if (!nd || !raw) return [];
+  const low = raw.toLowerCase();
+
+  const out = [];
+  const seen = new Set();
+  for (const item of _data.items) {
+    if (!item || !item.id || seen.has(item.id)) continue;
+    if (Array.isArray(item.trips) && item.trips.length && !item.trips.includes(tid)) continue;
+    if (Array.isArray(item.days) && item.days.length && !item.days.some(d => normDay(d) === nd)) continue;
+    const kws = Array.isArray(item.match) ? item.match : [];
+    if (!kws.length) continue;
+    let matched = false;
+    for (const kw of kws) {
+      const kwLow = String(kw || '').trim().toLowerCase();
+      if (kwLow && hasWordMatch(low, kwLow)) {
+        matched = true;
+        break;
+      }
+    }
+    if (matched) {
+      seen.add(item.id);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+// ─── Safe text linkifier (escape first, single-pass linkify) ──────────────────
+
+const LINKIFY_RE =
+  /(https?:\/\/[^\s<>"')]+)|([\w.-]+@[\w.-]+\.[a-z]{2,})|(\+\d[\d\s-]{7,}\d)|\b((?:[a-z0-9-]+\.)+(?:ru|ch|at|it|fr|de|hu|eu|com|org|net)(?:\/[\w./-]+)?)\b/gi;
+
+function linkifySafe(text) {
+  const escaped = escH(text);
+  return escaped.replace(LINKIFY_RE, (m, url, email, tel, bare) => {
+    if (url) {
+      const label = url.replace(/^https?:\/\//i, '');
+      return `<a href="${url}" target="_blank" rel="noopener">${label}</a>`;
+    }
+    if (email) {
+      return `<a href="mailto:${email}">${email}</a>`;
+    }
+    if (tel) {
+      const cleanTel = tel.replace(/[^\d+]/g, '');
+      return `<a class="vw-inline-tel" href="tel:${cleanTel}">${tel}</a>`;
+    }
+    if (bare) {
+      return `<a href="https://${bare}" target="_blank" rel="noopener">${bare}</a>`;
+    }
+    return m;
+  });
+}
+
+// ─── Unlock Modal (#vaultModal) ───────────────────────────────────────────────
+
+function ensureUnlockModal() {
+  let el = $('#vaultModal');
+  if (el) return el;
+
+  el = document.createElement('div');
+  el.id = 'vaultModal';
+  el.className = 'vm-backdrop';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-labelledby', 'vmTitle');
+  el.setAttribute('aria-hidden', 'true');
+  el.innerHTML =
+    `<div class="vm-card">` +
+    `<div class="vm-hd">` +
+    `<div class="vm-ico">${vIco('lock', '')}</div>` +
+    `<div class="vm-hdt"><h3 id="vmTitle">Брони и билеты</h3><p>Введите ключ доступа или вставьте ссылку</p></div>` +
+    `<button type="button" class="x" id="vmClose" aria-label="Закрыть">${svgI('x', '')}</button>` +
+    `</div>` +
+    `<form class="vm-form" id="vmForm" novalidate>` +
+    `<div class="vm-field">` +
+    `<input id="vmInput" class="vm-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="XXXX-XXXX-... или ссылка #unlock=" aria-label="Ключ доступа">` +
+    `<button type="button" class="vm-paste" id="vmPaste">${vIco('paste', '')}<span>Вставить</span></button>` +
+    `</div>` +
+    `<div class="vm-err" id="vmErr" role="alert" aria-live="polite"></div>` +
+    `<button type="submit" class="btn btn-primary vm-submit" id="vmSubmit">${vIco('unlock', '')}<span>Открыть</span></button>` +
+    `</form>` +
+    `<div class="vm-foot">Ключ сохраняется локально — после ввода замок останется открытым</div>` +
+    `</div>`;
+
+  document.body.appendChild(el);
+
+  const card = el.querySelector('.vm-card');
+  const form = el.querySelector('#vmForm');
+  const input = el.querySelector('#vmInput');
+  const errEl = el.querySelector('#vmErr');
+  const submitBtn = el.querySelector('#vmSubmit');
+  const pasteBtn = el.querySelector('#vmPaste');
+  const closeBtn = el.querySelector('#vmClose');
+
+  const setErr = msg => {
+    errEl.textContent = msg || '';
+    errEl.classList.toggle('on', Boolean(msg));
+  };
+
+  const triggerShake = () => {
+    card.classList.remove('shake');
+    requestAnimationFrame(() => {
+      card.classList.add('shake');
+      setTimeout(() => card.classList.remove('shake'), 420);
+    });
+  };
+
+  closeBtn.addEventListener('click', () => closeUnlockModal());
+  el.addEventListener('click', e => {
+    if (e.target === el) closeUnlockModal();
+  });
+
+  input.addEventListener('input', () => {
+    if (errEl.classList.contains('on')) setErr('');
+  });
+
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeUnlockModal();
+    }
+  });
+
+  pasteBtn.addEventListener('click', async () => {
+    setErr('');
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+      input.focus();
+      showToast('Нажмите на поле и выберите «Вставить»', 2600);
+      return;
+    }
+    try {
+      const txt = await navigator.clipboard.readText();
+      if (txt && txt.trim()) {
+        const cleaned = extractKey(txt);
+        input.value = cleaned || txt.trim();
+        input.focus();
+      } else {
+        input.focus();
+        showToast('Буфер обмена пуст', 2200);
+      }
+    } catch (e) {
+      input.focus();
+      showToast('Разрешите доступ к буферу или вставьте вручную', 2800);
+    }
+  });
+
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const raw = input.value;
+    const extracted = extractKey(raw);
+    if (!extracted) {
+      setErr('Введите ключ или вставьте ссылку целиком');
+      triggerShake();
+      input.focus();
+      return;
+    }
+    setErr('');
+    submitBtn.disabled = true;
+    const lbl = submitBtn.querySelector('span');
+    if (lbl) lbl.textContent = 'Расшифровка…';
+
+    try {
+      await unlockWithKey(extracted, { source: 'modal', showSuccessToast: true });
+      input.value = '';
+    } catch (err) {
+      const msg =
+        err && err.code === 'WRONG_KEY'
+          ? 'Неверный ключ — проверьте символы или ссылку'
+          : err && err.code === 'NO_CRYPTO'
+            ? 'Требуется HTTPS для расшифровки'
+            : 'Не удалось загрузить или расшифровать брони';
+      setErr(msg);
+      triggerShake();
+      input.focus();
+      input.select();
+    } finally {
+      submitBtn.disabled = false;
+      if (lbl) lbl.textContent = 'Открыть';
+    }
+  });
+
+  return el;
+}
+
+function closeUnlockModal() {
+  const el = $('#vaultModal');
+  if (!el || !_modalOpen) return false;
+  _modalOpen = false;
+  el.classList.remove('on');
+  el.setAttribute('aria-hidden', 'true');
+  syncBodyVaultOpen();
+  return true;
+}
+
+export function openUnlockModal() {
+  if (_unlocked) return;
+  const el = ensureUnlockModal();
+  const errEl = el.querySelector('#vmErr');
+  const input = el.querySelector('#vmInput');
+  if (errEl) {
+    errEl.textContent = '';
+    errEl.classList.remove('on');
+  }
+  _modalOpen = true;
+  el.classList.add('on');
+  el.setAttribute('aria-hidden', 'false');
+  syncBodyVaultOpen();
+  setTimeout(() => {
+    if (_modalOpen && input) input.focus();
+  }, 60);
+}
+
+// ─── Unified Wallet Renderer (inside #sheet) ──────────────────────────────────
+
+const WALLET_FILTERS = [
+  { id: 'all', label: 'Все' },
+  { id: 'flight', label: 'Перелёты' },
+  { id: 'transit', label: 'Поезда и авто' },
+  { id: 'stays', label: 'Жильё' },
+  { id: 'tickets', label: 'Билеты' },
+  { id: 'passports', label: 'Паспорта' },
+  { id: 'pending', label: 'План (⏳)' }
+];
+
+function normalizeWalletArgs(arg1, arg2) {
+  if (arg1 && typeof arg1 === 'object' && !Array.isArray(arg1)) {
+    return {
+      pendingBkHtml: String(arg1.pendingBkHtml || ''),
+      activeTab: typeof arg1.activeTab === 'string' ? arg1.activeTab : typeof arg2 === 'string' ? arg2 : null,
+      tripId: arg1.tripId || (S.TRIP && S.TRIP.id) || null
+    };
+  }
+  return {
+    pendingBkHtml: String(arg1 || ''),
+    activeTab: typeof arg2 === 'string' && arg2 ? arg2 : null,
+    tripId: (S.TRIP && S.TRIP.id) || null
+  };
+}
+
+function getTodayIso() {
+  const nowMs = getNowMs();
+  const off = S.TRIP && Number.isFinite(S.TRIP.tzOffset) ? S.TRIP.tzOffset : 1;
+  const d = new Date(nowMs + off * 36e5);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function itemIconKey(item) {
+  if (!item) return 'tkt';
+  if (item.cat === 'flight') return 'pln';
+  if (item.cat === 'train') return /sixt|авто/i.test(item.title || '') ? 'car' : 'trn';
+  if (item.cat === 'tour') return 'usr';
+  return 'tkt';
+}
+
+function hasViewerContent(item) {
+  if (!item) return false;
+  return Boolean(
+    (Array.isArray(item.pages) && item.pages.length) ||
+      (Array.isArray(item.qrs) && item.qrs.length) ||
+      (Array.isArray(item.details) && item.details.length)
+  );
+}
+
+function pickNearestEvent() {
+  if (!_data) return null;
+  const items = Array.isArray(_data.items) ? _data.items : [];
+  const stays = Array.isArray(_data.stays) ? _data.stays : [];
+  const events = [];
+  for (const it of items) {
+    if (it && it.sortDate) events.push({ kind: 'item', sortDate: it.sortDate, prio: 0, obj: it });
+  }
+  for (const st of stays) {
+    if (st && st.sortDate) events.push({ kind: 'stay', sortDate: st.sortDate, prio: 1, obj: st });
+  }
+  if (!events.length) return null;
+  events.sort((a, b) => a.sortDate.localeCompare(b.sortDate) || a.prio - b.prio);
+  const todayIso = getTodayIso();
+  return events.find(ev => ev.sortDate >= todayIso) || events[0];
+}
+
+function renderCodeChip(codeObj) {
+  if (!codeObj || !codeObj.value) return '';
+  const lbl = codeObj.label ? `<small>${escH(codeObj.label)}</small>` : '';
+  return (
+    `<button type="button" class="vw-code" data-vault-copy="${escAttr(codeObj.value)}" aria-label="Скопировать ${escAttr(codeObj.label || 'код')}: ${escAttr(codeObj.value)}">` +
+    `${lbl}<code>${escH(codeObj.value)}</code>` +
+    `<span class="vw-cp-ic">${vIco('copy', '')}</span>` +
+    `<span class="vw-cp-ok">${svgI('ok', '')}</span>` +
+    `</button>`
+  );
+}
+
+function renderNearestCard() {
+  const nearest = pickNearestEvent();
+  if (!nearest) return '';
+
+  if (nearest.kind === 'item') {
+    const it = nearest.obj;
+    const hasQr = Array.isArray(it.qrs) && it.qrs.length > 0;
+    const hasPages = Array.isArray(it.pages) && it.pages.length > 0;
+    const ctaLabel = hasQr ? 'QR и билет' : hasPages ? 'Открыть билет' : 'Открыть';
+    const ctaIco = hasQr ? vIco('qr', '') : hasPages ? vIco('doc', '') : svgI('tkt', '');
+    const dt = [it.date, it.time].filter(Boolean).join(' · ');
+    const codeHtml = it.primaryCode ? renderCodeChip(it.primaryCode) : '';
+    const openBtn = hasViewerContent(it)
+      ? `<button type="button" class="btn btn-primary vw-next-btn" data-vault-open="${escAttr(it.id)}">${ctaIco}<span>${ctaLabel}</span></button>`
+      : it.url
+        ? `<a class="btn btn-primary vw-next-btn" href="${escAttr(it.url)}" target="_blank" rel="noopener">${svgI('lnk', '')}<span>Открыть</span></a>`
+        : '';
+
+    return (
+      `<div class="vw-next">` +
+      `<div class="vw-next-top"><span class="vw-next-eyebrow">${vIco('clock', '')}Ближайшее событие</span>${dt ? `<span class="vw-next-dt">${escH(dt)}</span>` : ''}</div>` +
+      `<div class="vw-next-title">${escH(it.title)}</div>` +
+      (it.sub ? `<div class="vw-next-sub">${escH(it.sub)}</div>` : '') +
+      `<div class="vw-next-foot">${codeHtml}${openBtn}</div>` +
+      `</div>`
+    );
+  }
+
+  const st = nearest.obj;
+  const prov = st.provider || 'Бронь';
+  const urlBtn = st.url
+    ? `<a class="btn btn-primary vw-next-btn" href="${escAttr(st.url)}" target="_blank" rel="noopener">${svgI('lnk', '')}<span>${escH(prov)}</span></a>`
+    : '';
+  const codeHtml = st.code ? renderCodeChip({ label: st.codeLabel || 'Код', value: st.code }) : '';
+  return (
+    `<div class="vw-next">` +
+    `<div class="vw-next-top"><span class="vw-next-eyebrow">${vIco('clock', '')}Ближайшее событие</span><span class="vw-next-dt">${escH(st.dates || '')}</span></div>` +
+    `<div class="vw-next-title">${escH(st.name)}</div>` +
+    `<div class="vw-next-sub">${escH(st.city || '')}</div>` +
+    `<div class="vw-next-foot">${codeHtml}${urlBtn}</div>` +
+    `</div>`
+  );
+}
+
+function renderItemCard(it) {
+  const hasQr = Array.isArray(it.qrs) && it.qrs.length > 0;
+  const hasPages = Array.isArray(it.pages) && it.pages.length > 0;
+  const canOpen = hasViewerContent(it);
+  const dt = [it.date, it.time].filter(Boolean).join(' · ');
+  const badgeCls = /ожидается/i.test(it.badge || '') ? ' vw-badge-muted' : hasQr || hasPages ? ' vw-badge-ready' : '';
+  const badgeHtml = it.badge ? `<span class="vw-badge${badgeCls}">${escH(it.badge)}</span>` : '';
+  const warnTone = it.warnTone === 'warn' ? 'tone-warn' : 'tone-ok';
+  const warnHtml = it.warn ? `<div class="vw-warn ${warnTone}">${escH(it.warn)}</div>` : '';
+  const codes = Array.isArray(it.codes) && it.codes.length ? it.codes : it.primaryCode ? [it.primaryCode] : [];
+  const codesHtml = codes.length ? `<div class="vw-codes">${codes.map(renderCodeChip).join('')}</div>` : '';
+
+  const openLbl = hasQr ? 'QR и билет' : hasPages ? 'Открыть билет' : 'Детали брони';
+  const openIco = hasQr ? vIco('qr', '') : hasPages ? vIco('doc', '') : svgI('tkt', '');
+  const openBtn = canOpen
+    ? `<button type="button" class="btn btn-primary vw-act-btn" data-vault-open="${escAttr(it.id)}">${openIco}<span>${openLbl}</span></button>`
+    : '';
+  const extLbl = it.url && /tripster/i.test(it.url) ? 'Tripster' : 'Открыть ссылку';
+  const extBtn = it.url
+    ? `<a class="btn ${openBtn ? 'btn-secondary' : 'btn-primary'} vw-act-btn" href="${escAttr(it.url)}" target="_blank" rel="noopener">${svgI('lnk', '')}<span>${extLbl}</span></a>`
+    : '';
+  const actsHtml = openBtn || extBtn ? `<div class="vw-acts">${openBtn}${extBtn}</div>` : '';
+
+  return (
+    `<article class="vw-card" data-item-id="${escAttr(it.id)}">` +
+    `<div class="vw-card-hd">` +
+    `<div class="vw-ico">${svgI(itemIconKey(it), '')}</div>` +
+    `<div class="vw-card-meta">` +
+    `<div class="vw-dt-row"><span class="vw-dt">${escH(dt)}</span>${badgeHtml}</div>` +
+    `<h4>${escH(it.title)}</h4>` +
+    `</div>` +
+    `</div>` +
+    (it.sub ? `<div class="vw-sub">${escH(it.sub)}</div>` : '') +
+    warnHtml +
+    codesHtml +
+    actsHtml +
+    `</article>`
+  );
+}
+
+function nightWord(n) {
+  const m = Number(n) % 10;
+  const m100 = Number(n) % 100;
+  if (m === 1 && m100 !== 11) return 'ночь';
+  if (m >= 2 && m <= 4 && (m100 < 12 || m100 > 14)) return 'ночи';
+  return 'ночей';
+}
+
+function renderStayCard(st) {
+  const nightsStr = st.nights ? ` · ${st.nights} ${nightWord(st.nights)}` : '';
+  const prov = st.provider || 'Бронь';
+  const provBtnLabel = /airbnb/i.test(prov)
+    ? 'Открыть на Airbnb'
+    : /booking/i.test(prov)
+      ? 'Открыть на Booking'
+      : `Открыть (${prov})`;
+
+  const rows = [];
+  if (st.address) {
+    rows.push(
+      `<div class="vw-stay-row">` +
+        `<span class="vw-stay-lbl">Адрес</span>` +
+        `<div class="vw-stay-val">` +
+        `<button type="button" class="vw-copy-inline" data-vault-copy="${escAttr(st.address)}" aria-label="Скопировать адрес">` +
+        `<span>${escH(st.address)}</span>` +
+        `<span class="vw-cp-ic">${vIco('copy', '')}</span><span class="vw-cp-ok">${svgI('ok', '')}</span>` +
+        `</button>` +
+        `</div>` +
+        `</div>`
+    );
+  }
+  if (st.checkin) {
+    rows.push(`<div class="vw-stay-row"><span class="vw-stay-lbl">Заезд</span><div class="vw-stay-val">${escH(st.checkin)}</div></div>`);
+  }
+  if (st.checkout) {
+    rows.push(`<div class="vw-stay-row"><span class="vw-stay-lbl">Выезд</span><div class="vw-stay-val">${escH(st.checkout)}</div></div>`);
+  }
+  if (st.host) {
+    rows.push(`<div class="vw-stay-row"><span class="vw-stay-lbl">Контакты</span><div class="vw-stay-val">${linkifySafe(st.host)}</div></div>`);
+  }
+
+  const codeHtml = st.code ? `<div class="vw-codes">${renderCodeChip({ label: st.codeLabel || 'Код', value: st.code })}</div>` : '';
+  const noteHtml = st.note ? `<div class="vw-note">${escH(st.note)}</div>` : '';
+
+  const openBtn = st.url
+    ? `<a class="btn btn-primary vw-act-btn" href="${escAttr(st.url)}" target="_blank" rel="noopener">${svgI('lnk', '')}<span>${escH(provBtnLabel)}</span></a>`
+    : '';
+  const telBtn = st.phone
+    ? `<a class="btn btn-secondary vw-act-btn vw-tel-btn" href="tel:${escAttr(st.phone)}">${vIco('phone', '')}<span>Позвонить</span></a>`
+    : '';
+  const actsHtml = openBtn || telBtn ? `<div class="vw-acts">${openBtn}${telBtn}</div>` : '';
+
+  return (
+    `<article class="vw-card vw-stay" data-stay-id="${escAttr(st.id || '')}">` +
+    `<div class="vw-card-hd">` +
+    `<div class="vw-ico">${svgI('bed', '')}</div>` +
+    `<div class="vw-card-meta">` +
+    `<div class="vw-dt-row"><span class="vw-dt">${escH(st.city || '')} · ${escH(st.dates || '')}${escH(nightsStr)}</span><span class="vw-badge vw-badge-ready">${escH(prov)}</span></div>` +
+    `<h4>${escH(st.name || '')}</h4>` +
+    `</div>` +
+    `</div>` +
+    codeHtml +
+    (rows.length ? `<div class="vw-stay-rows">${rows.join('')}</div>` : '') +
+    noteHtml +
+    actsHtml +
+    `</article>`
+  );
+}
+
+function renderPassportsView() {
+  const pax = Array.isArray(_data && _data.passengers) ? _data.passengers : [];
+  if (!pax.length) return '<div class="vw-empty">Данные пассажиров не добавлены</div>';
+
+  const cards = pax
+    .map(p => {
+      const chips = [];
+      if (p.passport) chips.push({ label: 'Паспорт', value: p.passport });
+      if (p.dob) chips.push({ label: 'Дата рожд.', value: p.dob });
+      if (p.name) chips.push({ label: 'Латиница', value: p.name });
+      if (p.loyalty) {
+        const colonIdx = p.loyalty.indexOf(':');
+        if (colonIdx > 0) {
+          const lLbl = p.loyalty.slice(0, colonIdx).trim();
+          const lVal = p.loyalty.slice(colonIdx + 1).trim();
+          const numMatch = /\b\d{6,}\b/.exec(lVal);
+          chips.push({ label: lLbl, value: numMatch ? numMatch[0] : lVal, display: lVal });
+        } else {
+          chips.push({ label: 'Лояльность', value: p.loyalty });
+        }
+      }
+
+      const chipsHtml = chips
+        .map(c => {
+          const disp = c.display || c.value;
+          return (
+            `<button type="button" class="vw-pass-field" data-vault-copy="${escAttr(c.value)}" aria-label="Скопировать ${escAttr(c.label)}">` +
+            `<span class="vw-pf-lbl">${escH(c.label)}</span>` +
+            `<span class="vw-pf-val"><code>${escH(disp)}</code><span class="vw-cp-ic">${vIco('copy', '')}</span><span class="vw-cp-ok">${svgI('ok', '')}</span></span>` +
+            `</button>`
+          );
+        })
+        .join('');
+
+      return (
+        `<article class="vw-card vw-pass">` +
+        `<div class="vw-card-hd">` +
+        `<div class="vw-ico">${svgI('idc', '')}</div>` +
+        `<div class="vw-card-meta">` +
+        `<div class="vw-dt-row"><span class="vw-dt">${escH(p.name || '')}</span></div>` +
+        `<h4>${escH(p.ru || p.name || '')}</h4>` +
+        `</div>` +
+        `</div>` +
+        `<div class="vw-pass-grid">${chipsHtml}</div>` +
+        (p.note ? `<div class="vw-note vw-bag-note">${vIco('bag', '')}<span>${escH(p.note)}</span></div>` : '') +
+        `</article>`
+      );
+    })
+    .join('');
+
+  // Compact baggage summary across all flights
+  const flights = (_data.items || []).filter(it => it && it.cat === 'flight');
+  const bagRows = flights
+    .map(fl => {
+      const bagDetail = (fl.details || []).find(d => Array.isArray(d) && /багаж/i.test(d[0]));
+      const txt = bagDetail ? bagDetail[1] : fl.warn || '';
+      if (!txt) return '';
+      return `<div class="vw-stay-row"><span class="vw-stay-lbl">${escH(fl.chip || fl.title)}</span><div class="vw-stay-val">${escH(txt)}</div></div>`;
+    })
+    .filter(Boolean)
+    .join('');
+
+  const bagCard = bagRows
+    ? `<article class="vw-card vw-bag-sum"><div class="vw-card-hd"><div class="vw-ico">${vIco('bag', '')}</div><div class="vw-card-meta"><h4>Сводка по багажу</h4></div></div><div class="vw-stay-rows">${bagRows}</div></article>`
+    : '';
+
+  return cards + bagCard;
+}
+
+function renderWalletBody(filter, pendingBkHtml) {
+  if (!_data) return '';
+  const items = Array.isArray(_data.items) ? _data.items : [];
+  const stays = Array.isArray(_data.stays) ? _data.stays : [];
+
+  if (filter === 'pending') {
+    return pendingBkHtml || '<div class="vw-empty">Список запланированных броней пуст</div>';
+  }
+  if (filter === 'passports') {
+    return renderPassportsView();
+  }
+  if (filter === 'stays') {
+    return stays.length ? stays.map(renderStayCard).join('') : '<div class="vw-empty">Нет подтверждённого жилья</div>';
+  }
+  if (filter === 'flight') {
+    const fl = items.filter(it => it.cat === 'flight');
+    return fl.length ? fl.map(renderItemCard).join('') : '<div class="vw-empty">Нет перелётов</div>';
+  }
+  if (filter === 'transit') {
+    const tr = items.filter(it => it.cat === 'train');
+    return tr.length ? tr.map(renderItemCard).join('') : '<div class="vw-empty">Нет поездов и аренды авто</div>';
+  }
+  if (filter === 'tickets') {
+    const tk = items.filter(it => it.cat === 'ticket' || it.cat === 'tour');
+    return tk.length ? tk.map(renderItemCard).join('') : '<div class="vw-empty">Нет билетов и экскурсий</div>';
+  }
+
+  // 'all'
+  let html = renderNearestCard();
+  if (items.length) {
+    html += `<div class="vw-sec-hd">Билеты, рейсы и транспорт</div>` + items.map(renderItemCard).join('');
+  }
+  if (stays.length) {
+    html += `<div class="vw-sec-hd">Жильё</div>` + stays.map(renderStayCard).join('');
+  }
+  return html;
+}
+
+export function renderWalletHtml(pendingBkHtmlOrOpts = '', initialFilter = null) {
+  if (!_unlocked || !_data) {
+    const args = normalizeWalletArgs(pendingBkHtmlOrOpts, initialFilter);
+    return args.pendingBkHtml;
+  }
+  const args = normalizeWalletArgs(pendingBkHtmlOrOpts, initialFilter);
+  if (args.activeTab && WALLET_FILTERS.some(f => f.id === args.activeTab)) {
+    _walletFilter = args.activeTab;
+  }
+
+  const pillsHtml = WALLET_FILTERS.map(
+    f =>
+      `<button type="button" class="vw-pill${f.id === _walletFilter ? ' on' : ''}" data-vw-filter="${f.id}" aria-pressed="${f.id === _walletFilter ? 'true' : 'false'}">${escH(f.label)}</button>`
+  ).join('');
+
+  return (
+    `<div class="vw-root">` +
+    `<div class="vw-pills" role="tablist" aria-label="Разделы кошелька">${pillsHtml}</div>` +
+    `<div class="vw-body">${renderWalletBody(_walletFilter, args.pendingBkHtml)}</div>` +
+    `</div>`
+  );
+}
+
+function flashCopied(btn) {
+  if (!btn) return;
+  btn.classList.add('copied');
+  clearTimeout(btn._cpTimer);
+  btn._cpTimer = setTimeout(() => {
+    btn.classList.remove('copied');
+  }, 1500);
+}
+
+export function bindWalletEvents(rootEl, pendingBkHtmlOrOpts = '') {
+  if (!rootEl || !_unlocked || !_data) return;
+  const vw = rootEl.querySelector('.vw-root');
+  if (!vw || vw.dataset.vwBound === '1') return;
+  vw.dataset.vwBound = '1';
+
+  const args = normalizeWalletArgs(pendingBkHtmlOrOpts);
+  const pillsEl = vw.querySelector('.vw-pills');
+  const bodyEl = vw.querySelector('.vw-body');
+
+  // Keep horizontal scrolling on filter pills from triggering #sbody tab swipe
+  if (pillsEl) {
+    const stopTouch = e => e.stopPropagation();
+    pillsEl.addEventListener('touchstart', stopTouch, { passive: true });
+    pillsEl.addEventListener('touchmove', stopTouch, { passive: true });
+    pillsEl.addEventListener('touchend', stopTouch, { passive: true });
+  }
+
+  vw.addEventListener('click', e => {
+    const filterBtn = e.target.closest('[data-vw-filter]');
+    if (filterBtn) {
+      e.stopPropagation();
+      const next = filterBtn.dataset.vwFilter;
+      if (!next || next === _walletFilter) return;
+      _walletFilter = next;
+      if (pillsEl) {
+        pillsEl.querySelectorAll('[data-vw-filter]').forEach(btn => {
+          const on = btn.dataset.vwFilter === next;
+          btn.classList.toggle('on', on);
+          btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+      }
+      if (bodyEl) {
+        bodyEl.innerHTML = renderWalletBody(_walletFilter, args.pendingBkHtml);
+      }
+      return;
+    }
+
+    const openBtn = e.target.closest('[data-vault-open]');
+    if (openBtn) {
+      e.stopPropagation();
+      openTicketViewer(openBtn.dataset.vaultOpen);
+      return;
+    }
+
+    const copyBtn = e.target.closest('[data-vault-copy]');
+    if (copyBtn) {
+      e.stopPropagation();
+      const val = copyBtn.dataset.vaultCopy;
+      if (val) {
+        copyText(val);
+        flashCopied(copyBtn);
+      }
+    }
+  });
+}
+
+// ─── Fullscreen Ticket / QR & PDF Page Viewer (#vaultViewer) ──────────────────
+
+const ZOOM_LEVELS = [1, 1.5, 2.2];
+
+function syncBodyVaultOpen() {
+  document.body.classList.toggle('vault-open', _viewerOpen || _modalOpen);
+}
+
+function ensureViewerEl() {
+  let el = $('#vaultViewer');
+  if (el) return el;
+
+  el = document.createElement('div');
+  el.id = 'vaultViewer';
+  el.className = 'vv-overlay';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-labelledby', 'vvTitle');
+  el.setAttribute('aria-hidden', 'true');
+  el.innerHTML =
+    `<div class="vv-hd">` +
+    `<button type="button" class="vv-back" id="vvClose" aria-label="Закрыть">${vIco('back', '')}</button>` +
+    `<div class="vv-hdt"><h3 id="vvTitle"></h3><div class="vv-sub" id="vvSub"></div></div>` +
+    `<a class="vv-ext" id="vvExt" target="_blank" rel="noopener" hidden aria-label="Открыть ссылку">${svgI('lnk', '')}</a>` +
+    `</div>` +
+    `<div class="vv-tabs" id="vvTabs" hidden></div>` +
+    `<div class="vv-body" id="vvBody"></div>`;
+
+  document.body.appendChild(el);
+
+  el.querySelector('#vvClose').addEventListener('click', () => closeTicketViewer());
+
+  el.addEventListener('click', e => {
+    const tabBtn = e.target.closest('[data-vv-tab]');
+    if (tabBtn && _viewerState) {
+      const t = tabBtn.dataset.vvTab;
+      if (t && t !== _viewerState.tab) {
+        _viewerState.tab = t;
+        renderViewerContent();
+      }
+      return;
+    }
+
+    const qrSw = e.target.closest('[data-vv-qr]');
+    if (qrSw && _viewerState) {
+      const idx = Number(qrSw.dataset.vvQr);
+      if (Number.isFinite(idx) && idx !== _viewerState.qrIdx) {
+        _viewerState.qrIdx = idx;
+        renderViewerContent();
+      }
+      return;
+    }
+
+    const pageBtn = e.target.closest('[data-vv-page]');
+    if (pageBtn && _viewerState) {
+      const total = (_viewerState.item.pages || []).length;
+      let next = _viewerState.pageIdx;
+      const v = pageBtn.dataset.vvPage;
+      if (v === 'prev') next = Math.max(0, next - 1);
+      else if (v === 'next') next = Math.min(total - 1, next + 1);
+      else next = Math.max(0, Math.min(total - 1, Number(v)));
+      if (next !== _viewerState.pageIdx) {
+        _viewerState.pageIdx = next;
+        _viewerState.zoom = 1;
+        renderViewerContent();
+      }
+      return;
+    }
+
+    const zoomBtn = e.target.closest('[data-vv-zoom]');
+    if (zoomBtn && _viewerState) {
+      const z = Number(zoomBtn.dataset.vvZoom);
+      if (Number.isFinite(z)) applyPdfZoom(z);
+      return;
+    }
+
+    const retryBtn = e.target.closest('[data-vv-retry]');
+    if (retryBtn && _viewerState) {
+      renderViewerContent();
+      return;
+    }
+
+    const copyBtn = e.target.closest('[data-vault-copy]');
+    if (copyBtn) {
+      const val = copyBtn.dataset.vaultCopy;
+      if (val) {
+        copyText(val);
+        flashCopied(copyBtn);
+      }
+    }
+  });
+
+  // Keyboard navigation while viewer is open (Left/Right page flip in PDF mode)
+  document.addEventListener('keydown', e => {
+    if (!_viewerOpen || !_viewerState) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (_viewerState.tab === 'pages') {
+      const total = (_viewerState.item.pages || []).length;
+      if (total > 1) {
+        if (e.key === 'ArrowRight' && _viewerState.pageIdx < total - 1) {
+          e.preventDefault();
+          _viewerState.pageIdx++;
+          _viewerState.zoom = 1;
+          renderViewerContent();
+        } else if (e.key === 'ArrowLeft' && _viewerState.pageIdx > 0) {
+          e.preventDefault();
+          _viewerState.pageIdx--;
+          _viewerState.zoom = 1;
+          renderViewerContent();
+        }
+      }
+    }
+  });
+
+  return el;
+}
+
+function applyPdfZoom(nextZoom, focalClientX = null, focalClientY = null) {
+  if (!_viewerState) return;
+  const el = $('#vaultViewer');
+  if (!el) return;
+  const stage = el.querySelector('.vv-pdf-stage');
+  const box = el.querySelector('.vv-pdf-box');
+  const prevZoom = _viewerState.zoom || 1;
+  _viewerState.zoom = nextZoom;
+
+  el.querySelectorAll('[data-vv-zoom]').forEach(b => {
+    const on = Number(b.dataset.vvZoom) === nextZoom;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+
+  if (!stage || !box) return;
+
+  // Compute focus ratio before updating width so zoomed view stays centered on tap point
+  const rect = stage.getBoundingClientRect();
+  const cx = focalClientX != null ? focalClientX - rect.left : rect.width / 2;
+  const cy = focalClientY != null ? focalClientY - rect.top : rect.height / 2;
+  const prevW = box.offsetWidth || stage.clientWidth;
+  const prevH = box.offsetHeight || stage.clientHeight;
+  const relX = prevW > 0 ? (stage.scrollLeft + cx) / prevW : 0.5;
+  const relY = prevH > 0 ? (stage.scrollTop + cy) / prevH : 0.5;
+
+  box.style.setProperty('--vv-zoom', String(nextZoom));
+  stage.classList.toggle('zoomed', nextZoom > 1);
+
+  if (nextZoom > 1) {
+    requestAnimationFrame(() => {
+      const newW = box.offsetWidth;
+      const newH = box.offsetHeight;
+      stage.scrollLeft = Math.max(0, relX * newW - cx);
+      stage.scrollTop = Math.max(0, relY * newH - cy);
+    });
+  } else if (prevZoom > 1) {
+    stage.scrollLeft = 0;
+    stage.scrollTop = 0;
+  }
+}
+
+function bindPdfStageInteractions(stage) {
+  if (!stage) return;
+
+  // Double-tap on touch to toggle 1x <-> 1.5x zoom at tap coordinates
+  let lastTapT = 0;
+  let lastTapX = 0;
+  let lastTapY = 0;
+  stage.addEventListener(
+    'touchend',
+    e => {
+      if (!e.changedTouches || e.changedTouches.length !== 1) return;
+      const t = e.changedTouches[0];
+      const now = Date.now();
+      const dt = now - lastTapT;
+      const dist = Math.hypot(t.clientX - lastTapX, t.clientY - lastTapY);
+      if (dt > 0 && dt < 300 && dist < 30) {
+        lastTapT = 0;
+        const nextZ = _viewerState && _viewerState.zoom > 1 ? 1 : 1.5;
+        applyPdfZoom(nextZ, t.clientX, t.clientY);
+      } else {
+        lastTapT = now;
+        lastTapX = t.clientX;
+        lastTapY = t.clientY;
+      }
+    },
+    { passive: true }
+  );
+
+  // Double-click on mouse
+  stage.addEventListener('dblclick', e => {
+    const nextZ = _viewerState && _viewerState.zoom > 1 ? 1 : 1.5;
+    applyPdfZoom(nextZ, e.clientX, e.clientY);
+  });
+
+  // Mouse drag-to-pan when zoomed on desktop
+  let dragging = false;
+  let sx = 0;
+  let sy = 0;
+  let sl = 0;
+  let st = 0;
+  stage.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'mouse' || !_viewerState || _viewerState.zoom <= 1) return;
+    dragging = true;
+    sx = e.clientX;
+    sy = e.clientY;
+    sl = stage.scrollLeft;
+    st = stage.scrollTop;
+    stage.classList.add('panning');
+    stage.setPointerCapture(e.pointerId);
+  });
+  stage.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    stage.scrollLeft = sl - (e.clientX - sx);
+    stage.scrollTop = st - (e.clientY - sy);
+  });
+  const endPan = () => {
+    if (!dragging) return;
+    dragging = false;
+    stage.classList.remove('panning');
+  };
+  stage.addEventListener('pointerup', endPan);
+  stage.addEventListener('pointercancel', endPan);
+}
+
+function renderQrDetailsPane(item, qrIdx, token) {
+  const qrs = Array.isArray(item.qrs) ? item.qrs : [];
+  const pages = Array.isArray(item.pages) ? item.pages : [];
+  const codes = Array.isArray(item.codes) && item.codes.length ? item.codes : item.primaryCode ? [item.primaryCode] : [];
+  const details = Array.isArray(item.details) ? item.details : [];
+
+  let html = '<div class="vv-scroll"><div class="vv-inner">';
+
+  if (qrs.length) {
+    const curQr = qrs[Math.max(0, Math.min(qrs.length - 1, qrIdx))];
+    const switcher =
+      qrs.length > 1
+        ? `<div class="vv-qr-sw">${qrs
+            .map(
+              (q, i) =>
+                `<button type="button" class="vv-qr-pill${i === qrIdx ? ' on' : ''}" data-vv-qr="${i}">${escH(q.label || `Билет ${i + 1}`)}</button>`
+            )
+            .join('')}</div>`
+        : '';
+
+    const qrCodeBtn = curQr.code
+      ? `<button type="button" class="vv-qr-code" data-vault-copy="${escAttr(curQr.code)}" aria-label="Скопировать код">` +
+        `<span class="vv-qr-clbl">${escH(curQr.codeLabel || 'Код')}</span>` +
+        `<code>${escH(curQr.code)}</code>` +
+        `<span class="vw-cp-ic">${vIco('copy', '')}</span>` +
+        `<span class="vw-cp-ok">${svgI('ok', '')}</span>` +
+        `</button>`
+      : '';
+
+    html +=
+      switcher +
+      `<div class="vv-qr-card">` +
+      `<div class="vv-qr-label">${escH(curQr.label || item.title)}</div>` +
+      `<div class="vv-qr-frame" id="vvQrFrame"><div class="vv-skel" aria-label="Расшифровка QR…"></div></div>` +
+      qrCodeBtn +
+      `</div>`;
+  }
+
+  if (item.warn) {
+    const tone = item.warnTone === 'warn' ? 'tone-warn' : 'tone-ok';
+    html += `<div class="vw-warn ${tone} vv-warn">${escH(item.warn)}</div>`;
+  }
+
+  if (codes.length) {
+    html += `<div class="vv-sec"><div class="vv-sec-t">Коды и номера</div><div class="vw-codes">${codes.map(renderCodeChip).join('')}</div></div>`;
+  }
+
+  if (!qrs.length && pages.length) {
+    html += `<button type="button" class="btn btn-primary vv-jump-pdf" data-vv-tab="pages">${vIco('doc', '')}<span>Открыть страницы PDF (${pages.length})</span></button>`;
+  }
+
+  if (details.length) {
+    html +=
+      `<div class="vv-sec"><div class="vv-sec-t">Детали</div><div class="vv-det-card">` +
+      details
+        .filter(d => Array.isArray(d) && d[0] && d[1])
+        .map(d => `<div class="vv-det-row"><span>${escH(d[0])}</span><div>${linkifySafe(d[1])}</div></div>`)
+        .join('') +
+      `</div></div>`;
+  }
+
+  if (item.url) {
+    const extLbl = /tripster/i.test(item.url) ? 'Открыть бронь на Tripster' : 'Открыть ссылку';
+    html += `<a class="btn btn-secondary vv-url-btn" href="${escAttr(item.url)}" target="_blank" rel="noopener">${svgI('lnk', '')}<span>${extLbl}</span></a>`;
+  }
+
+  html += '</div></div>';
+
+  // Async decrypt QR image into #vvQrFrame after DOM insert
+  const loadQr = () => {
+    if (!qrs.length) return;
+    const curQr = qrs[Math.max(0, Math.min(qrs.length - 1, qrIdx))];
+    const frame = $('#vvQrFrame');
+    if (!frame || !curQr || !curQr.f) return;
+
+    decryptAssetUrl(curQr.f, curQr.mime || 'image/png')
+      .then(url => {
+        if (token !== _viewerToken || !_viewerOpen) return;
+        const img = document.createElement('img');
+        img.className = 'vv-qr-img';
+        img.src = url;
+        img.alt = curQr.label || 'QR-код билета';
+        img.decoding = 'async';
+        frame.innerHTML = '';
+        frame.appendChild(img);
+      })
+      .catch(() => {
+        if (token !== _viewerToken || !_viewerOpen) return;
+        frame.innerHTML = `<div class="vv-err-box"><span>Не удалось расшифровать QR</span><button type="button" class="btn btn-secondary" data-vv-retry="1">Повторить</button></div>`;
+      });
+
+    // Warm up other QR codes for instant passenger switching
+    qrs.forEach((q, idx) => {
+      if (idx !== qrIdx && q && q.f && !_blobUrlCache.has(q.f)) {
+        decryptAssetUrl(q.f, q.mime || 'image/png').catch(() => {});
+      }
+    });
+  };
+
+  return { html, afterMount: loadQr };
+}
+
+function renderPdfPagesPane(item, pageIdx, zoom, token) {
+  const pages = Array.isArray(item.pages) ? item.pages : [];
+  if (!pages.length) {
+    return {
+      html: '<div class="vv-scroll"><div class="vv-inner"><div class="vw-empty">PDF-страницы пока не добавлены</div></div></div>',
+      afterMount: null
+    };
+  }
+  const idx = Math.max(0, Math.min(pages.length - 1, pageIdx));
+  const pg = pages[idx];
+  const ratio = pg.w && pg.h ? `${pg.w} / ${pg.h}` : '210 / 297';
+
+  const zoomBtns = ZOOM_LEVELS.map(
+    z =>
+      `<button type="button" class="vv-zbtn${z === zoom ? ' on' : ''}" data-vv-zoom="${z}" aria-pressed="${z === zoom ? 'true' : 'false'}">${z}×</button>`
+  ).join('');
+
+  const navHtml =
+    pages.length > 1
+      ? `<div class="vv-pg-nav">` +
+        `<button type="button" class="vv-nav-btn" data-vv-page="prev" ${idx === 0 ? 'disabled' : ''} aria-label="Предыдущая страница">${svgI('cl', '')}</button>` +
+        `<span class="vv-pg-cnt">Стр. ${idx + 1} / ${pages.length}</span>` +
+        `<button type="button" class="vv-nav-btn" data-vv-page="next" ${idx === pages.length - 1 ? 'disabled' : ''} aria-label="Следующая страница">${svgI('cr', '')}</button>` +
+        `</div>`
+      : `<span class="vv-pg-cnt">Стр. 1 / 1</span>`;
+
+  const quickPills =
+    pages.length > 1
+      ? `<div class="vv-pg-pills">${pages
+          .map(
+            (_, i) =>
+              `<button type="button" class="vv-pg-pill${i === idx ? ' on' : ''}" data-vv-page="${i}" aria-label="Страница ${i + 1}">${i + 1}</button>`
+          )
+          .join('')}</div>`
+      : '';
+
+  const html =
+    `<div class="vv-pdf-wrap">` +
+    `<div class="vv-pdf-bar">` +
+    `<div class="vv-pdf-bar-row">${navHtml}<div class="vv-zoom-grp" role="group" aria-label="Масштаб">${zoomBtns}</div></div>` +
+    quickPills +
+    `</div>` +
+    `<div class="vv-pdf-stage${zoom > 1 ? ' zoomed' : ''}" id="vvPdfStage">` +
+    `<div class="vv-pdf-box" style="--vv-zoom:${zoom};aspect-ratio:${ratio}" id="vvPdfBox">` +
+    `<div class="vv-skel vv-skel-page" aria-label="Расшифровка страницы…"></div>` +
+    `</div>` +
+    `</div>` +
+    `</div>`;
+
+  const afterMount = () => {
+    const stage = $('#vvPdfStage');
+    const box = $('#vvPdfBox');
+    bindPdfStageInteractions(stage);
+    if (!box || !pg || !pg.f) return;
+
+    decryptAssetUrl(pg.f, pg.mime || 'image/jpeg')
+      .then(url => {
+        if (token !== _viewerToken || !_viewerOpen) return;
+        const img = document.createElement('img');
+        img.className = 'vv-pdf-img';
+        img.src = url;
+        img.alt = `${item.title} — страница ${idx + 1}`;
+        img.decoding = 'async';
+        img.draggable = false;
+        box.innerHTML = '';
+        box.appendChild(img);
+
+        // Pre-decrypt adjacent page for snappy page flips
+        const nextPg = pages[idx + 1] || pages[idx - 1];
+        if (nextPg && nextPg.f && !_blobUrlCache.has(nextPg.f)) {
+          decryptAssetUrl(nextPg.f, nextPg.mime || 'image/jpeg').catch(() => {});
+        }
+      })
+      .catch(() => {
+        if (token !== _viewerToken || !_viewerOpen) return;
+        box.innerHTML = `<div class="vv-err-box"><span>Не удалось загрузить страницу PDF</span><button type="button" class="btn btn-secondary" data-vv-retry="1">Повторить</button></div>`;
+      });
+  };
+
+  return { html, afterMount };
+}
+
+function renderViewerContent() {
+  if (!_viewerState) return;
+  const el = $('#vaultViewer');
+  if (!el) return;
+  const { item, tab, qrIdx, pageIdx, zoom } = _viewerState;
+  const token = ++_viewerToken;
+
+  const qrs = Array.isArray(item.qrs) ? item.qrs : [];
+  const pages = Array.isArray(item.pages) ? item.pages : [];
+
+  const titleEl = el.querySelector('#vvTitle');
+  const subEl = el.querySelector('#vvSub');
+  const extEl = el.querySelector('#vvExt');
+  const tabsEl = el.querySelector('#vvTabs');
+  const bodyEl = el.querySelector('#vvBody');
+
+  if (titleEl) titleEl.textContent = item.title || 'Билет';
+  if (subEl) subEl.textContent = [item.date, item.time].filter(Boolean).join(' · ');
+  if (extEl) {
+    if (item.url) {
+      extEl.href = item.url;
+      extEl.hidden = false;
+    } else {
+      extEl.hidden = true;
+    }
+  }
+
+  if (tabsEl) {
+    if (pages.length > 0) {
+      const firstLbl = qrs.length > 0 ? 'QR и детали' : 'Детали';
+      tabsEl.hidden = false;
+      tabsEl.innerHTML =
+        `<button type="button" class="vv-tab${tab === 'details' ? ' on' : ''}" data-vv-tab="details">${firstLbl}</button>` +
+        `<button type="button" class="vv-tab${tab === 'pages' ? ' on' : ''}" data-vv-tab="pages">Страницы PDF (${pages.length})</button>`;
+    } else {
+      tabsEl.hidden = true;
+      tabsEl.innerHTML = '';
+    }
+  }
+
+  const pane =
+    tab === 'pages'
+      ? renderPdfPagesPane(item, pageIdx, zoom, token)
+      : renderQrDetailsPane(item, qrIdx, token);
+
+  if (bodyEl) {
+    bodyEl.innerHTML = pane.html;
+    if (typeof pane.afterMount === 'function') pane.afterMount();
+  }
+}
+
+export function openTicketViewer(itemId) {
+  if (!_unlocked || !_data || !Array.isArray(_data.items)) {
+    openUnlockModal();
+    return;
+  }
+  const item = _data.items.find(it => it && it.id === itemId);
+  if (!item) {
+    showToast('Билет не найден', 2400);
+    return;
+  }
+
+  const hasQrs = Array.isArray(item.qrs) && item.qrs.length > 0;
+  const hasDetails =
+    (Array.isArray(item.details) && item.details.length > 0) ||
+    (Array.isArray(item.codes) && item.codes.length > 0);
+  const hasPages = Array.isArray(item.pages) && item.pages.length > 0;
+
+  const el = ensureViewerEl();
+  _viewerState = {
+    item,
+    tab: !hasQrs && !hasDetails && hasPages ? 'pages' : 'details',
+    qrIdx: 0,
+    pageIdx: 0,
+    zoom: 1
+  };
+  _viewerOpen = true;
+  el.classList.add('on');
+  el.setAttribute('aria-hidden', 'false');
+  syncBodyVaultOpen();
+  renderViewerContent();
+}
+
+function closeTicketViewer() {
+  const el = $('#vaultViewer');
+  if (!el || !_viewerOpen) return false;
+  _viewerOpen = false;
+  _viewerState = null;
+  ++_viewerToken;
+  el.classList.remove('on');
+  el.setAttribute('aria-hidden', 'true');
+  syncBodyVaultOpen();
+  return true;
+}
+
+export function closeVaultOverlay() {
+  if (_viewerOpen) return closeTicketViewer();
+  if (_modalOpen) return closeUnlockModal();
+  return false;
+}

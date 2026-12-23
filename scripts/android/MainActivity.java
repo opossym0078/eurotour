@@ -98,6 +98,8 @@ public class MainActivity extends Activity {
     GeolocationPermissions.Callback geoCb;
     String geoOrigin;
     volatile int satDp = 24;
+    volatile boolean pageLoaded = false;
+    volatile String pendingUnlockKey = "";
 
     void bars(boolean dark) {
         int f = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
@@ -147,6 +149,7 @@ public class MainActivity extends Activity {
                         }
                     }
                 }
+                pageLoaded = false;
                 wv.clearCache(true);
                 wv.loadUrl(START);
             });
@@ -805,6 +808,53 @@ public class MainActivity extends Activity {
         }
     }
 
+    static String extractUnlockKey(Intent intent) {
+        if (intent == null) return "";
+        Uri u = intent.getData();
+        if (u == null) return "";
+        if (!"eurotour".equalsIgnoreCase(u.getScheme()) || !"unlock".equalsIgnoreCase(u.getHost())) {
+            return "";
+        }
+        String key = u.getFragment();
+        if (key == null || key.trim().isEmpty()) {
+            key = u.getQueryParameter("key");
+        }
+        if (key == null) return "";
+        key = key.trim();
+        if (key.startsWith("unlock=")) {
+            key = key.substring("unlock=".length()).trim();
+        }
+        if (key.isEmpty() || key.length() > 512) return "";
+        return key;
+    }
+
+    void dispatchUnlockKey(final String key) {
+        if (key == null || key.isEmpty()) return;
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || wv == null) return;
+            wv.evaluateJavascript(
+                "try{window.dispatchEvent(new CustomEvent('eurotour:unlock',{detail:"
+                    + JSONObject.quote(key)
+                    + "}))}catch(e){}",
+                null
+            );
+        });
+    }
+
+    void handleDeepLink(Intent intent) {
+        String key = extractUnlockKey(intent);
+        if (key.isEmpty()) return;
+        getSharedPreferences("eurotour_state", MODE_PRIVATE)
+            .edit()
+            .putString("vault_key", key)
+            .apply();
+        pendingUnlockKey = key;
+        if (pageLoaded && wv != null) {
+            pendingUnlockKey = "";
+            dispatchUnlockKey(key);
+        }
+    }
+
     void openOutside(Uri u) {
         try {
             Intent i;
@@ -864,6 +914,19 @@ public class MainActivity extends Activity {
                 openOutside(u);
                 return true;
             }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                if (url != null && url.startsWith("https://" + HOST + "/")) {
+                    pageLoaded = true;
+                    String key = pendingUnlockKey;
+                    if (key != null && !key.isEmpty()) {
+                        pendingUnlockKey = "";
+                        dispatchUnlockKey(key);
+                    }
+                }
+            }
         });
 
         wv.setWebChromeClient(new WebChromeClient() {
@@ -880,9 +943,17 @@ public class MainActivity extends Activity {
             }
         });
 
+        handleDeepLink(getIntent());
         if (state != null) wv.restoreState(state);
         if (wv.getUrl() == null) wv.loadUrl(START);
         wv.postDelayed(initialOtaTask, 2500L);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleDeepLink(intent);
     }
 
     @Override

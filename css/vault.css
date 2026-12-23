@@ -1,0 +1,1196 @@
+/* ═══ Eurotour Encrypted Bookings Vault: Modal, Unified Wallet & Offline Ticket/PDF Viewer ═══ */
+
+/* Position global toast cleanly at bottom while vault modal/viewer is fullscreen */
+body.vault-open #gtoast {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
+}
+
+/* ═══ Schedule Ticket Chip (.vt-chip) & Unlocked Stay Helper Styles ═══ */
+.vt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 5px;
+  margin-right: 6px;
+  padding: 4px 10px 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--color-accent-500) 28%, transparent);
+  border-radius: 999px;
+  background: var(--lg-tint);
+  color: var(--color-accent-700);
+  font: 600 11.5px/1.2 var(--font-body);
+  cursor: pointer;
+  white-space: nowrap;
+  vertical-align: middle;
+  transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .15s;
+}
+html[data-theme=dark] .vt-chip {
+  color: var(--btn-txt-dark);
+  border-color: color-mix(in srgb, var(--color-accent-500) 38%, transparent);
+}
+.vt-chip:hover {
+  background: color-mix(in srgb, var(--color-accent-500) 18%, transparent);
+}
+.vt-chip:active {
+  transform: scale(.96);
+}
+.vt-chip svg {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 13px;
+  display: block;
+}
+
+.vt-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+}
+
+/* ═══ Unlock Modal (#vaultModal) ═══ */
+.vm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 18;
+  display: grid;
+  place-items: center;
+  padding: calc(var(--safe-top, 0px) + 16px) 16px calc(var(--safe-bottom, 0px) + 16px);
+  background: rgba(20, 16, 14, .48);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .2s ease, visibility 0s linear .2s;
+}
+html[data-theme=dark] .vm-backdrop {
+  background: rgba(0, 0, 0, .64);
+}
+.vm-backdrop.on {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity .2s ease, visibility 0s linear 0s;
+}
+
+.vm-card {
+  width: 100%;
+  max-width: 380px;
+  border-radius: 24px;
+  padding: 18px 18px 16px;
+  background: var(--lg-solid);
+  border: 1px solid var(--lg-border);
+  box-shadow: var(--sh2);
+  color: var(--color-text);
+  transform: translateY(10px) scale(.97);
+  transition: transform .24s cubic-bezier(.22, 1, .36, 1);
+}
+.vm-backdrop.on .vm-card {
+  transform: none;
+}
+
+@keyframes vm-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-7px); }
+  45% { transform: translateX(6px); }
+  70% { transform: translateX(-4px); }
+  88% { transform: translateX(3px); }
+}
+.vm-card.shake {
+  animation: vm-shake .38s ease;
+}
+
+.vm-hd {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+.vm-ico {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--lg-tint);
+  color: var(--color-accent-700);
+}
+html[data-theme=dark] .vm-ico {
+  color: var(--btn-txt-dark);
+}
+.vm-ico svg {
+  width: 18px;
+  height: 18px;
+}
+.vm-hdt {
+  min-width: 0;
+}
+.vm-hdt h3 {
+  margin: 0;
+  font: 700 17px/1.2 var(--font-heading);
+  color: var(--color-neutral-900);
+}
+.vm-hdt p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--color-neutral-600);
+}
+
+.vm-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.vm-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 5px 5px 12px;
+  border-radius: 14px;
+  background: var(--lg-chip);
+  border: 1px solid var(--lg-border);
+}
+.vm-field:focus-within {
+  border-color: var(--color-accent-500);
+}
+.vm-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-neutral-900);
+  font: 600 13.5px/1.3 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  padding: 7px 0;
+}
+.vm-input::placeholder {
+  font-family: var(--font-body);
+  font-weight: 400;
+  font-size: 12.5px;
+  color: var(--color-neutral-500);
+}
+.vm-paste {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--lg-btn);
+  color: var(--color-accent-700);
+  font: 600 12px/1 var(--font-body);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .15s;
+}
+html[data-theme=dark] .vm-paste {
+  color: var(--btn-txt-dark);
+}
+.vm-paste:active {
+  transform: scale(.95);
+}
+.vm-paste svg {
+  width: 14px;
+  height: 14px;
+}
+
+.vm-err {
+  display: none;
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  background: rgba(192, 57, 59, .12);
+  color: #a62426;
+}
+html[data-theme=dark] .vm-err {
+  background: rgba(237, 114, 116, .18);
+  color: #f8a4a6;
+}
+.vm-err.on {
+  display: block;
+}
+
+.vm-submit {
+  width: 100%;
+  height: 42px;
+  padding: 0 18px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.vm-submit svg {
+  width: 16px;
+  height: 16px;
+}
+.vm-foot {
+  margin-top: 10px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--color-neutral-600);
+}
+
+/* ═══ Unified Wallet (inside #sheet #sbody) ═══ */
+.vw-root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.vw-pills {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 2px 4px;
+  margin: 0 -2px;
+}
+.vw-pills::-webkit-scrollbar {
+  display: none;
+}
+.vw-pill {
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 12px;
+  background: var(--lg-chip);
+  color: var(--color-neutral-700);
+  font: 600 12px/1.1 var(--font-body);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .15s, color .15s;
+}
+.vw-pill:active {
+  transform: scale(.96);
+}
+.vw-pill.on {
+  background: var(--color-accent-500);
+  color: #fff;
+}
+html[data-theme=dark][data-ctry=hu] .vw-pill.on,
+html[data-theme=dark] [data-ctry=hu] .vw-pill.on {
+  color: #141210;
+}
+
+.vw-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vw-sec-hd {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--color-neutral-600);
+  padding: 8px 2px 0;
+}
+
+/* Nearest upcoming event hero card */
+.vw-next {
+  border-radius: 20px;
+  padding: 14px;
+  background: var(--lg-tint);
+  border: 1px solid color-mix(in srgb, var(--color-accent-500) 28%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.vw-next-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.vw-next-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--color-accent-700);
+}
+html[data-theme=dark] .vw-next-eyebrow {
+  color: var(--btn-txt-dark);
+}
+.vw-next-eyebrow svg {
+  width: 13px;
+  height: 13px;
+}
+.vw-next-dt {
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-neutral-700);
+  white-space: nowrap;
+}
+.vw-next-title {
+  font: 700 15.5px/1.22 var(--font-heading);
+  color: var(--color-neutral-900);
+}
+.vw-next-sub {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--color-neutral-700);
+}
+.vw-next-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+.vw-next-btn {
+  padding: 8px 14px;
+  font-size: 12.5px;
+  font-weight: 700;
+  margin-left: auto;
+}
+.vw-next-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Booking / stay / passport card (flat tonal surface for smooth scrolling) */
+.vw-card {
+  border-radius: 18px;
+  padding: 13px;
+  background: var(--lg-chip);
+  border: 1px solid var(--lg-border);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.vw-card-hd {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+}
+.vw-ico {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--lg-tint);
+  color: var(--color-accent-700);
+  flex: 0 0 36px;
+}
+html[data-theme=dark] .vw-ico {
+  color: var(--btn-txt-dark);
+}
+.vw-ico svg {
+  width: 18px;
+  height: 18px;
+}
+.vw-card-meta {
+  min-width: 0;
+}
+.vw-dt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.vw-dt {
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-neutral-600);
+}
+.vw-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  background: var(--lg-ico);
+  color: var(--color-neutral-700);
+  white-space: nowrap;
+}
+.vw-badge-ready {
+  background: var(--lg-tint);
+  color: var(--color-accent-700);
+}
+html[data-theme=dark] .vw-badge-ready {
+  color: var(--btn-txt-dark);
+}
+.vw-badge-muted {
+  opacity: .8;
+}
+.vw-card h4 {
+  margin: 3px 0 0;
+  font: 700 14.5px/1.25 var(--font-heading);
+  color: var(--color-neutral-900);
+  overflow-wrap: break-word;
+}
+.vw-sub {
+  font-size: 12px;
+  line-height: 1.38;
+  color: var(--color-neutral-700);
+}
+
+/* Warning / status pill */
+.vw-warn {
+  padding: 7px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.38;
+}
+.vw-warn.tone-warn {
+  background: rgba(204, 114, 18, .13);
+  color: #824405;
+}
+html[data-theme=dark] .vw-warn.tone-warn {
+  background: rgba(245, 179, 66, .16);
+  color: #fcd483;
+}
+.vw-warn.tone-ok {
+  background: rgba(22, 138, 86, .11);
+  color: #136b43;
+}
+html[data-theme=dark] .vw-warn.tone-ok {
+  background: rgba(52, 211, 136, .15);
+  color: #7ee8b4;
+}
+
+/* Copyable code chips */
+.vw-codes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.vw-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 9px;
+  border: 1px solid var(--lg-border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .72);
+  color: var(--color-neutral-900);
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .15s;
+}
+html[data-theme=dark] .vw-code {
+  background: rgba(255, 255, 255, .06);
+}
+.vw-code:active {
+  transform: scale(.96);
+}
+.vw-code small {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--color-neutral-600);
+}
+.vw-code code {
+  font: 700 12px/1.2 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  color: var(--color-neutral-900);
+  overflow-wrap: anywhere;
+}
+.vw-cp-ic,
+.vw-cp-ok {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-neutral-500);
+}
+.vw-cp-ic svg,
+.vw-cp-ok svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+.vw-cp-ok {
+  display: none;
+  color: #168a56;
+}
+html[data-theme=dark] .vw-cp-ok {
+  color: #5ee3a3;
+}
+.copied .vw-cp-ic {
+  display: none;
+}
+.copied .vw-cp-ok {
+  display: inline-flex;
+}
+
+/* Card action buttons */
+.vw-acts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+.vw-act-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  padding: 0 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.vw-act-btn svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+}
+.vw-tel-btn {
+  flex: 0 1 auto;
+}
+
+/* Stay structured rows & inline copy */
+.vw-stay-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.vw-stay-row {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  font-size: 12px;
+  line-height: 1.38;
+}
+.vw-stay-lbl {
+  color: var(--color-neutral-600);
+  font-weight: 600;
+  font-size: 11.5px;
+}
+.vw-stay-val {
+  min-width: 0;
+  color: var(--color-neutral-900);
+  overflow-wrap: break-word;
+}
+.vw-copy-inline {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-neutral-900);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.vw-copy-inline .vw-cp-ic,
+.vw-copy-inline .vw-cp-ok {
+  margin-top: 2px;
+  flex: 0 0 auto;
+}
+.vw-inline-tel {
+  white-space: nowrap;
+  font-weight: 600;
+}
+.vw-note {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .56);
+  border: 1px solid var(--line);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--color-neutral-700);
+}
+html[data-theme=dark] .vw-note {
+  background: rgba(255, 255, 255, .04);
+}
+.vw-bag-note {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+.vw-bag-note svg {
+  width: 15px;
+  height: 15px;
+  color: var(--color-accent-600);
+  margin-top: 2px;
+}
+html[data-theme=dark] .vw-bag-note svg {
+  color: var(--btn-txt-dark);
+}
+
+/* Passports tab */
+.vw-pass-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.vw-pass-field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid var(--lg-border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .72);
+  color: var(--color-neutral-900);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .15s;
+}
+html[data-theme=dark] .vw-pass-field {
+  background: rgba(255, 255, 255, .06);
+}
+.vw-pass-field:active {
+  transform: scale(.97);
+}
+.vw-pf-lbl {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--color-neutral-600);
+}
+.vw-pf-val {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.vw-pf-val code {
+  font: 700 12.5px/1.25 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  color: var(--color-neutral-900);
+  overflow-wrap: anywhere;
+}
+.vw-empty {
+  padding: 20px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--color-neutral-600);
+}
+
+/* ═══ Fullscreen Ticket / QR & PDF Viewer (#vaultViewer) ═══ */
+.vv-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 19;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg);
+  color: var(--color-text);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(18px);
+  transition: transform .26s cubic-bezier(.22, 1, .36, 1), opacity .2s ease, visibility 0s linear .26s;
+}
+.vv-overlay.on {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  transition: transform .28s cubic-bezier(.22, 1, .36, 1), opacity .18s ease, visibility 0s linear 0s;
+}
+
+.vv-hd {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: calc(var(--safe-top, 0px) + 10px) 12px 10px;
+  background: var(--lg-solid);
+  border-bottom: 1px solid var(--lg-border);
+}
+.vv-back,
+.vv-ext {
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--lg-ico);
+  color: var(--color-neutral-900);
+  cursor: pointer;
+  text-decoration: none;
+  transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .15s;
+}
+.vv-ext[hidden] {
+  display: none;
+}
+.vv-back:active,
+.vv-ext:active {
+  transform: scale(.94);
+}
+.vv-back svg,
+.vv-ext svg {
+  width: 20px;
+  height: 20px;
+}
+.vv-hdt {
+  min-width: 0;
+}
+.vv-hdt h3 {
+  margin: 0;
+  font: 700 15.5px/1.2 var(--font-heading);
+  color: var(--color-neutral-900);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vv-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-neutral-600);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Segmented tabs */
+.vv-tabs {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 8px 12px;
+  background: var(--lg-solid);
+  border-bottom: 1px solid var(--lg-border);
+}
+.vv-tabs[hidden] {
+  display: none;
+}
+.vv-tab {
+  border: 0;
+  border-radius: 999px;
+  padding: 9px 12px;
+  background: var(--lg-chip);
+  color: var(--color-neutral-700);
+  font: 700 12.5px/1.1 var(--font-body);
+  cursor: pointer;
+  transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .15s, color .15s;
+}
+.vv-tab:active {
+  transform: scale(.97);
+}
+.vv-tab.on {
+  background: var(--color-accent-500);
+  color: #fff;
+}
+html[data-theme=dark][data-ctry=hu] .vv-tab.on {
+  color: #141210;
+}
+
+.vv-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.vv-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 14px 14px calc(var(--safe-bottom, 0px) + 28px);
+}
+.vv-inner {
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Passenger / multi-QR switcher */
+.vv-qr-sw {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.vv-qr-pill {
+  flex: 1 1 auto;
+  border: 1px solid var(--lg-border);
+  border-radius: 999px;
+  padding: 8px 12px;
+  background: var(--lg-chip);
+  color: var(--color-neutral-800);
+  font: 600 12px/1.15 var(--font-body);
+  cursor: pointer;
+  transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .15s, color .15s;
+}
+.vv-qr-pill:active {
+  transform: scale(.97);
+}
+.vv-qr-pill.on {
+  background: var(--color-accent-500);
+  border-color: transparent;
+  color: #fff;
+}
+html[data-theme=dark][data-ctry=hu] .vv-qr-pill.on {
+  color: #141210;
+}
+
+/* Pure-white scannable QR card EVEN IN DARK MODE */
+.vv-qr-card,
+html[data-theme=dark] .vv-qr-card {
+  background: #ffffff;
+  color: #141210;
+  border: 1px solid rgba(20, 18, 16, .12);
+  border-radius: 22px;
+  padding: 16px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  box-shadow: var(--sh1);
+}
+.vv-qr-label,
+html[data-theme=dark] .vv-qr-label {
+  font: 700 13.5px/1.25 var(--font-heading);
+  color: #141210;
+  text-align: center;
+}
+.vv-qr-frame {
+  width: min(260px, 72vw);
+  min-height: 180px;
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  border-radius: 14px;
+  background: #ffffff;
+}
+.vv-qr-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 260px;
+  object-fit: contain;
+  image-rendering: -moz-crisp-edges;
+  image-rendering: crisp-edges;
+  image-rendering: pixelated;
+}
+.vv-qr-code,
+html[data-theme=dark] .vv-qr-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 8px 14px;
+  border: 1px solid rgba(20, 18, 16, .14);
+  border-radius: 12px;
+  background: #f5f3f1;
+  color: #141210;
+  cursor: pointer;
+  transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .15s;
+}
+.vv-qr-code:active {
+  transform: scale(.97);
+}
+.vv-qr-clbl,
+html[data-theme=dark] .vv-qr-clbl {
+  font-size: 11px;
+  font-weight: 700;
+  color: #605d5d;
+}
+.vv-qr-code code,
+html[data-theme=dark] .vv-qr-code code {
+  font: 800 15px/1.2 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  letter-spacing: .04em;
+  color: #141210;
+  overflow-wrap: anywhere;
+}
+html[data-theme=dark] .vv-qr-code .vw-cp-ic {
+  color: #605d5d;
+}
+html[data-theme=dark] .vv-qr-code .vw-cp-ok {
+  color: #168a56;
+}
+
+/* Details rows inside viewer */
+.vv-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.vv-sec-t {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--color-neutral-600);
+  padding: 0 2px;
+}
+.vv-det-card {
+  border-radius: 16px;
+  padding: 4px 12px;
+  background: var(--lg-chip);
+  border: 1px solid var(--lg-border);
+}
+.vv-det-row {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  gap: 8px;
+  padding: 9px 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.vv-det-row + .vv-det-row {
+  border-top: 1px solid var(--line);
+}
+.vv-det-row > span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-neutral-600);
+}
+.vv-det-row > div {
+  min-width: 0;
+  color: var(--color-neutral-900);
+  overflow-wrap: break-word;
+}
+.vv-jump-pdf,
+.vv-url-btn {
+  width: 100%;
+  height: 40px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.vv-jump-pdf svg,
+.vv-url-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* PDF Pages viewer */
+.vv-pdf-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.vv-pdf-bar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  background: var(--lg-solid);
+  border-bottom: 1px solid var(--lg-border);
+}
+.vv-pdf-bar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.vv-pg-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.vv-nav-btn {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--lg-chip);
+  color: var(--color-neutral-900);
+  cursor: pointer;
+  transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .15s;
+}
+.vv-nav-btn:disabled {
+  opacity: .35;
+  cursor: default;
+}
+.vv-nav-btn:not(:disabled):active {
+  transform: scale(.92);
+}
+.vv-nav-btn svg {
+  width: 17px;
+  height: 17px;
+}
+.vv-pg-cnt {
+  font: 700 12.5px/1 var(--font-heading);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-neutral-800);
+  white-space: nowrap;
+}
+
+.vv-zoom-grp {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--lg-chip);
+}
+.vv-zbtn {
+  border: 0;
+  border-radius: 999px;
+  padding: 5px 10px;
+  background: transparent;
+  color: var(--color-neutral-700);
+  font: 700 11.5px/1 var(--font-heading);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color .15s, color .15s;
+}
+.vv-zbtn.on {
+  background: var(--color-accent-500);
+  color: #fff;
+}
+html[data-theme=dark][data-ctry=hu] .vv-zbtn.on {
+  color: #141210;
+}
+
+.vv-pg-pills {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.vv-pg-pills::-webkit-scrollbar {
+  display: none;
+}
+.vv-pg-pill {
+  flex: 0 0 auto;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--lg-chip);
+  color: var(--color-neutral-700);
+  font: 700 11.5px/1 var(--font-heading);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.vv-pg-pill.on {
+  background: var(--lg-tint);
+  color: var(--color-accent-700);
+}
+html[data-theme=dark] .vv-pg-pill.on {
+  color: var(--btn-txt-dark);
+}
+
+.vv-pdf-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+  padding: 12px 12px calc(var(--safe-bottom, 0px) + 24px);
+  background: var(--color-surface);
+}
+.vv-pdf-stage.zoomed {
+  cursor: grab;
+}
+.vv-pdf-stage.panning {
+  cursor: grabbing;
+  user-select: none;
+}
+.vv-pdf-box {
+  width: calc(var(--vv-zoom, 1) * 100%);
+  max-width: calc(var(--vv-zoom, 1) * 840px);
+  margin: 0 auto;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #ffffff;
+  box-shadow: var(--sh1);
+  display: grid;
+  place-items: center;
+}
+.vv-pdf-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Loading skeleton & error state */
+@keyframes vv-pulse {
+  0%, 100% { opacity: .45; }
+  50% { opacity: .85; }
+}
+.vv-skel {
+  width: 180px;
+  height: 180px;
+  border-radius: 14px;
+  background: var(--color-neutral-200);
+  animation: vv-pulse 1.2s ease-in-out infinite;
+}
+.vv-skel-page {
+  width: 100%;
+  height: 100%;
+  min-height: 280px;
+  border-radius: 0;
+}
+.vv-err-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 24px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--color-neutral-700);
+}
+html[data-theme=dark] .vv-qr-card .vv-err-box,
+html[data-theme=dark] .vv-pdf-box .vv-err-box {
+  color: #444141;
+}
+
+/* Compact screens */
+@media (max-width: 400px) {
+  .vw-pass-grid {
+    grid-template-columns: 1fr;
+  }
+  .vw-stay-row {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+  .vv-det-row {
+    grid-template-columns: 78px minmax(0, 1fr);
+  }
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .vt-chip,
+  .vm-backdrop,
+  .vm-card,
+  .vm-paste,
+  .vw-pill,
+  .vw-code,
+  .vw-pass-field,
+  .vv-overlay,
+  .vv-back,
+  .vv-ext,
+  .vv-tab,
+  .vv-qr-pill,
+  .vv-qr-code,
+  .vv-nav-btn,
+  .vv-zbtn {
+    transition: none;
+  }
+  .vm-card.shake,
+  .vv-skel {
+    animation: none;
+  }
+}

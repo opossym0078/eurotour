@@ -44,12 +44,16 @@ import {
 } from './map.js';
 import {
   openGuide,
+  renderGuide,
+  renderTab,
   closeSheet,
   resetSheetCache,
   initSheetEvents,
   syncScheduleMode,
   restoreChecklistBackups
 } from './ui-sheet.js';
+import { svgI } from './icons.js';
+import { initVault, isVaultUnlocked, openUnlockModal, closeVaultOverlay } from './vault.js';
 import { runDeclutterNow } from './declutter.js';
 import {
   CI,
@@ -94,8 +98,9 @@ addEventListener('unhandledrejection', e => {
 });
 
 // Android MainActivity.java hardware Back button & desktop Escape contract
-// Priority: #sheet -> #pop -> DAY -> LEGM -> cur > 0 -> 0 (allow exit)
+// Priority: vault overlay -> #sheet -> #pop -> DAY -> LEGM -> cur > 0 -> 0 (allow exit)
 function eurotourBack() {
+  if (closeVaultOverlay()) return 1;
   const sheet = $('#sheet');
   const pop = $('#pop');
   if (sheet && sheet.classList.contains('on')) {
@@ -385,6 +390,27 @@ export async function switchTrip(tripId, opts = {}) {
   return true;
 }
 
+function handleVaultBtnClick() {
+  if (isVaultUnlocked()) openGuide('bk');
+  else openUnlockModal();
+}
+
+function syncVaultUi() {
+  const unlocked = isVaultUnlocked();
+  const btn = $('#vaultBtn');
+  if (btn) {
+    btn.classList.toggle('unlocked', unlocked);
+    btn.innerHTML = svgI(unlocked ? 'unlock' : 'lock');
+    btn.title = unlocked ? 'Брони и билеты (открыто)' : 'Брони и билеты';
+  }
+  syncInlineBar();
+  const sheet = $('#sheet');
+  if (sheet && sheet.classList.contains('on')) {
+    if (S.SGUIDE) renderGuide();
+    else renderTab();
+  }
+}
+
 function initInlineBarEvents() {
   const cards = $('#cards');
   if (!cards) return;
@@ -415,6 +441,11 @@ function initInlineBarEvents() {
       }
       const act = ctrl.dataset.ib;
       e.stopPropagation();
+
+      if (act === 'vault') {
+        handleVaultBtnClick();
+        return;
+      }
 
       if (act === 'theme') {
         toggleThemeAt(ctrl);
@@ -496,6 +527,10 @@ function initInteractions() {
   // Desktop keyboard navigation (Escape + ArrowLeft / ArrowRight)
   document.addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Escape' && closeVaultOverlay()) {
+      e.preventDefault();
+      return;
+    }
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) {
       return;
@@ -507,7 +542,13 @@ function initInteractions() {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       const sheet = $('#sheet');
       const pop = $('#pop');
-      if ((sheet && sheet.classList.contains('on')) || (pop && pop.classList.contains('on'))) return;
+      if (
+        document.body.classList.contains('vault-open') ||
+        (sheet && sheet.classList.contains('on')) ||
+        (pop && pop.classList.contains('on'))
+      ) {
+        return;
+      }
       const dir = e.key === 'ArrowRight' ? 1 : -1;
       if (S.DAY) {
         if (stepSeq(dir)) e.preventDefault();
@@ -546,6 +587,7 @@ function initInteractions() {
     const sheet = $('#sheet');
     const pop = $('#pop');
     return (
+      document.body.classList.contains('vault-open') ||
       (sheet && sheet.classList.contains('on')) ||
       (pop && pop.classList.contains('on')) ||
       !!S.DAY ||
@@ -707,6 +749,9 @@ async function boot() {
     runDeclutterNow();
   });
 
+  const vaultBtn = $('#vaultBtn');
+  if (vaultBtn) vaultBtn.onclick = handleVaultBtnClick;
+
   const themeBtn = $('#themeBtn');
   if (themeBtn) {
     themeBtn.onclick = () => toggleThemeAt(themeBtn);
@@ -761,6 +806,9 @@ async function boot() {
   }
   syncVpBtn(false);
   syncInlineBar();
+  initVault(() => {
+    syncVaultUi();
+  });
 
   // Handle manifest / deep-link shortcuts (?go=today, ?go=book)
   const go = new URLSearchParams(location.search).get('go');

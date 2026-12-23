@@ -207,6 +207,23 @@ html[data-theme=dark] #top .btn-icon:hover {
   color: #fff;
   box-shadow: none;
 }
+#top #vaultBtn.unlocked,
+.trip-bar-inline [data-ib="vault"].unlocked {
+  background: var(--lg-tint);
+  color: var(--color-accent-700);
+}
+#top #vaultBtn.unlocked:hover,
+.trip-bar-inline [data-ib="vault"].unlocked:hover {
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+}
+html[data-theme=dark] #top #vaultBtn.unlocked,
+html[data-theme=dark] .trip-bar-inline [data-ib="vault"].unlocked {
+  color: var(--btn-txt-dark);
+}
+html[data-theme=dark] #top #vaultBtn.unlocked:hover,
+html[data-theme=dark] .trip-bar-inline [data-ib="vault"].unlocked:hover {
+  background: color-mix(in srgb, var(--color-accent) 24%, transparent);
+}
 #themeBtn .th-s {
   display: none;
 }
