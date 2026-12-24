@@ -2607,6 +2607,32 @@ html[data-theme=dark] .ckr {
 html[data-theme=dark] .ckp {
   color: var(--btn-txt-dark);
 }
+.ck-sep {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 4px;
+  padding: 4px 2px 2px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--color-neutral-600);
+  font-variant-numeric: tabular-nums;
+}
+.ck-sep::before,
+.ck-sep::after {
+  content: '';
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--line);
+}
+.ck-sep::before {
+  flex: 0 0 12px;
+}
+.ckbar + .ck-sep {
+  margin-top: 4px;
+}
 
 /* ═══ Motion, Ripples & Accessibility Fallbacks ═══ */
 @keyframes gspin {

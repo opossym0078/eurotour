@@ -227,7 +227,12 @@ function parseChkJson(raw) {
   if (!raw || typeof raw !== 'string') return null;
   try {
     const obj = JSON.parse(raw);
-    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : null;
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+    const out = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (v === 0 || v === 1 || typeof v === 'boolean') out[k] = v ? 1 : 0;
+    }
+    return out;
   } catch (e) {
     return null;
   }
@@ -311,11 +316,16 @@ function chkState() {
   return {};
 }
 
-function setChk(id, v) {
+function isChkDone(row, st) {
+  if (st && Object.prototype.hasOwnProperty.call(st, row[0])) return Boolean(st[row[0]]);
+  return Boolean(row[3]);
+}
+
+function setChk(id, on, defaultDone = false) {
   const [key] = chkKeys();
   const s = chkState();
-  if (v) s[id] = 1;
-  else delete s[id];
+  if (Boolean(on) === Boolean(defaultDone)) delete s[id];
+  else s[id] = on ? 1 : 0;
   _chkMem.set(key, { ...s });
   const json = JSON.stringify(s);
   lsSet(key, json);
@@ -1050,20 +1060,34 @@ export function vpSection(dayKeys) {
   return out;
 }
 
+function renderChecklistInnerHtml() {
+  const st = chkState();
+  const list = D.CHECKLIST || [];
+  const todo = [];
+  const done = [];
+  for (const row of list) {
+    if (isChkDone(row, st)) done.push(row);
+    else todo.push(row);
+  }
+  const rowHtml = (x, isDone) =>
+    `<label class="ckr${isDone ? ' ck-dn' : ''}" data-ck="${escAttr(x[0])}"><input type="checkbox"${isDone ? ' checked' : ''}><span class="ckb">${svgI('ok', '')}</span><span class="ckt"><span class="ckp">${escH(x[1])}</span><br>${lnk(x[2])}</span></label>`;
+  const todoHtml = todo.length ? `<div class="ck-grp">${todo.map(x => rowHtml(x, false)).join('')}</div>` : '';
+  const doneHtml = done.length
+    ? `<div class="ck-sep"><span>Выполнено · ${done.length}</span></div><div class="ck-grp">${done.map(x => rowHtml(x, true)).join('')}</div>`
+    : '';
+  return `<div class="ckbar"><span>Осталось: ${todo.length}</span><b>${done.length} / ${list.length}</b></div>${todoHtml}${doneHtml}`;
+}
+
+function renderChecklistHtml() {
+  return `<div class="sd ck-card">${renderChecklistInnerHtml()}</div>`;
+}
+
 export function renderGuide() {
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.g === S.GTAB));
   let h = '';
   let walletPublicBk = null;
   if (S.GTAB === 'chk') {
-    const st = chkState();
-    const dn = D.CHECKLIST.filter(x => st[x[0]]).length;
-    h =
-      `<div class="sd"><div class="ckbar"><span>Отмечайте выполненное</span><b>${dn} / ${D.CHECKLIST.length}</b></div>` +
-      D.CHECKLIST.map(
-        x =>
-          `<label class="ckr${st[x[0]] ? ' ck-dn' : ''}" data-ck="${x[0]}"><input type="checkbox"${st[x[0]] ? ' checked' : ''}><span class="ckb">${svgI('ok', '')}</span><span class="ckt"><span class="ckp">${x[1]}</span><br>${lnk(x[2])}</span></label>`
-      ).join('') +
-      `</div>`;
+    h = renderChecklistHtml();
   } else if (S.GTAB === 'ref') {
     h = D.GUIDE_SECS.map(
       g =>
@@ -1600,15 +1624,15 @@ export function initSheetEvents() {
         if (e.target.closest('a')) return;
         e.preventDefault();
         const id = ck.dataset.ck;
+        const row = (D.CHECKLIST || []).find(x => x[0] === id);
+        const defaultDone = Boolean(row && row[3]);
         const on = !ck.classList.contains('ck-dn');
-        setChk(id, on);
-        ck.classList.toggle('ck-dn', on);
-        const ip = ck.querySelector('input');
-        if (ip) ip.checked = on;
-        const st = chkState();
-        const dn = D.CHECKLIST.filter(x => st[x[0]]).length;
-        const cb = $('#sbody .ckbar b');
-        if (cb) cb.textContent = dn + ' / ' + D.CHECKLIST.length;
+        setChk(id, on, defaultDone);
+        const card = ck.closest('.sd');
+        const prevScroll = sbd.scrollTop;
+        if (card) card.innerHTML = renderChecklistInnerHtml();
+        else sbd.innerHTML = renderChecklistHtml();
+        sbd.scrollTop = prevScroll;
         return;
       }
       const cp = e.target.closest('[data-cpy]');
