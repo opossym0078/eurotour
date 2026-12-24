@@ -344,6 +344,12 @@ export function isVaultUnlocked() {
   return _unlocked;
 }
 
+export function getSyncConfig() {
+  return _unlocked && _data && _data.sync && _data.sync.gistId && _data.sync.token
+    ? _data.sync
+    : null;
+}
+
 export function initVault(onUnlock) {
   if (typeof onUnlock === 'function') _onChange = onUnlock;
 

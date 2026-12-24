@@ -50,10 +50,16 @@ import {
   resetSheetCache,
   initSheetEvents,
   syncScheduleMode,
-  restoreChecklistBackups
+  restoreChecklistBackups,
+  getChecklistTripIds,
+  readChecklistTripState,
+  writeChecklistTripState,
+  refreshChecklistView,
+  updateChecklistSyncPill
 } from './ui-sheet.js';
 import { svgI } from './icons.js';
 import { initVault, isVaultUnlocked, openUnlockModal, closeVaultOverlay } from './vault.js';
+import { initChecklistSync, pullChecklistSync } from './sync.js';
 import { runDeclutterNow } from './declutter.js';
 import {
   CI,
@@ -806,8 +812,16 @@ async function boot() {
   }
   syncVpBtn(false);
   syncInlineBar();
+  initChecklistSync({
+    readTripState: readChecklistTripState,
+    writeTripState: writeChecklistTripState,
+    getTripKeys: getChecklistTripIds,
+    onRemoteUpdate: refreshChecklistView,
+    onStatusChange: updateChecklistSyncPill
+  });
   initVault(() => {
     syncVaultUi();
+    pullChecklistSync({ force: true });
   });
 
   // Handle manifest / deep-link shortcuts (?go=today, ?go=book)

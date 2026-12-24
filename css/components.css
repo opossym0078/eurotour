@@ -2527,6 +2527,60 @@ html[data-theme=dark] .wa svg {
   color: var(--color-neutral-600);
   padding: 2px 2px 6px;
 }
+.ckbar-r {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.ck-sync {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--lg-chip);
+  color: var(--color-neutral-600);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font: 600 11px/1.3 var(--font-body);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color .15s, color .15s, border-color .15s;
+}
+.ck-sync:hover {
+  background: var(--lg-tint);
+  color: var(--color-accent-700);
+}
+html[data-theme=dark] .ck-sync:hover {
+  color: var(--btn-txt-dark);
+}
+.ck-sync-ok {
+  color: var(--color-accent-700);
+  border-color: color-mix(in srgb, var(--color-accent-500) 28%, transparent);
+  background: var(--lg-tint);
+}
+html[data-theme=dark] .ck-sync-ok {
+  color: var(--btn-txt-dark);
+  border-color: color-mix(in srgb, var(--btn-txt-dark) 28%, transparent);
+}
+.ck-sync-syncing {
+  color: var(--color-accent-700);
+  opacity: .78;
+}
+html[data-theme=dark] .ck-sync-syncing {
+  color: var(--btn-txt-dark);
+}
+.ck-sync-offline {
+  color: var(--color-neutral-600);
+}
+.ck-sync-error {
+  color: #b43c2f;
+  border-color: rgba(180, 60, 47, .32);
+  background: rgba(180, 60, 47, .08);
+}
+html[data-theme=dark] .ck-sync-error {
+  color: #f08a7e;
+  border-color: rgba(240, 138, 126, .35);
+  background: rgba(240, 138, 126, .12);
+}
 .ckbar b {
   color: var(--color-accent-700);
   white-space: nowrap;
@@ -2810,7 +2864,7 @@ html[data-theme=dark] .ckp {
   #pop .pop-more-body.pop-more-open .pop-ri,
   #pop .pop-more-body.pop-more-open .pop-rt,
   #pop .pop-more-body.pop-more-open .pop-rn { animation: none; }
-  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .elv-back, .elv-modes, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-t .pc { transition: none; }
+  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .elv-back, .elv-modes, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-t .pc, .ck-sync { transition: none; }
 }
 
 @media (prefers-reduced-transparency: reduce) {

@@ -57,6 +57,14 @@ import {
   renderWalletHtml,
   bindWalletEvents
 } from './vault.js';
+import {
+  normalizeEntry,
+  isSyncAvailable,
+  getSyncStatus,
+  pullChecklistSync,
+  scheduleChecklistPush,
+  triggerSyncNow
+} from './sync.js';
 
 const GTABS = ['chk', 'ref', 'bk'];
 const TABS = ['pl', 'days', 'home'];
@@ -230,7 +238,8 @@ function parseChkJson(raw) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
     const out = {};
     for (const [k, v] of Object.entries(obj)) {
-      if (v === 0 || v === 1 || typeof v === 'boolean') out[k] = v ? 1 : 0;
+      const norm = normalizeEntry(v);
+      if (norm) out[k] = norm;
     }
     return out;
   } catch (e) {
@@ -290,13 +299,29 @@ async function loadCachePref(key, fb) {
   return null;
 }
 
-function chkKeys() {
-  const t = S.TRIP;
-  return [(t && t.chkKey) || 'eurotour_chk_v3', t ? t.chkFallback : 'alps_chk_v3'];
+function resolveTripChkKeys(tripId) {
+  const list = Array.isArray(S.TRIPS) ? S.TRIPS : [];
+  const t = tripId ? list.find(x => x && x.id === tripId) : S.TRIP;
+  if (t && t.chkKey) return [t.chkKey, t.chkFallback || null];
+  if (tripId === 'istanbul') return ['eurotour_chk_istanbul', null];
+  return ['eurotour_chk_v3', 'alps_chk_v3'];
 }
 
-function chkState() {
-  const [key, fb] = chkKeys();
+export function getChecklistTripIds() {
+  const ids = [];
+  const seen = new Set();
+  (S.TRIPS || []).forEach(t => {
+    if (t && t.id && !seen.has(t.id)) {
+      seen.add(t.id);
+      ids.push(t.id);
+    }
+  });
+  if (!ids.length) return ['eurotour', 'istanbul'];
+  return ids;
+}
+
+export function readChecklistTripState(tripId) {
+  const [key, fb] = resolveTripChkKeys(tripId);
   const raw = lsGet(key, fb);
   if (raw != null) {
     const parsed = parseChkJson(raw);
@@ -316,21 +341,64 @@ function chkState() {
   return {};
 }
 
+export function writeChecklistTripState(tripId, stateMap) {
+  const [key] = resolveTripChkKeys(tripId);
+  const clean = {};
+  if (stateMap && typeof stateMap === 'object' && !Array.isArray(stateMap)) {
+    for (const [k, v] of Object.entries(stateMap)) {
+      const norm = normalizeEntry(v);
+      if (norm) clean[k] = norm;
+    }
+  }
+  _chkMem.set(key, { ...clean });
+  const json = JSON.stringify(clean);
+  lsSet(key, json);
+  saveNativePref(key, json);
+  saveCachePref(key, json);
+}
+
+export function readAllChecklistStates() {
+  const out = {};
+  for (const tid of getChecklistTripIds()) {
+    out[tid] = readChecklistTripState(tid);
+  }
+  return out;
+}
+
+export function applySyncedChecklistStates(tripsMap) {
+  if (!tripsMap || typeof tripsMap !== 'object') return;
+  for (const [tid, map] of Object.entries(tripsMap)) {
+    writeChecklistTripState(tid, map);
+  }
+  refreshChecklistView();
+}
+
+function chkState() {
+  return readChecklistTripState(S.TRIP && S.TRIP.id);
+}
+
 function isChkDone(row, st) {
-  if (st && Object.prototype.hasOwnProperty.call(st, row[0])) return Boolean(st[row[0]]);
+  if (st && Object.prototype.hasOwnProperty.call(st, row[0])) {
+    const entry = st[row[0]];
+    return Boolean(entry && typeof entry === 'object' ? entry.v : entry);
+  }
   return Boolean(row[3]);
 }
 
 function setChk(id, on, defaultDone = false) {
-  const [key] = chkKeys();
-  const s = chkState();
-  if (Boolean(on) === Boolean(defaultDone)) delete s[id];
-  else s[id] = on ? 1 : 0;
-  _chkMem.set(key, { ...s });
-  const json = JSON.stringify(s);
-  lsSet(key, json);
-  saveNativePref(key, json);
-  saveCachePref(key, json);
+  const tripId = (S.TRIP && S.TRIP.id) || 'eurotour';
+  const [key] = resolveTripChkKeys(tripId);
+  const s = readChecklistTripState(tripId);
+  const prev = s[id];
+  const prevTs = prev && typeof prev === 'object' && Number.isFinite(prev.ts) ? prev.ts : 0;
+  const ts = Math.max(Date.now(), prevTs + 1);
+  if (!isSyncAvailable() && Boolean(on) === Boolean(defaultDone) && !prev) {
+    delete s[id];
+  } else {
+    s[id] = { v: on ? 1 : 0, ts };
+  }
+  writeChecklistTripState(tripId, s);
+  scheduleChecklistPush(key);
 }
 
 export async function restoreChecklistBackups(trips = S.TRIPS) {
@@ -1060,6 +1128,54 @@ export function vpSection(dayKeys) {
   return out;
 }
 
+function syncPillMeta(st) {
+  if (st === 'syncing') return { label: 'Синхр…', title: 'Идёт синхронизация чеклиста…' };
+  if (st === 'ok') return { label: 'Синхр. ✓', title: 'Чеклист синхронизирован — нажмите для обновления' };
+  if (st === 'offline') return { label: 'Офлайн', title: 'Нет сети — изменения сохранены локально' };
+  if (st === 'error') return { label: 'Ошибка', title: 'Ошибка синхронизации — нажмите для повтора' };
+  return { label: 'Синхр.', title: 'Синхронизировать чеклист' };
+}
+
+function renderSyncPillHtml() {
+  if (!isSyncAvailable()) return '';
+  const st = getSyncStatus();
+  const { label, title } = syncPillMeta(st);
+  return `<button type="button" class="ck-sync ck-sync-${st}" data-ck-sync="1" title="${escAttr(title)}" aria-label="${escAttr(title)}">${escH(label)}</button>`;
+}
+
+export function updateChecklistSyncPill() {
+  const sh = $('#sheet');
+  if (!sh || !sh.classList.contains('on') || !S.SGUIDE || S.GTAB !== 'chk') return;
+  const bar = $('#sbody .ckbar-r');
+  if (!bar) return;
+  const existing = bar.querySelector('[data-ck-sync]');
+  if (!isSyncAvailable()) {
+    if (existing) existing.remove();
+    return;
+  }
+  const st = getSyncStatus();
+  const { label, title } = syncPillMeta(st);
+  if (existing) {
+    existing.className = `ck-sync ck-sync-${st}`;
+    existing.textContent = label;
+    existing.title = title;
+    existing.setAttribute('aria-label', title);
+  } else {
+    bar.insertAdjacentHTML('afterbegin', renderSyncPillHtml());
+  }
+}
+
+export function refreshChecklistView() {
+  const sh = $('#sheet');
+  const sbd = $('#sbody');
+  if (!sh || !sbd || !sh.classList.contains('on') || !S.SGUIDE || S.GTAB !== 'chk') return;
+  const card = sbd.querySelector('.ck-card');
+  const prevScroll = sbd.scrollTop;
+  if (card) card.innerHTML = renderChecklistInnerHtml();
+  else sbd.innerHTML = renderChecklistHtml();
+  sbd.scrollTop = prevScroll;
+}
+
 function renderChecklistInnerHtml() {
   const st = chkState();
   const list = D.CHECKLIST || [];
@@ -1075,7 +1191,8 @@ function renderChecklistInnerHtml() {
   const doneHtml = done.length
     ? `<div class="ck-sep"><span>Выполнено · ${done.length}</span></div><div class="ck-grp">${done.map(x => rowHtml(x, true)).join('')}</div>`
     : '';
-  return `<div class="ckbar"><span>Осталось: ${todo.length}</span><b>${done.length} / ${list.length}</b></div>${todoHtml}${doneHtml}`;
+  const syncPill = renderSyncPillHtml();
+  return `<div class="ckbar"><span>Осталось: ${todo.length}</span><span class="ckbar-r">${syncPill}<b>${done.length} / ${list.length}</b></span></div>${todoHtml}${doneHtml}`;
 }
 
 function renderChecklistHtml() {
@@ -1149,6 +1266,7 @@ export async function openGuide(t = 'chk') {
     if (seq !== _sheetSeq || tripSeq !== getTripSeq()) return;
   }
   renderGuide();
+  if (S.GTAB === 'chk') pullChecklistSync();
 }
 
 export function renderTab() {
@@ -1454,6 +1572,7 @@ export function initSheetEvents() {
       if (S.SGUIDE && x.dataset.g) {
         S.GTAB = x.dataset.g;
         renderGuide();
+        if (S.GTAB === 'chk') pullChecklistSync();
       } else if (x.dataset.t) {
         S.stab = x.dataset.t;
         renderTab();
@@ -1495,6 +1614,7 @@ export function initSheetEvents() {
           if (k < 0 || k >= GTABS.length) return;
           S.GTAB = GTABS[k];
           renderGuide();
+          if (S.GTAB === 'chk') pullChecklistSync();
         } else {
           if (S.SLEG === 1) return;
           const T = S.SDAY ? TABS.slice(0, 2) : TABS;
@@ -1619,6 +1739,12 @@ export function initSheetEvents() {
         }
         return;
       }
+      const syncBtn = e.target.closest('[data-ck-sync]');
+      if (syncBtn) {
+        e.stopPropagation();
+        triggerSyncNow();
+        return;
+      }
       const ck = e.target.closest('[data-ck]');
       if (ck) {
         if (e.target.closest('a')) return;
@@ -1735,6 +1861,7 @@ export function initSheetEvents() {
         if (k < 0 || k >= GTABS.length) return;
         S.GTAB = GTABS[k];
         renderGuide();
+        if (S.GTAB === 'chk') pullChecklistSync();
       } else {
         if (S.SLEG === 1) return;
         const T = S.SDAY ? TABS.slice(0, 2) : TABS;

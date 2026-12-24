@@ -15,6 +15,7 @@ Private files (NEVER commit — protected by .gitignore):
 - bookings/vault.json      Structured bookings, stays, passengers & PDF/QR map
 - bookings/.vault-pass     Secret unlock key (auto-generated 120-bit key if absent)
 - bookings/.vault-cek      32-byte Content Encryption Key (preserves OTA hashes)
+- bookings/.vault-sync.json Optional private Gist sync config (gistId + gist-only token)
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ BOOKINGS_DIR = ROOT / "bookings"
 VAULT_SRC = BOOKINGS_DIR / "vault.json"
 PASS_FILE = BOOKINGS_DIR / ".vault-pass"
 CEK_FILE = BOOKINGS_DIR / ".vault-cek"
+SYNC_FILE = BOOKINGS_DIR / ".vault-sync.json"
 OUT_DIR = ROOT / "data" / "vault"
 RENDER_PS1 = ROOT / "scripts" / "render_pdf_pages.ps1"
 
@@ -382,6 +384,15 @@ def pack(rotate: bool = False, override_pass: str | None = None, preview_dir: Pa
 
             out_items.append(out_item)
 
+    sync_cfg = None
+    if SYNC_FILE.is_file():
+        raw_sync = json.loads(SYNC_FILE.read_text(encoding="utf-8"))
+        if isinstance(raw_sync, dict):
+            gist_id = str(raw_sync.get("gistId") or "").strip()
+            token = str(raw_sync.get("token") or "").strip()
+            if gist_id and token:
+                sync_cfg = {"gistId": gist_id, "token": token}
+
     index_payload = {
         "v": 1,
         "builtAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -390,6 +401,8 @@ def pack(rotate: bool = False, override_pass: str | None = None, preview_dir: Pa
         "stays": src.get("stays", []),
         "items": out_items,
     }
+    if sync_cfg is not None:
+        index_payload["sync"] = sync_cfg
     index_bytes = json.dumps(index_payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     index_blob = encrypt_index(index_bytes, passphrase)
     (OUT_DIR / "index.enc").write_bytes(index_blob)
@@ -403,6 +416,10 @@ def pack(rotate: bool = False, override_pass: str | None = None, preview_dir: Pa
     all_enc = sorted(written_files)
     total_kb = (total_asset_bytes + len(index_blob)) / 1024.0
     print(f"Vault packed successfully: {len(all_enc)} encrypted files ({total_kb:.1f} KB total)")
+    if sync_cfg is not None:
+        print(f"Checklist sync embedded (secret gist {sync_cfg['gistId']})")
+    else:
+        print("Checklist sync: not embedded (add gistId + token to bookings/.vault-sync.json)")
     print("Files for sw.js SHELL:")
     for name in all_enc:
         print(f"  './data/vault/{name}',")
