@@ -2592,6 +2592,7 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
 
             rows = dy.get("r", [])
             is_mvd_day = dk in mvd_set_click and bi_c > 0
+            row_ti_covered: set[int] = set()
             for ri_c, r_row in enumerate(rows):
                 ok_shape = (
                     isinstance(r_row, list)
@@ -2613,10 +2614,11 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                         and all(isinstance(x, int) and not isinstance(x, bool) for x in ti_val)
                         and 0 <= ti_val[0] <= ti_val[1] < len(tl_steps)
                     )
-                    v.check(
+                    if v.check(
                         ok_ti_r,
                         f"D[Click][{trip_id}]: {dk} r[{ri_c}] ({r_row[0]}) invalid r[3] ti={ti_val!r} for timeline len={len(tl_steps)}",
-                    )
+                    ):
+                        row_ti_covered.update(range(ti_val[0], ti_val[1] + 1))
                 if tr_flag:
                     v.check(
                         ti_val is not None,
@@ -2745,6 +2747,80 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                 v.check(
                     has_rendered_marker or (ti_val is not None),
                     f"D[Click][{trip_id}]: {dk} r[{ri_c}] ({r_row[0]} {head_r!r}) is a dead schedule row (no rendered non-VP marker & no r[3] ti)",
+                )
+
+            cn_ti_covered: set[int] = set()
+            raw_cn = dy.get("cn")
+            if raw_cn is not None:
+                if v.check(isinstance(raw_cn, list), f"D[Conn][{trip_id}]: {dk} cn must be a list"):
+                    for ci_c, cn_row in enumerate(raw_cn):
+                        if not v.check(
+                            isinstance(cn_row, list) and len(cn_row) == 5,
+                            f"D[Conn][{trip_id}]: {dk} cn[{ci_c}] must be a 5-element tuple [afterRowIdx, [a,b], mode, label, places]",
+                        ):
+                            continue
+                        after_idx, cn_ti, cn_mode, cn_label, cn_places = cn_row
+                        v.check(
+                            isinstance(after_idx, int)
+                            and not isinstance(after_idx, bool)
+                            and -1 <= after_idx < len(rows),
+                            f"D[Conn][{trip_id}]: {dk} cn[{ci_c}] invalid afterRowIdx={after_idx!r} (expected -1..{len(rows) - 1})",
+                        )
+                        ok_cn_ti = (
+                            isinstance(cn_ti, list)
+                            and len(cn_ti) == 2
+                            and all(isinstance(x, int) and not isinstance(x, bool) for x in cn_ti)
+                            and 0 <= cn_ti[0] <= cn_ti[1] < len(tl_steps)
+                        )
+                        v.check(
+                            ok_cn_ti,
+                            f"D[Conn][{trip_id}]: {dk} cn[{ci_c}] invalid ti={cn_ti!r} for timeline len={len(tl_steps)}",
+                        )
+                        v.check(
+                            cn_mode in VALID_ELEV_MODE,
+                            f"D[Conn][{trip_id}]: {dk} cn[{ci_c}] invalid mode={cn_mode!r} (expected one of {sorted(VALID_ELEV_MODE)})",
+                        )
+                        v.check(
+                            isinstance(cn_label, str) and bool(cn_label.strip()) and len(cn_label.strip()) <= 52,
+                            f"D[Conn][{trip_id}]: {dk} cn[{ci_c}] label must be non-empty <= 52 chars, got {cn_label!r}",
+                        )
+                        ok_cn_pl = (
+                            isinstance(cn_places, list)
+                            and len(cn_places) >= 1
+                            and all(isinstance(p, str) and bool(p.strip()) for p in cn_places)
+                        )
+                        if v.check(
+                            ok_cn_pl,
+                            f"D[Conn][{trip_id}]: {dk} cn[{ci_c}] places must be a non-empty list of strings, got {cn_places!r}",
+                        ):
+                            bad_pl = [
+                                p
+                                for p in cn_places
+                                if not ((p in rendered_base_tokens) if p.startswith("@") else (p in rendered_place_names))
+                            ]
+                            v.check(
+                                not bad_pl,
+                                f"D[Conn][{trip_id}]: {dk} cn[{ci_c}] ({cn_label!r}) places not rendered on day {dk}: {bad_pl}",
+                            )
+                        if ok_cn_ti:
+                            cn_steps = set(range(cn_ti[0], cn_ti[1] + 1))
+                            ov_row = sorted(cn_steps & row_ti_covered)
+                            ov_cn = sorted(cn_steps & cn_ti_covered)
+                            v.check(
+                                not ov_row,
+                                f"D[Conn][{trip_id}]: {dk} cn[{ci_c}] ({cn_label!r}) ti={cn_ti} overlaps r[3] step(s) {ov_row}",
+                            )
+                            v.check(
+                                not ov_cn,
+                                f"D[Conn][{trip_id}]: {dk} cn[{ci_c}] ({cn_label!r}) ti={cn_ti} overlaps prior cn step(s) {ov_cn}",
+                            )
+                            cn_ti_covered.update(cn_steps)
+
+            if tl_steps:
+                missing_ti = sorted(set(range(len(tl_steps))) - (row_ti_covered | cn_ti_covered))
+                v.check(
+                    not missing_ti,
+                    f"D[Conn][{trip_id}]: {dk} has uncovered timeline step(s) {missing_ti} (expected 100% coverage of 0..{len(tl_steps) - 1} via r[3] U cn)",
                 )
 
     # --- D6d. Map legl Pill 1st-Click Accuracy & Anti-Collision Guard (EuroTour + Istanbul) ---
@@ -3775,6 +3851,13 @@ def validate_section_e(v: Validator) -> None:
                 bool(re.search(rf"\bexport\s+function\s+{sym}\b", ra_clean)),
                 f"E[v25]: js/route-anim.js must export {sym}()",
             )
+        v.check(
+            "drawSilkPulse" in ra_clean
+            and "drawWaveUnderglow" in ra_clean
+            and "drawWaveStaticSheen" in ra_clean
+            and not re.search(r"\bdrawWave(?:Chevron|StaticChevrons)\b", ra_clean),
+            "E[Silk]: js/route-anim.js must render Silk Pulse (drawSilkPulse/drawWaveUnderglow/drawWaveStaticSheen) with ZERO chevrons",
+        )
 
     map_path = ROOT / "js" / "map.js"
     if map_path.is_file():
@@ -3946,6 +4029,10 @@ def validate_section_e(v: Validator) -> None:
             and not re.search(r"rowIdx\s*<=\s*1\s*&&\s*HOTEL_LEAVE_RE", sheet_clean),
             "E[Click]: js/ui-sheet.js must restrict MVD HOTEL_LEAVE_RE to rowIdx === 0 (no cross-base bleed on rowIdx >= 1)",
         )
+        v.check(
+            "sr-conn" in sheet_clean and "sr-cpill" in sheet_clean and "CONN_ICO" in sheet_clean,
+            "E[Conn]: js/ui-sheet.js must render clickable .sr-conn / .sr-cpill timeline connector pills with CONN_ICO icons",
+        )
 
     if layout_path.is_file() and tokens_path.is_file():
         v.check(
@@ -3980,8 +4067,18 @@ def validate_section_e(v: Validator) -> None:
             "E[v25]: css/components.css must remove obsolete .meta-site-gap and keep .vp-det",
         )
         v.check(
-            all(tok in comp_clean for tok in (".pop-in", ".pop-rows", ".pop-acts", ".pop-btn-p", ".ov-ctry", ".trip-menu", ".stl", ".sr-h", ".sr-sub")),
-            "E[v28]: css/components.css must style redesigned #pop, .ov-ctry, .trip-menu, and .stl/.sr-h/.sr-sub timeline",
+            all(tok in comp_clean for tok in (".pop-in", ".pop-rows", ".pop-acts", ".pop-btn-p", ".ov-ctry", ".trip-menu", ".stl", ".sr-h", ".sr-sub", ".sr-conn", ".sr-cpill")),
+            "E[v28]: css/components.css must style redesigned #pop, .ov-ctry, .trip-menu, .stl/.sr-h/.sr-sub timeline, and .sr-conn/.sr-cpill connector pills",
+        )
+        comp_conn_bad_trans = [
+            sel
+            for sel, body in comp_rules
+            if re.search(r"(?:^|[\s,+>~])\.sr-(?:conn|cpill)\b", sel)
+            and re.search(r"(?:^|[;\s])transition\s*:[^;]*(?:\ball\b|box-shadow)", body, re.I)
+        ]
+        v.check(
+            not comp_conn_bad_trans,
+            f"E[Conn]: css/components.css must not use 'transition: all' or box-shadow transitions on .sr-conn/.sr-cpill ({comp_conn_bad_trans})",
         )
 
     if map_css_path.is_file():

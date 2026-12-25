@@ -1510,9 +1510,10 @@ export function renderRouteScrub(map, plan, { scopeTi = null, stepIdx = 0, stepF
   paintScrubNow(_scrub);
 }
 
-// Continuous directional luminous wave overlay for selected schedule segments
+// Continuous Silk Pulse luminous flow overlay for selected schedule segments
 // Renders on top of the static highlighted Canvas route without erasing/redrawing it.
 let _wave = null;
+const _glowColorCache = new Map();
 
 function isMapBusyForWave(map) {
   return !!(
@@ -1523,40 +1524,67 @@ function isMapBusyForWave(map) {
   );
 }
 
-function smoothstep(edge0, edge1, x) {
-  const span = edge1 - edge0;
-  if (Math.abs(span) < 1e-6) return x >= edge1 ? 1 : 0;
-  const t = Math.max(0, Math.min(1, (x - edge0) / span));
-  return t * t * (3 - 2 * t);
+function waveCoreW(step) {
+  const fg = (step && step.style && step.style.fgW) || 4;
+  return Math.max(3.8, fg + 1.2);
 }
 
-function tangentAtLocalDist(step, ld) {
-  const { xy, cum, m, pxLen } = step;
-  if (m < 2 || pxLen <= 1e-4) return 0;
-  const span = Math.min(6, pxLen * 0.35);
-  const dA = Math.max(0, Math.min(pxLen - Math.min(span, pxLen), ld - span * 0.72));
-  const dB = Math.min(pxLen, dA + Math.max(1e-3, span));
-  const pA = pointAtDist(step, dA);
-  const pB = pointAtDist(step, dB);
-  const dx = pB.x - pA.x;
-  const dy = pB.y - pA.y;
-  if (dx * dx + dy * dy > 1e-6) return Math.atan2(dy, dx);
-  const fdx = xy[(m - 1) * 2] - xy[0];
-  const fdy = xy[(m - 1) * 2 + 1] - xy[1];
-  return fdx * fdx + fdy * fdy > 1e-6 ? Math.atan2(fdy, fdx) : 0;
-}
-
-function sampleWavePoint(steps, stepStarts, totalPx, d) {
-  const n = steps.length;
-  if (!n || totalPx <= 0) return null;
-  const clamped = Math.max(0, Math.min(totalPx, d));
-  let k = 0;
-  while (k < n - 1 && stepStarts[k] + steps[k].pxLen < clamped) k++;
-  const step = steps[k];
-  const ld = Math.max(0, Math.min(step.pxLen, clamped - stepStarts[k]));
-  const pt = pointAtDist(step, ld);
-  const ang = tangentAtLocalDist(step, ld);
-  return { step, ld, x: pt.x, y: pt.y, color: pt.color, ang };
+function glowColorFor(color, isDark) {
+  const key = `${color || ''}|${isDark ? 1 : 0}`;
+  const hit = _glowColorCache.get(key);
+  if (hit) return hit;
+  if (typeof color !== 'string' || color[0] !== '#') {
+    const fb = color || '#38bdf8';
+    _glowColorCache.set(key, fb);
+    return fb;
+  }
+  let hex = color.slice(1).trim();
+  if (hex.length === 3) hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+  if (hex.length !== 6) {
+    _glowColorCache.set(key, color);
+    return color;
+  }
+  const num = parseInt(hex, 16);
+  if (!Number.isFinite(num)) {
+    _glowColorCache.set(key, color);
+    return color;
+  }
+  const r = ((num >> 16) & 255) / 255;
+  const g = ((num >> 8) & 255) / 255;
+  const b = (num & 255) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  const l = (max + min) * 0.5;
+  let h = 0;
+  let s = 0;
+  if (d > 1e-5) {
+    s = d / (1 - Math.abs(2 * l - 1));
+    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+    else if (max === g) h = ((b - r) / d + 2) / 6;
+    else h = ((r - g) / d + 4) / 6;
+  }
+  const nl = isDark
+    ? Math.min(0.82, Math.max(l + 0.12, 0.72))
+    : Math.min(0.68, Math.max(l + 0.18, 0.58));
+  const ns = d > 1e-5 ? Math.min(0.95, Math.max(s * 1.15, isDark ? 0.72 : 0.68)) : 0;
+  const q = nl < 0.5 ? nl * (1 + ns) : nl + ns - nl * ns;
+  const p = 2 * nl - q;
+  const hue2rgb = t => {
+    let u = t;
+    if (u < 0) u += 1;
+    if (u > 1) u -= 1;
+    if (u < 1 / 6) return p + (q - p) * 6 * u;
+    if (u < 1 / 2) return q;
+    if (u < 2 / 3) return p + (q - p) * (2 / 3 - u) * 6;
+    return p;
+  };
+  const nr = Math.round(hue2rgb(h + 1 / 3) * 255);
+  const ng = Math.round(hue2rgb(h) * 255);
+  const nb = Math.round(hue2rgb(h - 1 / 3) * 255);
+  const out = `rgb(${nr},${ng},${nb})`;
+  _glowColorCache.set(key, out);
+  return out;
 }
 
 function strokeWaveWindow(ctx, steps, stepStarts, d0, d1, getWidth, getColor, alpha) {
@@ -1577,209 +1605,249 @@ function strokeWaveWindow(ctx, steps, stepStarts, d0, d1, getWidth, getColor, al
   }
 }
 
-function drawWaveChevron(ctx, x, y, ang, color, fgW, alpha, isDark) {
-  if (alpha <= 0.01) return;
-  const sz = Math.max(4.8, Math.min(7.2, (fgW || 4) * 1.12 + 1.4));
-  const backX = -sz * 0.86;
-  const wingY = sz * 0.72;
-  const tipX = sz * 0.36;
-
+function drawWaveUnderglow(ctx, underglowSteps, isDark) {
+  if (!underglowSteps || !underglowSteps.length) return;
   ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(ang);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.setLineDash([]);
-
-  // Soft outer luminous glow halo behind directional tip
-  ctx.globalAlpha = (isDark ? 0.36 : 0.28) * alpha;
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.arc(0, 0, sz * 1.32, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Outer contrast rim (CAS(): dark on dark tiles, white on light tiles)
-  ctx.beginPath();
-  ctx.moveTo(backX, -wingY);
-  ctx.lineTo(tipX, 0);
-  ctx.lineTo(backX, wingY);
-  ctx.strokeStyle = CAS();
-  ctx.lineWidth = Math.max(5.2, sz * 0.92);
-  ctx.globalAlpha = (isDark ? 0.78 : 0.92) * alpha;
-  ctx.stroke();
-
-  // Vibrant route-colored chevron body
-  ctx.strokeStyle = color;
-  ctx.lineWidth = Math.max(3.5, sz * 0.62);
-  ctx.globalAlpha = 0.96 * alpha;
-  ctx.stroke();
-
-  // Luminous crisp white inner chevron spine
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = Math.max(1.65, sz * 0.27);
-  ctx.globalAlpha = 0.98 * alpha;
-  ctx.stroke();
-
+  ctx.globalAlpha = isDark ? 0.22 : 0.18;
+  for (let i = 0; i < underglowSteps.length; i++) {
+    const s = underglowSteps[i];
+    if (s.pxLen <= 1e-4) continue;
+    ctx.lineWidth = waveCoreW(s) + 3.5;
+    for (let r = 0; r < s.runs.length; r++) {
+      const run = s.runs[r];
+      const r0 = s.cum[run.i0];
+      const r1 = s.cum[run.i1];
+      if (r1 <= r0 + 1e-4) continue;
+      ctx.strokeStyle = run.color;
+      if (traceSubPath(ctx, s.xy, s.cum, s.m, r0, r1)) ctx.stroke();
+    }
+  }
   ctx.restore();
 }
 
-function drawWavePulse(ctx, steps, stepStarts, totalPx, headD, tailLen, isDark) {
-  const tailStart = Math.max(0, headD - tailLen);
-  const clampedHead = Math.min(totalPx, headD);
-  if (clampedHead <= tailStart + 0.05) return;
-
-  const inSpan = Math.max(1.5, Math.min(tailLen * 0.36, totalPx * 0.24));
-  const drainSpan = Math.max(4, tailLen * 0.48);
-  const fadeIn = smoothstep(0, inSpan, headD);
-  const fadeOut = headD <= totalPx ? 1 : smoothstep(totalPx + drainSpan, totalPx, headD);
-  const tailEnv = fadeIn * fadeOut;
-
-  const headExitSpan = Math.max(2, Math.min(20, totalPx * 0.18));
-  let headExit = 1;
-  if (headD > totalPx) {
-    headExit = 0;
-  } else if (headD > totalPx - headExitSpan) {
-    headExit = smoothstep(totalPx, totalPx - headExitSpan, headD);
-  }
-  const headEnv = fadeIn * headExit;
-
-  const visLen = clampedHead - tailStart;
-  const slices = totalPx < 12 ? 3 : 6;
-
+function drawShortBreathingHalo(ctx, steps, stepStarts, totalPx, env, isDark) {
+  if (!steps.length || env <= 0.01) return;
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.setLineDash([]);
 
-  // Layer 1: Soft outer route-colored luminous aura
-  for (let i = 0; i < slices; i++) {
-    const f0 = i / slices;
-    const f1 = (i + 1) / slices;
-    const fm = (f0 + f1) * 0.5;
-    const sd0 = tailStart + visLen * f0;
-    const sd1 = tailStart + visLen * f1;
-    const haloAlpha = (isDark ? 0.36 : 0.28) * (fm * fm) * tailEnv;
-    if (haloAlpha <= 0.01) continue;
-    strokeWaveWindow(
-      ctx,
-      steps,
-      stepStarts,
-      sd0,
-      sd1,
-      s => Math.max(7, s.style.fgW + 6.5) * (0.55 + 0.45 * fm),
-      (s, ld) => pointAtDist(s, ld).color,
-      haloAlpha
-    );
-  }
+  if (totalPx < 1.5) {
+    const s = steps[0];
+    const pt = pointAtDist(s, s.pxLen * 0.5);
+    const cw = waveCoreW(s);
+    ctx.fillStyle = glowColorFor(pt.color, isDark);
+    ctx.globalAlpha = env * (isDark ? 0.42 : 0.34);
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, cw * 0.65 + 4.5 * env, 0, Math.PI * 2);
+    ctx.fill();
 
-  // Layer 2: Vibrant route-colored sheath (bridges dotted/dashed walks into a glowing stream)
-  for (let i = 0; i < slices; i++) {
-    const f0 = i / slices;
-    const f1 = (i + 1) / slices;
-    const fm = (f0 + f1) * 0.5;
-    const sd0 = tailStart + visLen * f0;
-    const sd1 = tailStart + visLen * f1;
-    const sheathAlpha = (isDark ? 0.78 : 0.85) * Math.pow(fm, 1.35) * tailEnv;
-    if (sheathAlpha <= 0.01) continue;
-    strokeWaveWindow(
-      ctx,
-      steps,
-      stepStarts,
-      sd0,
-      sd1,
-      s => Math.max(4.4, s.style.fgW + 2.2) * (0.45 + 0.55 * fm),
-      (s, ld) => pointAtDist(s, ld).color,
-      sheathAlpha
-    );
-  }
-
-  // Layer 3: Tapered bright luminous white core
-  for (let i = 0; i < slices; i++) {
-    const f0 = i / slices;
-    const f1 = (i + 1) / slices;
-    const fm = (f0 + f1) * 0.5;
-    const sd0 = tailStart + visLen * f0;
-    const sd1 = tailStart + visLen * f1;
-    const coreAlpha = (isDark ? 0.96 : 0.94) * Math.pow(fm, 1.6) * tailEnv;
-    if (coreAlpha <= 0.01) continue;
-    strokeWaveWindow(
-      ctx,
-      steps,
-      stepStarts,
-      sd0,
-      sd1,
-      s => Math.max(2.1, Math.min(3.8, s.style.fgW * 0.58)) * (0.35 + 0.65 * fm),
-      () => '#ffffff',
-      coreAlpha
-    );
-  }
-
-  ctx.restore();
-
-  // Layer 4: Crisp directional chevron head
-  if (headEnv > 0.02 && headD <= totalPx) {
-    const headInfo = sampleWavePoint(steps, stepStarts, totalPx, clampedHead);
-    if (headInfo) {
-      drawWaveChevron(
-        ctx,
-        headInfo.x,
-        headInfo.y,
-        headInfo.ang,
-        headInfo.color,
-        headInfo.step.style.fgW,
-        headEnv,
-        isDark
-      );
-    }
-  }
-}
-
-function drawWaveStaticChevrons(st) {
-  const { ctx, pw, ph, scaleX, scaleY, projSteps, stepStarts, totalPx, dark } = st;
-  if (!ctx || !projSteps.length || totalPx < 1) return;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, pw, ph);
-  ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
-
-  if (totalPx < 20) {
-    const info = sampleWavePoint(projSteps, stepStarts, totalPx, totalPx * 0.5);
-    if (info) {
-      drawWaveChevron(ctx, info.x, info.y, info.ang, info.color, info.step.style.fgW, 0.96, dark);
-    }
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = env * (isDark ? 0.76 : 0.68);
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, Math.max(1.4, cw * 0.34), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
     return;
   }
 
-  const count = Math.max(1, Math.min(18, Math.round(totalPx / 56)));
-  const gap = totalPx / count;
-  for (let i = 0; i < count; i++) {
-    const info = sampleWavePoint(projSteps, stepStarts, totalPx, (i + 0.5) * gap);
-    if (info) {
-      drawWaveChevron(ctx, info.x, info.y, info.ang, info.color, info.step.style.fgW, 0.96, dark);
-    }
-  }
+  strokeWaveWindow(
+    ctx,
+    steps,
+    stepStarts,
+    0,
+    totalPx,
+    s => waveCoreW(s) + 7 * env,
+    (s, ld) => glowColorFor(pointAtDist(s, ld).color, isDark),
+    env * (isDark ? 0.44 : 0.34)
+  );
+  strokeWaveWindow(
+    ctx,
+    steps,
+    stepStarts,
+    0,
+    totalPx,
+    s => Math.max(1.8, waveCoreW(s) * 0.56),
+    () => '#ffffff',
+    env * (isDark ? 0.78 : 0.70)
+  );
+  ctx.restore();
 }
 
-function drawWaveFrame(st, elapsedMs) {
-  const { ctx, pw, ph, scaleX, scaleY, projSteps, stepStarts, totalPx, dark } = st;
-  if (!ctx || !projSteps.length || totalPx < 1) return;
+function drawSilkPulse(ctx, steps, stepStarts, totalPx, rawPhase, span, isDark) {
+  if (totalPx <= 1e-4 || span <= 1e-4) return;
+  const raw = ((rawPhase % 1) + 1) % 1;
+  const eased = raw < 0.5 ? 2 * raw * raw : 1 - Math.pow(-2 * raw + 2, 2) / 2;
+  const env = 0.35 + 0.65 * Math.sin(raw * Math.PI);
+  const center = eased * (totalPx + span);
+  const slices = Math.max(24, Math.min(32, Math.round(span / 4.5)));
+  const bloomScale = isDark ? 0.48 : 0.38;
+  const sheenScale = isDark ? 0.88 : 0.80;
+  const seam = Math.min(0.45, (span / slices) * 0.14);
+
+  ctx.save();
+  ctx.setLineDash([]);
+
+  // Pass 1: Soft outer luminous bloom in brightened route tint
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (let k = 0; k < slices; k++) {
+    const t0 = k / slices;
+    const t1 = (k + 1.08) / slices;
+    const d0 = center - span * (1 - t0);
+    const d1 = center - span * (1 - t1);
+    if (d1 <= 0 || d0 >= totalPx) continue;
+    const tMid = Math.max(0, Math.min(1, (t0 + t1) * 0.5));
+    const wave = Math.sin(Math.pow(tMid, 1.35) * Math.PI);
+    if (wave <= 1e-4) continue;
+    const profile = Math.pow(wave, 1.4) * env;
+    const alpha = profile * bloomScale;
+    if (alpha <= 0.01) continue;
+    strokeWaveWindow(
+      ctx,
+      steps,
+      stepStarts,
+      d0,
+      d1,
+      s => waveCoreW(s) + 8 * profile,
+      (s, ld) => glowColorFor(pointAtDist(s, ld).color, isDark),
+      alpha
+    );
+  }
+
+  // Pass 2: Seamless luminous white inner sheen
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'round';
+  for (let k = 0; k < slices; k++) {
+    const t0 = k / slices;
+    const t1 = (k + 1) / slices;
+    const d0 = center - span * (1 - t0);
+    const d1 = center - span * (1 - t1) + seam;
+    if (d1 <= 0 || d0 >= totalPx) continue;
+    const tMid = Math.max(0, Math.min(1, (t0 + t1) * 0.5));
+    const wave = Math.sin(Math.pow(tMid, 1.35) * Math.PI);
+    if (wave <= 1e-4) continue;
+    const profile = Math.pow(wave, 1.4) * env;
+    const alpha = profile * sheenScale;
+    if (alpha <= 0.01) continue;
+    strokeWaveWindow(
+      ctx,
+      steps,
+      stepStarts,
+      d0,
+      d1,
+      s => Math.max(1.8, waveCoreW(s) * 0.56),
+      () => '#ffffff',
+      alpha
+    );
+  }
+
+  ctx.restore();
+}
+
+function drawWaveStaticSheen(st) {
+  const { ctx, pw, ph, scaleX, scaleY, projSteps, stepStarts, underglowSteps, totalPx, dark } = st;
+  if (!ctx || !projSteps.length || totalPx < 0.25) return;
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, pw, ph);
   ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
 
-  const pulseCount = totalPx >= 260 ? 2 : 1;
-  const cycleMs = Math.round(Math.max(1450, Math.min(2400, 1400 + Math.sqrt(totalPx) * 34)));
-  const tailLen =
-    totalPx < 12
-      ? Math.max(2.5, totalPx * 0.65)
-      : Math.max(12, Math.min(totalPx * (pulseCount > 1 ? 0.34 : 0.48), 92));
-  const travelSpan = totalPx + tailLen * 0.48;
-  const basePhase = (elapsedMs % cycleMs) / cycleMs;
+  drawWaveUnderglow(ctx, underglowSteps, dark);
+
+  if (totalPx < 14) {
+    drawShortBreathingHalo(ctx, projSteps, stepStarts, totalPx, 0.55, dark);
+    return;
+  }
+
+  const slices = Math.max(18, Math.min(36, Math.round(totalPx / 14)));
+  const bloomScale = dark ? 0.34 : 0.26;
+  const sheenScale = dark ? 0.58 : 0.50;
+  const seam = Math.min(0.45, (totalPx / slices) * 0.14);
+
+  ctx.save();
+  ctx.setLineDash([]);
+
+  // Pass 1: Soft directional outer glow rising gently toward destination
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (let k = 0; k < slices; k++) {
+    const f0 = k / slices;
+    const f1 = (k + 1.06) / slices;
+    const fMid = Math.min(1, (f0 + f1) * 0.5);
+    const tipSoft = fMid > 0.88 ? 0.65 + 0.35 * Math.cos(((fMid - 0.88) / 0.12) * Math.PI * 0.5) : 1;
+    const g = Math.pow(fMid, 1.45) * tipSoft;
+    const alpha = g * bloomScale;
+    if (alpha <= 0.01) continue;
+    strokeWaveWindow(
+      ctx,
+      projSteps,
+      stepStarts,
+      f0 * totalPx,
+      Math.min(totalPx, f1 * totalPx),
+      s => waveCoreW(s) + 5.5 * g,
+      (s, ld) => glowColorFor(pointAtDist(s, ld).color, dark),
+      alpha
+    );
+  }
+
+  // Pass 2: Subtle luminous white sheen rising softly toward destination
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'round';
+  for (let k = 0; k < slices; k++) {
+    const f0 = k / slices;
+    const f1 = (k + 1) / slices;
+    const fMid = (f0 + f1) * 0.5;
+    const tipSoft = fMid > 0.88 ? 0.65 + 0.35 * Math.cos(((fMid - 0.88) / 0.12) * Math.PI * 0.5) : 1;
+    const g = Math.pow(fMid, 1.45) * tipSoft;
+    const alpha = g * sheenScale;
+    if (alpha <= 0.01) continue;
+    strokeWaveWindow(
+      ctx,
+      projSteps,
+      stepStarts,
+      f0 * totalPx,
+      Math.min(totalPx, f1 * totalPx + seam),
+      s => Math.max(1.6, waveCoreW(s) * 0.5),
+      () => '#ffffff',
+      alpha
+    );
+  }
+
+  ctx.restore();
+}
+
+function drawWaveFrame(st, elapsedMs) {
+  const { ctx, pw, ph, scaleX, scaleY, projSteps, stepStarts, underglowSteps, totalPx, dark } = st;
+  if (!ctx || !projSteps.length || totalPx < 0.25) return;
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, pw, ph);
+  ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+
+  drawWaveUnderglow(ctx, underglowSteps, dark);
+
+  const safeElapsed = Number.isFinite(elapsedMs) && elapsedMs >= 0 ? elapsedMs : 0;
+
+  if (totalPx < 14) {
+    const raw = (safeElapsed % 2400) / 2400;
+    const breath = 0.5 - 0.5 * Math.cos(raw * Math.PI * 2);
+    drawShortBreathingHalo(ctx, projSteps, stepStarts, totalPx, 0.25 + 0.75 * breath, dark);
+    return;
+  }
+
+  const cycleMs = Math.round(Math.max(2200, Math.min(3000, 2200 + Math.sqrt(totalPx) * 28)));
+  const rawSpan = Math.max(48, Math.min(220, totalPx * 0.36));
+  const span = totalPx < 56 ? Math.min(rawSpan, Math.max(12, totalPx * 0.85)) : rawSpan;
+  const basePhase = (safeElapsed % cycleMs) / cycleMs;
+  const pulseCount = totalPx > 420 ? 2 : 1;
 
   for (let p = 0; p < pulseCount; p++) {
-    const phase = (basePhase + p / pulseCount) % 1;
-    const headD = phase * travelSpan;
-    drawWavePulse(ctx, projSteps, stepStarts, totalPx, headD, tailLen, dark);
+    const phase = (basePhase + p * 0.5) % 1;
+    drawSilkPulse(ctx, projSteps, stepStarts, totalPx, phase, span, dark);
   }
 }
 
@@ -1830,20 +1898,50 @@ function reprojectWave(st) {
   const rawSteps = (plan && plan.steps) || [];
   const projSteps = [];
   const stepStarts = [];
+  const underglowSteps = [];
+  const seenUnder = new Set();
   let acc = 0;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+
   for (let i = 0; i < rawSteps.length; i++) {
     const s = rawSteps[i];
     if (s.stepIdx < sa || s.stepIdx > sb) continue;
     const ps = buildProjectedStep(map, zoom, s);
-    if (!ps || ps.pxLen < 0.25) continue;
+    if (!ps || ps.pxLen < 0.1) continue;
     stepStarts.push(acc);
     projSteps.push(ps);
     acc += ps.pxLen;
+    const spanKey = `${ps.refType}:${ps.refIdx}:${ps.lo}:${ps.hi}`;
+    if (!seenUnder.has(spanKey)) {
+      seenUnder.add(spanKey);
+      underglowSteps.push(ps);
+    }
+    const xy = ps.xy;
+    for (let j = 0; j < xy.length; j += 2) {
+      const x = xy[j];
+      const y = xy[j + 1];
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
   }
+
   st.projSteps = projSteps;
   st.stepStarts = stepStarts;
+  st.underglowSteps = underglowSteps;
   st.totalPx = acc;
-  return projSteps.length > 0 && acc >= 1;
+  const inView =
+    projSteps.length > 0 &&
+    maxX >= -28 &&
+    minX <= size.x + 28 &&
+    maxY >= -28 &&
+    minY <= size.y + 28;
+  st.inView = inView;
+  return inView && acc >= 0.25;
 }
 
 function pauseWaveRaf(st) {
@@ -1860,7 +1958,10 @@ function pauseWaveRaf(st) {
 
 function resumeWave(st) {
   if (_wave !== st || document.hidden || isMapBusyForWave(st.map)) return;
-  const ok = st.dirty || !st.canvas ? reprojectWave(st) : st.projSteps.length > 0 && st.totalPx >= 1;
+  const ok =
+    st.dirty || !st.canvas
+      ? reprojectWave(st)
+      : st.inView && st.projSteps.length > 0 && st.totalPx >= 0.25;
   if (!ok) {
     pauseWaveRaf(st);
     if (st.canvas && st.ctx) {
@@ -1874,7 +1975,7 @@ function resumeWave(st) {
   st.canvas.style.visibility = '';
   if (RM()) {
     pauseWaveRaf(st);
-    drawWaveStaticChevrons(st);
+    drawWaveStaticSheen(st);
     return;
   }
 
@@ -1885,7 +1986,7 @@ function resumeWave(st) {
     st.rafId = 0;
     if (_wave !== st || document.hidden || isMapBusyForWave(st.map)) return;
     if (RM()) {
-      drawWaveStaticChevrons(st);
+      drawWaveStaticSheen(st);
       return;
     }
     if (st.lastTs) {
@@ -1964,7 +2065,9 @@ export function startRouteWave(map, plan, tiRange, opts = {}) {
     ctx: null,
     projSteps: [],
     stepStarts: [],
+    underglowSteps: [],
     totalPx: 0,
+    inView: false,
     rafId: 0,
     resizeRaf: 0,
     elapsedAcc: 0,

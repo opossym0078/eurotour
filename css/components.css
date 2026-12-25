@@ -2260,6 +2260,179 @@ html[data-theme=dark] .sr-leg {
   flex: 0 0 12px;
   display: block;
 }
+
+/* Compact timeline route-connector pills (.sr-conn / .sr-cpill) */
+.sr-conn {
+  position: relative;
+  display: grid;
+  grid-template-columns: 44px 14px minmax(0, 1fr);
+  gap: 0 8px;
+  padding: 2px 8px 2px 6px;
+  margin: 0 -6px;
+  align-items: center;
+}
+.sr-conn > .sr-rail {
+  grid-column: 2;
+  align-items: center;
+}
+.sr-conn > .sr-rail::before {
+  top: -2px;
+  bottom: 50%;
+  height: auto;
+}
+.sr-conn > .sr-rail::after {
+  top: 50%;
+  bottom: -2px;
+}
+.sr-conn:first-child > .sr-rail::before,
+.sr-conn:last-child > .sr-rail::after {
+  display: none;
+}
+.sr-conn > .sr-rail i {
+  width: 5px;
+  height: 5px;
+  margin-top: 0;
+  background: var(--color-neutral-400);
+  box-shadow: 0 0 0 2.5px var(--lg-chip);
+  transition: background-color .16s, opacity .16s;
+}
+.sd.today .sr-conn > .sr-rail i {
+  box-shadow: 0 0 0 2.5px var(--color-bg);
+}
+.sr-cpill {
+  grid-column: 3;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 26px;
+  margin: 0;
+  padding: 3px 10px 3px 8px;
+  border: 1px dashed rgba(46, 32, 26, .20);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .58);
+  color: var(--color-neutral-700);
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  cursor: pointer;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color .16s, border-color .16s, color .16s, opacity .16s;
+}
+html[data-theme=dark] .sr-cpill {
+  border-color: rgba(255, 255, 255, .18);
+  background: rgba(255, 255, 255, .055);
+  color: var(--color-neutral-700);
+}
+.sd.today .sr-cpill {
+  background: rgba(255, 255, 255, .64);
+}
+html[data-theme=dark] .sd.today .sr-cpill {
+  background: rgba(255, 255, 255, .07);
+}
+.sr-cpill svg {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 13px;
+  display: block;
+  color: var(--color-accent-600);
+  opacity: .84;
+  transition: color .16s, opacity .16s;
+}
+html[data-theme=dark] .sr-cpill svg {
+  color: var(--btn-txt-dark);
+  opacity: .88;
+}
+.sr-cpill > span {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.sr-conn .sr-cpill:active {
+  background: color-mix(in srgb, var(--color-accent-500) 14%, transparent);
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--color-accent-500) 44%, transparent);
+  color: var(--color-accent-700);
+}
+html[data-theme=dark] .sr-conn .sr-cpill:active {
+  background: color-mix(in srgb, var(--color-accent-500) 22%, transparent);
+  border-color: color-mix(in srgb, var(--color-accent-500) 54%, transparent);
+  color: var(--btn-txt-dark);
+}
+.sr-conn .sr-cpill:active svg {
+  opacity: 1;
+}
+@media (min-width: 760px) {
+  .sr-conn .sr-cpill:hover {
+    background: color-mix(in srgb, var(--color-accent-500) 8%, rgba(255, 255, 255, .74));
+    border-color: color-mix(in srgb, var(--color-accent-500) 38%, transparent);
+    color: var(--color-neutral-900);
+  }
+  html[data-theme=dark] .sr-conn .sr-cpill:hover {
+    background: color-mix(in srgb, var(--color-accent-500) 13%, rgba(255, 255, 255, .05));
+    border-color: color-mix(in srgb, var(--color-accent-500) 44%, transparent);
+    color: var(--color-neutral-900);
+  }
+  .sr-conn .sr-cpill:hover svg {
+    opacity: 1;
+  }
+}
+.sr-conn.sr-act > .sr-rail i,
+.sd.today .sr-conn.sr-act > .sr-rail i {
+  background: var(--color-accent-500);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent-500) 22%, transparent);
+}
+.sr-conn.sr-act .sr-cpill {
+  background: color-mix(in srgb, var(--color-accent-500) 11%, transparent);
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--color-accent-500) 42%, transparent);
+  color: var(--color-accent-700);
+}
+html[data-theme=dark] .sr-conn.sr-act .sr-cpill {
+  background: color-mix(in srgb, var(--color-accent-500) 18%, transparent);
+  border-color: color-mix(in srgb, var(--color-accent-500) 48%, transparent);
+  color: var(--btn-txt-dark);
+}
+.sr-conn.sr-act .sr-cpill svg {
+  color: var(--color-accent-700);
+  opacity: 1;
+}
+html[data-theme=dark] .sr-conn.sr-act .sr-cpill svg {
+  color: var(--btn-txt-dark);
+  opacity: 1;
+}
+.sr-conn.sr-pin > .sr-rail i {
+  width: 6px;
+  height: 6px;
+  background: var(--color-accent-500);
+  box-shadow: 0 0 0 2px var(--lg-chip), 0 0 0 4px color-mix(in srgb, var(--color-accent-500) 34%, transparent);
+}
+.sd.today .sr-conn.sr-pin > .sr-rail i {
+  box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 4px color-mix(in srgb, var(--color-accent-500) 34%, transparent);
+}
+.sr-conn.sr-pin .sr-cpill {
+  background: color-mix(in srgb, var(--color-accent-500) 15%, transparent);
+  border-style: solid;
+  border-color: var(--color-accent-500);
+  color: var(--color-accent-700);
+}
+html[data-theme=dark] .sr-conn.sr-pin .sr-cpill {
+  background: color-mix(in srgb, var(--color-accent-500) 24%, transparent);
+  border-color: var(--color-accent-500);
+  color: var(--btn-txt-dark);
+}
+.sr-conn.sr-pin .sr-cpill svg {
+  color: var(--color-accent-700);
+  opacity: 1;
+}
+html[data-theme=dark] .sr-conn.sr-pin .sr-cpill svg {
+  color: var(--btn-txt-dark);
+  opacity: 1;
+}
 .nwb {
   font-style: normal;
   font-size: 10px;
@@ -3055,7 +3228,7 @@ html[data-theme=dark] #schBack .schb-x:hover {
   #pop .pop-more-body.pop-more-open .pop-rt,
   #pop .pop-more-body.pop-more-open .pop-rn,
   #schBack.on { animation: none; }
-  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .elv-back, .elv-modes, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-t .pc, .chk[data-sp], #schBack .schb-go, #schBack .schb-x, .ck-sync { transition: none; }
+  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .elv-back, .elv-modes, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-cpill, .sr-cpill svg, .sr-t .pc, .chk[data-sp], #schBack .schb-go, #schBack .schb-x, .ck-sync { transition: none; }
 }
 
 @media (prefers-reduced-transparency: reduce) {

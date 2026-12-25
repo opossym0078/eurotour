@@ -191,7 +191,7 @@ function extractScheduleRowPayload(srEl) {
   const rowTotal = srEl.dataset.rt != null ? Number(srEl.dataset.rt) : 0;
   const tmEl = srEl.querySelector('.sr-tm');
   const time = (srEl.dataset.st || '').trim() || (tmEl ? tmEl.textContent.trim() : '');
-  const hdEl = srEl.querySelector('.sr-h') || srEl.querySelector('b');
+  const hdEl = srEl.querySelector('.sr-h') || srEl.querySelector('.sr-cpill') || srEl.querySelector('b');
   const title =
     (srEl.dataset.sh || '').trim() || (hdEl ? hdEl.textContent.replace(/\s+/g, ' ').trim() : '');
   return { dayKey, places, legText, legTi, legMode, legKm, rowIdx, rowTotal, time, title };
@@ -253,7 +253,7 @@ function pickScrollScheduleRow(sbd) {
 function initScheduleSyncForBody(sbd) {
   stopScheduleSync({ silent: true });
   if (!WIDE() || !sbd || S.SGUIDE || S.stab !== 'days') return;
-  _schRows = [...sbd.querySelectorAll('.sd[data-d] .sr.sr-i')];
+  _schRows = [...sbd.querySelectorAll('.sd[data-d] .sr.sr-i, .sd[data-d] .sr-conn.sr-i')];
   if (!_schRows.length) return;
   const nowEl = _schRows.find(el => el.classList.contains('nw'));
   const target = nowEl || pickScrollScheduleRow(sbd);
@@ -956,6 +956,39 @@ function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0) {
   return `<div class="sr sr-t${r[2] ? ' dr' : ''}${isNow ? ' nw' : ''}${isInter ? ' sr-i' : ''}"${placesAttr}${legAttr}${smAttr}${skmAttr}${tiAttr}${riAttr}${rtAttr}${stAttr}${shAttr}><b class="sr-tm">${r[0]}</b><span class="sr-rail" aria-hidden="true"><i></i></span><div class="sr-body"><div class="sr-h">${headIco}${headCh.html}${!metaHtml ? nowPill : ''}</div>${subHtml}${metaHtml}${vtChipsHtml}</div></div>`;
 }
 
+const CONN_ICO = {
+  walk: 'wlk',
+  metro: 'metro',
+  rail: 'trn',
+  bus: 'bus',
+  lift: 'cbl',
+  boat: 'boat',
+  car: 'car',
+  snow: 'snow'
+};
+
+function sConn(cn) {
+  if (!Array.isArray(cn) || cn.length < 4) return '';
+  const ti =
+    Array.isArray(cn[1]) &&
+    cn[1].length === 2 &&
+    Number.isFinite(Number(cn[1][0])) &&
+    Number.isFinite(Number(cn[1][1]))
+      ? [Math.trunc(Number(cn[1][0])), Math.trunc(Number(cn[1][1]))]
+      : null;
+  if (!ti) return '';
+  const mode = String(cn[2] || 'walk').trim() || 'walk';
+  const ico = CONN_ICO[mode] || 'wlk';
+  const label = String(cn[3] || '').trim();
+  if (!label) return '';
+  const places = Array.isArray(cn[4]) ? cn[4].map(x => String(x || '').trim()).filter(Boolean) : [];
+  const spAttr = places.length ? ` data-sp="${escAttr(places.join('|'))}"` : '';
+  const smAttr = ` data-sm="${escAttr(mode)}"`;
+  const tiAttr = ` data-ti="${ti[0]},${ti[1]}"`;
+  const shAttr = ` data-sh="${escAttr(label)}"`;
+  return `<div class="sr-conn sr-i"${spAttr}${smAttr}${tiAttr}${shAttr}><span class="sr-rail" aria-hidden="true"><i></i></span><button type="button" class="sr-cpill">${svgI(ico, '')}<span>${escH(label)}</span></button></div>`;
+}
+
 function chkIn(b, bi) {
   const o = b.h;
   if (!o) return '';
@@ -1001,7 +1034,25 @@ function sDay(bi, d, { hideHead = false } = {}) {
   const hdHtml = hideHead
     ? ''
     : `<div class="sdh"><div class="sdd"><b>${d.d.split('.')[0]}</b><small>${d.wd}</small></div><div class="sdt"><h4>${ttl}</h4><small>${sub}</small></div>${d.d === TODAY ? '<span class="tdy">сегодня</span>' : ''}</div>`;
-  return `<div class="sd${d.d === TODAY ? ' today' : ''}${hideHead ? ' no-hd' : ''}" data-d="${d.d}">${hdHtml}${am.length ? `<div class="tmr am">${svgI('srise', '')}<div><b>Утром</b>${am.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>` : ''}${dayWx(bi, d.d)}<div class="stl">${d.r.map((r, ri) => sRow(r, bi, ri === nowRow(d.d), d.d, ri, d.r.length)).join('')}</div>${d.n ? `<div class="sn"><b>Важно</b><span>${lnk(d.n)}</span></div>` : ''}${D.MVD.has(d.d) ? chkIn(b, bi) : ''}${d.tm ? `<div class="tmr">${svgI('moon', '')}<div><b>На завтра</b>${d.tm.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>` : ''}</div>`;
+  const cnBySlot = new Map();
+  if (Array.isArray(d.cn)) {
+    for (const cn of d.cn) {
+      if (!Array.isArray(cn) || cn.length < 4) continue;
+      const slot = Math.trunc(Number(cn[0]));
+      if (!Number.isFinite(slot)) continue;
+      if (!cnBySlot.has(slot)) cnBySlot.set(slot, []);
+      cnBySlot.get(slot).push(cn);
+    }
+  }
+  const stlParts = [];
+  const preCn = cnBySlot.get(-1);
+  if (preCn) preCn.forEach(cn => stlParts.push(sConn(cn)));
+  d.r.forEach((r, ri) => {
+    stlParts.push(sRow(r, bi, ri === nowRow(d.d), d.d, ri, d.r.length));
+    const postCn = cnBySlot.get(ri);
+    if (postCn) postCn.forEach(cn => stlParts.push(sConn(cn)));
+  });
+  return `<div class="sd${d.d === TODAY ? ' today' : ''}${hideHead ? ' no-hd' : ''}" data-d="${d.d}">${hdHtml}${am.length ? `<div class="tmr am">${svgI('srise', '')}<div><b>Утром</b>${am.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>` : ''}${dayWx(bi, d.d)}<div class="stl">${stlParts.join('')}</div>${d.n ? `<div class="sn"><b>Важно</b><span>${lnk(d.n)}</span></div>` : ''}${D.MVD.has(d.d) ? chkIn(b, bi) : ''}${d.tm ? `<div class="tmr">${svgI('moon', '')}<div><b>На завтра</b>${d.tm.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>` : ''}</div>`;
 }
 
 const isFreeVal = p => {
@@ -2014,7 +2065,8 @@ export function initSheetEvents() {
         }, 120);
         return;
       }
-      const srEl = e.target.closest('.sr.sr-i, .chk[data-sp]');
+      const srHit = e.target.closest('.sr.sr-i, .sr-cpill, .chk[data-sp]');
+      const srEl = srHit && srHit.classList.contains('sr-cpill') ? srHit.closest('.sr-conn.sr-i') : srHit;
       if (srEl && !S.SGUIDE && S.stab === 'days') {
         if (WIDE()) {
           if (_schPinnedEl === srEl) {
@@ -2090,7 +2142,8 @@ export function initSheetEvents() {
         if (!WIDE() || e.pointerType !== 'mouse' || S.SGUIDE || S.stab !== 'days' || !_schRows.length || _schPinnedEl) {
           return;
         }
-        const srEl = e.target && e.target.closest ? e.target.closest('.sr.sr-i, .chk[data-sp]') : null;
+        const srHit = e.target && e.target.closest ? e.target.closest('.sr.sr-i, .sr-cpill, .chk[data-sp]') : null;
+        const srEl = srHit && srHit.classList.contains('sr-cpill') ? srHit.closest('.sr-conn.sr-i') : srHit;
         if (!srEl) return;
         if (srEl === _schJustUnpinnedEl) return;
         _schJustUnpinnedEl = null;
