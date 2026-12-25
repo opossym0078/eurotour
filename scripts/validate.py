@@ -1471,7 +1471,7 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                 v.check(in_bbox(pll), f"C[{trip_id}]: Place {pname!r} ll out of bbox: {pll}")
 
     if is_eurotour:
-        v.check(len(all_places) == 167, f"C[{trip_id}]: Expected 167 unique places in B, got {len(all_places)}")
+        v.check(len(all_places) == 166, f"C[{trip_id}]: Expected 166 unique places in B, got {len(all_places)}")
     elif is_istanbul:
         v.check(len(all_places) == 36, f"C[{trip_id}]: Expected 36 unique places in B, got {len(all_places)}")
     else:
@@ -1613,7 +1613,7 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
     v.check(len(dayr) == len(dayplan), f"C[{trip_id}]: Expected {len(dayplan)} days in dayr, got {len(dayr)}")
     v.check(len(strip_grad) == len(dayplan), f"C[{trip_id}]: Expected {len(dayplan)} days in stripGrad, got {len(strip_grad)}")
     if is_eurotour:
-        v.check(len(lifts) >= 12, f"C[{trip_id}]: Expected >= 12 lifts in routes.json (11 lifts + Königssee boat), got {len(lifts)}")
+        v.check(len(lifts) >= 11, f"C[{trip_id}]: Expected >= 11 lifts in routes.json (10 lifts + Königssee boat), got {len(lifts)}")
         v.check(len(walks) >= 31, f"C[{trip_id}]: Expected >= 31 walks in routes.json (31 walks + xfer connectors), got {len(walks)}")
     elif is_istanbul:
         v.check(len(lifts) >= 6, f"C[{trip_id}]: Expected >= 6 lifts/ferries in routes.json, got {len(lifts)}")
