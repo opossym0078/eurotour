@@ -504,11 +504,11 @@ export function dayCard(k, { inline = false, dayNum = 0 } = {}) {
   const hasNextBtn = !last || !!tripStepNeighbor(1);
   const navBtns = inline
     ? ''
-    : `<button class="btn btn-secondary btn-icon" data-seq="${ix0 - 1}" aria-label="${ix0 > 0 ? 'Назад' : 'К обзору'}"${!hasNextBtn ? ' style="flex:0 0 80px;border-radius:999px"' : ''}>${svgI('cl')}</button>${hasNextBtn ? `<button class="btn btn-secondary btn-icon" data-seq="${ix0 + 1}" aria-label="${last ? 'К следующей поездке' : 'Дальше'}">${svgI('cr')}</button>` : ''}`;
+    : `<div class="act-dock"><button class="act-dk" data-seq="${ix0 - 1}" aria-label="${ix0 > 0 ? 'Назад' : 'К обзору'}">${svgI('cl')}</button>${hasNextBtn ? `<button class="act-dk" data-seq="${ix0 + 1}" aria-label="${last ? 'К следующей поездке' : 'Дальше'}">${svgI('cr')}</button>` : ''}</div>`;
 
-  return `<article class="card2" data-ctry="${ctB(p.b)}"${inline ? ` data-daycard="${k}"` : ''}><div class="chd"><div class="num numc" style="--cc:var(--c-${ctB(p.b)})">${dd}</div><div><div class="nm one">${d.t}</div><div class="sub one">${d.wd} · ${subTail}</div></div>${headRight}</div>
+  return `<article class="card2" data-ctry="${ctB(p.b)}"${inline ? ` data-daycard="${k}"` : ''}><div class="chd"><div class="num numc" style="--cc:var(--c-${ctB(p.b)})">${dd}</div><div><div class="nm one">${d.t}</div><div class="sub one">${d.wd} · ${subTail}</div></div>${headRight}</div><div class="cbd">
 <div class="row dr2"><div>${svgI(drvIco)}<span>${drv}</span></div><div data-wxday="${k}">${dayWxHtml(k, p, b)}</div></div>${k === TD0 && nowLine(k) ? `<div class="nowl" data-k="${k}">${nowLine(k)}</div>` : ''}${elvBlock}
-<div class="acts"><button class="btn btn-primary" data-dsh="${k}" data-t="pl">Места <span>${cnt}</span></button><button class="btn btn-secondary" data-dsh="${k}" data-t="days"><i class="ll">Расписание</i><i class="sl">План</i></button>${navBtns}</div></article>`;
+<div class="acts"><button class="btn btn-primary" data-dsh="${k}" data-t="pl">Места <span>${cnt}</span></button><button class="btn btn-secondary" data-dsh="${k}" data-t="days"><i class="ll">Расписание</i><i class="sl">План</i></button>${navBtns}</div></div></article>`;
 }
 
 function toB(i) {
@@ -564,9 +564,9 @@ export function legCard(i) {
   const modeLabel = bus ? 'автобус' : tr ? 'поезд' : 'перегон';
   const modeIcon = bus ? 'bus' : tr ? 'trn' : 'car';
   const destName = String(shortN(b.n)).replace(/\s+Будапешт\s*\(BUD\)/i, ' BUD');
-  return `<article class="card2 leg" data-ctry="${ctB(Math.min(i, D.B.length - 1))}"><div class="chd" style="grid-template-columns:1fr auto"><div><div class="nm">${shortN(D.B[i - 1].n)} → ${destName}</div><div class="sub">${modeLabel} · ${d.wd}, ${d.d}</div></div><button class="x" data-xleg aria-label="К базе">${svgI('x', '')}</button></div>
+  return `<article class="card2 leg" data-ctry="${ctB(Math.min(i, D.B.length - 1))}"><div class="chd" style="grid-template-columns:1fr auto"><div><div class="nm">${shortN(D.B[i - 1].n)} → ${destName}</div><div class="sub">${modeLabel} · ${d.wd}, ${d.d}</div></div><button class="x" data-xleg aria-label="К базе">${svgI('x', '')}</button></div><div class="cbd">
 <div class="row"><div>${svgI(modeIcon)}<span><b>${b.leg.t} · ${b.leg.k}</b><small>${b.leg.v}</small></span></div></div>${elvHtml(i === D.B.length ? '8.02' : 'L' + i)}
-<div class="acts">${b.en.length ? `<button class="btn btn-primary" data-sh="${i}" data-t="pl" data-leg="1">Места по пути <span>${b.en.length}</span></button>` : `<span style="flex:1;align-self:center;font-size:12px;color:var(--color-neutral-500)">Прямой переезд</span>`}${toB(i)}</div></article>`;
+<div class="acts">${b.en.length ? `<button class="btn btn-primary" data-sh="${i}" data-t="pl" data-leg="1">Места по пути <span>${b.en.length}</span></button>` : `<span style="flex:1;align-self:center;font-size:12px;color:var(--color-neutral-500)">Прямой переезд</span>`}${toB(i)}</div></div></article>`;
 }
 
 function singleBaseOverviewBounds() {
@@ -1047,10 +1047,10 @@ function ovCardHtml(trip, core, isActiveTrip) {
   const offIdAttr = isActiveTrip ? ' id="offb"' : '';
   const offBtnHtml = `<button class="btn btn-secondary btn-icon offb-ov"${offIdAttr} data-off-trip="${escH(tripId)}" type="button" aria-label="Сохранить карту для офлайна" title="Сохранить карту для офлайна"><svg class="ic off-ic-dl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg><svg class="ic off-ic-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m8 9 3 3 5-6"/></svg><span class="off-pct" aria-hidden="true"></span></button>`;
 
-  return `<article class="card2 ov ov-card" data-trip-id="${escH(tripId)}" data-c="0" data-ctry="${tripCc}"><div class="ov-hd">${offBtnHtml}<div class="nm">${escH(ov.title)}</div><div class="nts"><strong>${escH(ov.nights)}</strong>${nw(nightsNum)}</div></div>${ctryBarHtml}
+  return `<article class="card2 ov ov-card" data-trip-id="${escH(tripId)}" data-c="0" data-ctry="${tripCc}"><div class="ov-hd">${offBtnHtml}<div class="nm">${escH(ov.title)}</div><div class="nts"><strong>${escH(ov.nights)}</strong>${nw(nightsNum)}</div></div><div class="cbd">${ctryBarHtml}
 ${ovStatsHtml}
 <div class="ov-io"><div>${svgI('plnl', 'ic')}<span><b class="v">${escH(inCell.v)}</b>${inCell.s ? `<small>${escH(inCell.s)}</small>` : ''}</span></div><div>${svgI('plnt', 'ic')}<span><b class="v">${escH(outCell.v)}</b>${outCell.s ? `<small>${escH(outCell.s)}</small>` : ''}</span></div></div>
-<div class="acts ov-acts"><button class="btn btn-secondary" data-guide="chk">Чеклист</button><button class="btn btn-secondary" data-guide="ref">Справочник</button><button class="btn btn-secondary" data-guide="bk">Брони</button></div></article>`;
+<div class="acts ov-acts"><button class="btn btn-secondary" data-guide="chk">Чеклист</button><button class="btn btn-secondary" data-guide="ref">Справочник</button><button class="btn btn-secondary" data-guide="bk">Брони</button></div></div></article>`;
 }
 
 function baseCardHtml(trip, core, b, i) {
@@ -1069,10 +1069,10 @@ function baseCardHtml(trip, core, b, i) {
   const wxIdAttr = tripId === 'eurotour' ? ` id="wx${i}"` : '';
   const wxIco = WIc(normWxCode(b && b.wn));
   const daysArr = b.days || [];
-  return `<article class="card2 base-card" data-trip-id="${escH(tripId)}" data-c="${i + 1}" data-ctry="${cc}"><div class="chd"><div class="num numc" style="--cc:var(--c-${cc})">${i + 1}</div><div><div class="nm">${escH(b.n)}</div><div class="sub">${escH(b.c)} · ${escH(b.dt)}</div></div><div class="nts"><strong>${b.ni}</strong>${nw(b.ni)}</div></div>
+  return `<article class="card2 base-card" data-trip-id="${escH(tripId)}" data-c="${i + 1}" data-ctry="${cc}"><div class="chd"><div class="num numc" style="--cc:var(--c-${cc})">${i + 1}</div><div><div class="nm">${escH(b.n)}</div><div class="sub">${escH(b.c)} · ${escH(b.dt)}</div></div><div class="nts"><strong>${b.ni}</strong>${nw(b.ni)}</div></div><div class="cbd">
 <div class="row dr2"><div>${svgI(arrIco)}<span><b class="v">${escH(arrTop)}</b><small>${escH(arrSub)}</small></span></div><div>${wxIco}<span${wxIdAttr} data-wx-trip="${escH(tripId)}" data-wx-b="${i}"><b class="v">${escH(b.w)}</b><small>${escH(b.wn)}</small></span></div></div>
 <div class="dts dchips${daysArr.length >= 5 ? ' dts-5' : ''}">${daysArr.map(d => `<button class="dtc dc${d.d === TD0 ? ' now' : ''}" data-day="${d.d}" aria-label="${escH(d.d)} · ${escH(d.t)} — на карте">${d.d.split('.')[0]}<small>${d.wd}</small></button>`).join('')}</div>
-<div class="acts"><button class="btn btn-primary" data-sh="${i}" data-t="pl">Места <span>${ownCnt}</span></button><button class="btn btn-secondary" data-sh="${i}" data-t="days"><i class="ll">Расписание</i><i class="sl">План</i></button><button class="btn btn-secondary btn-icon" data-sh="${i}" data-t="home" aria-label="Жильё">${svgI('bed')}</button></div></article>`;
+<div class="acts"><button class="btn btn-primary" data-sh="${i}" data-t="pl">Места <span>${ownCnt}</span></button><button class="btn btn-secondary" data-sh="${i}" data-t="days"><i class="ll">Расписание</i><i class="sl">План</i></button><div class="act-dock"><button class="act-dk" data-sh="${i}" data-t="home" aria-label="Жильё" title="Жильё">${svgI('bed')}</button></div></div></div></article>`;
 }
 
 function euroInlineBarHtml(trip, core) {

@@ -74,14 +74,14 @@
   /* Material 3 flat translucent surfaces (light) */
   --lg: rgba(252, 250, 249, .92);
   --lg2: rgba(252, 250, 249, .86);
-  --lg-solid: rgba(252, 250, 249, .94);
-  --lg-card: rgba(252, 250, 249, .92);
+  --lg-solid: rgba(252, 250, 249, .88);
+  --lg-card: rgba(252, 250, 249, .84);
   --lg-moving: rgba(252, 250, 249, .95);
   --lg-blur: blur(8px);
-  --lg-border: rgba(46, 32, 26, .08);
+  --lg-border: rgba(46, 32, 26, .11);
   --lg-rim: 0 0 0 1px rgba(46, 32, 26, .08);
   --lg-sh: 0 4px 16px rgba(32, 24, 20, .09), 0 1px 3px rgba(32, 24, 20, .05);
-  --lg-chip: rgba(243, 239, 236, .96);
+  --lg-chip: rgba(46, 32, 26, .048);
   --m3-tile: rgba(243, 239, 236, .96);
   --lg-chip-rim: none;
   --lg-ico: rgba(46, 32, 26, .06);
@@ -142,14 +142,14 @@ html[data-theme=dark] {
   /* Material 3 flat translucent surfaces (dark) */
   --lg: rgba(28, 25, 24, .92);
   --lg2: rgba(28, 25, 24, .86);
-  --lg-solid: rgba(28, 25, 24, .94);
-  --lg-card: rgba(28, 25, 24, .92);
+  --lg-solid: rgba(28, 25, 24, .84);
+  --lg-card: rgba(28, 25, 24, .82);
   --lg-moving: rgba(28, 25, 24, .95);
   --lg-blur: blur(8px);
-  --lg-border: rgba(255, 255, 255, .09);
+  --lg-border: rgba(255, 255, 255, .10);
   --lg-rim: 0 0 0 1px rgba(255, 255, 255, .09);
   --lg-sh: 0 6px 20px rgba(0, 0, 0, .38), 0 1px 4px rgba(0, 0, 0, .24);
-  --lg-chip: rgba(42, 38, 36, .96);
+  --lg-chip: rgba(255, 255, 255, .055);
   --m3-tile: rgba(42, 38, 36, .96);
   --lg-chip-rim: none;
   --lg-ico: rgba(255, 255, 255, .08);

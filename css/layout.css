@@ -88,16 +88,14 @@ html[data-theme=dark] #pop > .pop-in {
 }
 body.map-moving #top,
 body.map-moving #gps,
-body.map-moving #pop > .pop-in,
 body.map-moving #sheet,
 html.theme-snap #top,
 html.theme-snap #gps,
 html.theme-snap #pop > .pop-in,
-html.theme-snap #sheet,
-html #pop.pop-anim > .pop-in {
+html.theme-snap #sheet {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  background: var(--lg-moving);
+  background-color: var(--lg-moving);
 }
 #pop.pop-anim > .pop-in {
   will-change: scale, opacity;
@@ -110,8 +108,10 @@ html #pop.pop-anim > .pop-in {
   left: 10px;
   right: 10px;
   top: calc(max(env(safe-area-inset-top, 0px), var(--sat, 0px)) + 10px);
-  padding: 10px 10px 10px 16px;
-  border-radius: 24px;
+  padding: 9px 10px 9px 14px;
+  border-radius: 20px;
+  overflow: hidden;
+  background-image: linear-gradient(125deg, var(--lg-tint) 0%, transparent 68%);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px 10px;
@@ -153,7 +153,11 @@ html #pop.pop-anim > .pop-in {
   font-size: clamp(13.5px, 3.6vw, 15px);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: var(--color-accent);
+  color: var(--color-neutral-900);
+}
+html[data-theme=dark] #top h1 > span:not(.ht),
+html[data-theme=dark] .trip-bar-inline .ib-h1 > span:not(.ht) {
+  color: #fff;
 }
 #top h1 .h-long,
 #top h1 .h-min {
@@ -166,69 +170,89 @@ html #pop.pop-anim > .pop-in {
 @container (max-width: 158px) {
   #top h1 > span:not(.ht) { display: none; }
 }
-#top.has-today {
-  gap: 4px 6px;
-  padding-left: 14px;
-}
-#top.has-today .tb {
-  gap: 4px;
-}
-#top.has-today .btn-icon {
-  width: 30px;
-  height: 30px;
-}
-#top.has-today #todayBtn {
-  height: 30px;
-  padding: 0 10px;
-  font-size: 11px;
-}
 
 .tb {
-  display: flex;
-  gap: 6px;
+  display: inline-flex;
   align-items: center;
-}
-#top .btn-icon {
-  width: 32px;
-  height: 32px;
-  border: 0;
-  border-radius: 50%;
+  gap: 2px;
+  padding: 2.5px;
+  border-radius: 10.5px;
   background: var(--lg-ico);
-  color: var(--color-neutral-800);
-  box-shadow: none;
 }
-#top .btn-icon .ic {
-  width: 16px;
-  height: 16px;
+#top .btn-icon,
+.trip-bar-inline .btn-icon {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 7.5px;
+  background: transparent;
+  color: var(--color-neutral-700);
+  box-shadow: none;
+  transition: background-color .15s, color .15s;
+}
+html[data-theme=dark] #top .btn-icon,
+html[data-theme=dark] .trip-bar-inline .btn-icon {
+  color: rgba(243, 239, 236, .70);
+}
+#top .btn-icon .ic,
+.trip-bar-inline .btn-icon .ic {
+  width: 15px;
+  height: 15px;
   margin-top: 0;
 }
-#top .btn-icon:hover {
-  background: rgba(46, 32, 26, .11);
+#top .btn-icon:hover,
+.trip-bar-inline .btn-icon:hover {
+  background: rgba(46, 32, 26, .085);
+  color: var(--color-neutral-900);
 }
-html[data-theme=dark] #top .btn-icon:hover {
-  background: rgba(255, 255, 255, .14);
+html[data-theme=dark] #top .btn-icon:hover,
+html[data-theme=dark] .trip-bar-inline .btn-icon:hover {
+  background: rgba(255, 255, 255, .11);
+  color: #f3efec;
 }
-#top #vpBtn.on {
+#top #vpBtn.on,
+.trip-bar-inline .btn-icon[data-ib="vp"].on,
+html[data-theme=dark] #top #vpBtn.on,
+html[data-theme=dark] .trip-bar-inline .btn-icon[data-ib="vp"].on {
   background: var(--color-accent-500);
   color: #fff;
   box-shadow: none;
 }
+#top #vpBtn.on:hover,
+.trip-bar-inline .btn-icon[data-ib="vp"].on:hover,
+html[data-theme=dark] #top #vpBtn.on:hover,
+html[data-theme=dark] .trip-bar-inline .btn-icon[data-ib="vp"].on:hover {
+  background: var(--color-accent-500);
+  color: #fff;
+  filter: brightness(1.06);
+}
+html[data-theme=dark][data-ctry=hu] #top #vpBtn.on,
+html[data-theme=dark][data-ctry=hu] #top #vpBtn.on:hover,
+html[data-theme=dark][data-ctry=hu] .trip-bar-inline .btn-icon[data-ib="vp"].on,
+html[data-theme=dark][data-ctry=hu] .trip-bar-inline .btn-icon[data-ib="vp"].on:hover,
+html[data-theme=dark] [data-ctry=hu] .btn-icon[data-ib="vp"].on,
+html[data-theme=dark] [data-ctry=hu] .btn-icon[data-ib="vp"].on:hover {
+  color: #141210;
+}
 #top #vaultBtn.unlocked,
-.trip-bar-inline [data-ib="vault"].unlocked {
+.trip-bar-inline .btn-icon[data-ib="vault"].unlocked {
   background: var(--lg-tint);
   color: var(--color-accent-700);
 }
 #top #vaultBtn.unlocked:hover,
-.trip-bar-inline [data-ib="vault"].unlocked:hover {
+.trip-bar-inline .btn-icon[data-ib="vault"].unlocked:hover {
   background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+  color: var(--color-accent-700);
 }
 html[data-theme=dark] #top #vaultBtn.unlocked,
-html[data-theme=dark] .trip-bar-inline [data-ib="vault"].unlocked {
+html[data-theme=dark] .trip-bar-inline .btn-icon[data-ib="vault"].unlocked {
+  background: var(--lg-tint);
   color: var(--btn-txt-dark);
 }
 html[data-theme=dark] #top #vaultBtn.unlocked:hover,
-html[data-theme=dark] .trip-bar-inline [data-ib="vault"].unlocked:hover {
+html[data-theme=dark] .trip-bar-inline .btn-icon[data-ib="vault"].unlocked:hover {
   background: color-mix(in srgb, var(--color-accent) 24%, transparent);
+  color: var(--btn-txt-dark);
 }
 #themeBtn .th-s {
   display: none;
@@ -240,22 +264,42 @@ html[data-theme=dark] #themeBtn .th-m {
   display: none;
 }
 #todayBtn {
-  height: 32px;
-  padding: 0 14px;
+  height: 28px;
+  padding: 0 10px;
+  margin-left: 2px;
   border: 0;
-  border-radius: 999px;
-  font: 600 12px/1 var(--font-body);
+  border-radius: 7.5px;
+  font: 600 11.5px/1 var(--font-body);
   background: var(--color-accent-500);
   color: #fff;
   box-shadow: none;
   cursor: pointer;
   white-space: nowrap;
 }
+html[data-theme=dark][data-ctry=hu] #todayBtn {
+  color: #141210;
+}
 #todayBtn:hover {
   filter: brightness(1.06);
 }
 #todayBtn[hidden] {
   display: none;
+}
+#top.has-today {
+  gap: 4px 6px;
+  padding-left: 13px;
+}
+#top.has-today .tb {
+  gap: 1.5px;
+}
+#top.has-today .btn-icon {
+  width: 27px;
+  height: 27px;
+}
+#top.has-today #todayBtn {
+  height: 27px;
+  padding: 0 9px;
+  font-size: 11px;
 }
 
 /* 20-day timeline strip (#strip & inline rail banner .ib-strip — recessed groove + pill slider) */
@@ -277,7 +321,7 @@ html[data-theme=dark] #themeBtn .th-m {
   left: 0;
   right: 0;
   top: 0;
-  height: 16px;
+  height: 14px;
   border-radius: 99px;
   background: rgba(46, 32, 26, .065);
   box-shadow: inset 0 1px 2px rgba(46, 32, 26, .11), 0 0 0 1px rgba(46, 32, 26, .05);
@@ -325,7 +369,7 @@ html[data-theme=dark] .ib-strip::before {
   font-weight: 700;
 }
 .dy {
-  height: 16px;
+  height: 14px;
   border: 0;
   padding: 0;
   background: none;
@@ -339,12 +383,12 @@ html[data-theme=dark] .ib-strip::before {
   position: absolute;
   left: 0;
   right: 0;
-  top: 5px;
+  top: 4px;
   height: 6px;
   border-radius: 2px;
   background: var(--g, rgba(46, 32, 26, .12));
   opacity: .36;
-  transition: height .18s cubic-bezier(.22, 1, .36, 1), top .18s cubic-bezier(.22, 1, .36, 1), opacity .18s ease, box-shadow .18s ease;
+  transition: height .18s cubic-bezier(.22, 1, .36, 1), top .18s cubic-bezier(.22, 1, .36, 1), opacity .18s ease;
 }
 #strip .sg:first-child .dy:first-of-type::before,
 .ib-strip .sg:first-child .dy:first-of-type::before {
@@ -365,7 +409,7 @@ html[data-theme=dark] .ib-strip .dy::before {
 #strip .sg.has-sel .dy::before,
 .ib-strip .sg.on .dy::before,
 .ib-strip .sg.has-sel .dy::before {
-  top: 4px;
+  top: 3px;
   height: 8px;
   opacity: .94;
 }
@@ -383,8 +427,8 @@ html[data-theme=dark] .ib-strip .sg.has-sel .dy::before {
 #strip .sg.on .dy.now:not(.sel)::before,
 .ib-strip .sg .dy.now:not(.sel)::before,
 .ib-strip .sg.on .dy.now:not(.sel)::before {
-  top: 2.5px;
-  height: 11px;
+  top: 2px;
+  height: 10px;
   opacity: 1;
   border-radius: 99px;
   box-shadow: 0 0 0 1.5px var(--color-neutral-900);
@@ -401,7 +445,7 @@ html[data-theme=dark] .ib-strip .sg.has-sel .dy::before {
 .ib-strip .sg.on .dy.sel::before,
 .ib-strip .sg.has-sel .dy.sel::before {
   top: 1px;
-  height: 14px;
+  height: 12px;
   left: -1.5px;
   right: -1.5px;
   opacity: 1;
@@ -491,7 +535,7 @@ html[data-theme=dark] .ib-strip .sg.has-sel .dy.now.sel::before {
   font-size: clamp(13.5px, 3.6vw, 15px);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: var(--color-accent);
+  color: var(--color-neutral-900);
 }
 .trip-bar-inline .ib-h1 .h-long,
 .trip-bar-inline .ib-h1 .h-min {
@@ -503,30 +547,6 @@ html[data-theme=dark] .ib-strip .sg.has-sel .dy.now.sel::before {
 }
 @container (max-width: 158px) {
   .trip-bar-inline .ib-h1 > span:not(.ht) { display: none; }
-}
-.trip-bar-inline .btn-icon {
-  width: 32px;
-  height: 32px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--lg-ico);
-  color: var(--color-neutral-800);
-  box-shadow: none;
-}
-.trip-bar-inline .btn-icon .ic {
-  width: 16px;
-  height: 16px;
-  margin-top: 0;
-}
-.trip-bar-inline .btn-icon:hover {
-  background: rgba(46, 32, 26, .11);
-}
-html[data-theme=dark] .trip-bar-inline .btn-icon:hover {
-  background: rgba(255, 255, 255, .14);
-}
-.trip-bar-inline [data-ib="vp"].on {
-  background: var(--color-accent-500);
-  color: #fff;
 }
 .trip-bar-inline [data-ib="theme"] .th-s {
   display: none;
@@ -846,33 +866,34 @@ html[data-theme=dark] #a2hs button {
 /* ═══ Compact Phones (<= 420px) & Narrow Cover Screens (<= 400px) ═══ */
 @media (max-width: 420px) {
   #top {
-    padding: 10px 10px 10px 14px;
+    padding: 9px 9px 9px 13px;
     gap: 4px 8px;
   }
   #top h1 {
-    font-size: 17px;
-    gap: 7px;
+    font-size: 16.5px;
+    gap: 6px;
   }
   #top h1 > span:not(.ht) {
-    font-size: 14px;
+    font-size: 13.5px;
   }
   #top .tb {
-    gap: 5px;
+    gap: 2px;
   }
   #top .btn-icon {
-    width: 30px;
-    height: 30px;
+    width: 27px;
+    height: 27px;
   }
   #top.has-today .btn-icon {
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
   }
   #top.has-today #todayBtn {
+    height: 26px;
     padding: 0 8px;
   }
   #todayBtn {
-    height: 30px;
-    padding: 0 10px;
+    height: 27px;
+    padding: 0 9px;
     font-size: 11px;
   }
 }
@@ -880,14 +901,24 @@ html[data-theme=dark] #a2hs button {
 @media (max-width: 360px) {
   #top h1 {
     font-size: 15.5px;
-    gap: 6px;
+    gap: 5px;
   }
   #top h1 > span:not(.ht) {
-    font-size: 13px;
+    font-size: 12.5px;
   }
   #top .btn-icon {
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
+  }
+  #top .btn-icon .ic {
+    width: 14px;
+    height: 14px;
+  }
+  #todayBtn,
+  #top.has-today #todayBtn {
+    height: 26px;
+    padding: 0 8px;
+    font-size: 10.5px;
   }
 }
 
@@ -905,18 +936,18 @@ html[data-theme=dark] #a2hs button {
   }
   #strip .dy {
     min-width: 0;
-    height: 18px;
+    height: 16px;
   }
   #strip .dy::before {
-    top: 6px;
+    top: 5px;
   }
   #strip .sg.on .dy::before,
   #strip .sg.has-sel .dy::before {
-    top: 5px;
+    top: 4px;
   }
   #strip .sg .dy.now:not(.sel)::before,
   #strip .sg.on .dy.now:not(.sel)::before {
-    top: 3.5px;
+    top: 3px;
   }
   #strip .sg .dy.sel::before,
   #strip .sg.on .dy.sel::before,
@@ -971,9 +1002,11 @@ html[data-theme=dark] #a2hs button {
     width: var(--sw);
     flex: 0 0 auto;
     margin: 8px 0 0;
-    padding: 10px 10px 10px 16px;
-    border-radius: 24px;
+    padding: 9px 10px 9px 14px;
+    border-radius: 20px;
+    overflow: hidden;
     background: var(--lg-card);
+    background-image: linear-gradient(125deg, var(--lg-tint) 0%, transparent 68%);
     border: 1px solid var(--lg-border);
     box-shadow: var(--lg-sh);
     pointer-events: auto;
@@ -1027,13 +1060,13 @@ html[data-theme=dark] #a2hs button {
 @media (min-width: 760px) and (max-width: 960px) {
   #top,
   #cards > .trip-bar-inline {
-    padding: 10px 10px 10px 12px;
+    padding: 9px 9px 9px 12px;
     gap: 4px 8px;
   }
   #top h1,
   .trip-bar-inline .ib-h1 {
     font-size: 16px;
-    gap: 7px;
+    gap: 6px;
   }
   #top h1 > span:not(.ht),
   .trip-bar-inline .ib-h1 > span:not(.ht) {
@@ -1041,19 +1074,17 @@ html[data-theme=dark] #a2hs button {
   }
   #top .tb,
   .trip-bar-inline .tb {
-    gap: 4px;
+    gap: 1.5px;
   }
   #top .btn-icon,
   .trip-bar-inline .btn-icon {
-    width: 30px;
-    height: 30px;
+    width: 27px;
+    height: 27px;
   }
+  #todayBtn,
   #top.has-today #todayBtn {
+    height: 27px;
     padding: 0 8px;
-  }
-  #todayBtn {
-    height: 30px;
-    padding: 0 10px;
     font-size: 11px;
   }
 }

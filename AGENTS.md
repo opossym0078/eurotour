@@ -64,7 +64,7 @@ Multiple chats routinely work in this repository in parallel (e.g., separate cou
 ## 4. CSS, Compositing & Popup Rules (DO NOT BREAK)
 
 - **No live `backdrop-filter` on `.card2`:** Never apply `backdrop-filter` to the 10-card rail; use frosted `--lg-card` (`css/tokens.css`, `css/layout.css`).
-- **Lightweight & paused blur:** Keep `--lg-blur: blur(8px)` (no `saturate()`). On `body.map-moving`, pause `backdrop-filter: none` on `#top`, `#gps`, `#pop`, `#sheet` with `--lg-moving` fallback.
+- **Lightweight & paused blur:** Keep `--lg-blur: blur(8px)` (no `saturate()`). On `body.map-moving`, pause `backdrop-filter: none` on `#top`, `#gps`, `#sheet` with `--lg-moving` fallback, while `#pop > .pop-in` keeps continuous live blur during `body.map-moving` (paused only during `html.theme-snap`).
 - **Desktop `#pop` GPU positioning:** Desktop (`>= 760px`) uses `left: 0; top: 0; will-change: transform` + `pop.style.transform = 'translate3d(x, y, 0)'` (no per-frame `left`/`top` writes or `void pop.offsetWidth`). `@keyframes lgpop` (`css/components.css`) animates independent `opacity` + `scale` only (never `transform`). Mobile clears `transform` for bottom-docking.
 - **Fast paints & transitions:** `.leaflet-tooltip.lb` uses `-webkit-text-stroke` + `paint-order: stroke fill` (`-webkit-text-stroke: 0` on `.lb.sel` and `.lleg/.lwk/.lxfer/.llift`), never multi-layer blurred `text-shadow`. Avoid `transition: all` and `box-shadow` transitions on interactive/map elements; keep `#sheet` close transition (`#sheet, #sheet.on { transition: none }` under reduced motion).
 

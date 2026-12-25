@@ -773,7 +773,7 @@ function bkBlock(ds) {
   const ns = ds.map(nD);
   const r = (D.BK || []).filter(x => ns.includes(nD(x[0])));
   return r.length
-    ? `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Брони и слоты</h4><small>⏳ забронировать заранее</small></div></div>${r.map(x => `<div class="sr"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`).join('')}</div>`
+    ? `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Брони и слоты</h4><small>⏳ забронировать заранее</small></div></div><div class="sd-bd">${r.map(x => `<div class="sr"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`).join('')}</div></div>`
     : '';
 }
 
@@ -1137,7 +1137,10 @@ function chkIn(b, bi) {
   const pTxt = hasPark ? (/парковк/i.test(o.p) ? o.p : 'парковка: ' + o.p) : '';
   const sp = bi != null && bi >= 0 ? `@${bi}` : '';
   const subParts = [io ? 'заезд ' + io : '', pTxt].filter(Boolean).join(' · ');
-  return `<div class="chk"${sp ? ` data-sp="${escAttr(sp)}" data-st="Заезд" data-sh="${escAttr(o.n || '')}"` : ''}>${svgI('bed', '')}<div><b>${escH(o.n)}</b>${subParts ? `<small>${escH(subParts)}</small>` : ''}</div><a class="btn btn-secondary" href="${escAttr(o.m)}" target="_blank" rel="noopener">${svgI('pin')}На карте</a></div>`;
+  const mapDock = o.m
+    ? `<span class="pl-dock"><a class="pl-dk is-pri" href="${escAttr(o.m)}" target="_blank" rel="noopener" title="Открыть на карте" aria-label="Открыть ${escAttr(o.n)} на карте">${svgI('pin', '')}</a></span>`
+    : '';
+  return `<div class="chk"${sp ? ` data-sp="${escAttr(sp)}" data-st="Заезд" data-sh="${escAttr(o.n || '')}"` : ''}>${svgI('bed', '')}<div><b>${escH(o.n)}</b>${subParts ? `<small>${escH(subParts)}</small>` : ''}</div>${mapDock}</div>`;
 }
 
 function sDay(bi, d, { hideHead = false } = {}) {
@@ -1192,7 +1195,12 @@ function sDay(bi, d, { hideHead = false } = {}) {
     const postCn = cnBySlot.get(ri);
     if (postCn) postCn.forEach(cn => stlParts.push(sConn(cn)));
   });
-  return `<div class="sd${d.d === TODAY ? ' today' : ''}${hideHead ? ' no-hd' : ''}" data-d="${d.d}">${hdHtml}${am.length ? `<div class="tmr am">${svgI('srise', '')}<div><b>Утром</b>${am.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>` : ''}${dayWx(bi, d.d)}<div class="stl">${stlParts.join('')}</div>${d.n ? `<div class="sn"><b>Важно</b><span>${lnk(d.n)}</span></div>` : ''}${D.MVD.has(d.d) ? chkIn(b, bi) : ''}${d.tm ? `<div class="tmr">${svgI('moon', '')}<div><b>На завтра</b>${d.tm.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>` : ''}</div>`;
+  const amHtml = am.length
+    ? `<div class="tmr am">${svgI('srise', '')}<div><b>Утром</b>${am.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>`
+    : '';
+  const wxHtml = dayWx(bi, d.d);
+  const infoHtml = amHtml || wxHtml ? `<div class="sd-info">${amHtml}${wxHtml}</div>` : '';
+  return `<div class="sd${d.d === TODAY ? ' today' : ''}${hideHead ? ' no-hd' : ''}" data-d="${d.d}">${hdHtml}<div class="sd-bd">${infoHtml}<div class="stl">${stlParts.join('')}</div>${d.n ? `<div class="sn"><b>Важно</b><span>${lnk(d.n)}</span></div>` : ''}${D.MVD.has(d.d) ? chkIn(b, bi) : ''}${d.tm ? `<div class="tmr">${svgI('moon', '')}<div><b>На завтра</b>${d.tm.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>` : ''}</div></div>`;
 }
 
 const isFreeVal = p => {
@@ -1735,12 +1743,12 @@ export function renderGuide(opts = {}) {
   } else if (S.GTAB === 'ref') {
     h = D.GUIDE_SECS.map(
       g =>
-        `<div class="sd"><div class="sdh"><div class="sdd">${svgI(g.ic, '')}</div><div class="sdt"><h4>${g.t}</h4></div></div>${g.rows.map(r => `<div class="sr"><b>${r[0]}</b><span>${lnk(r[1])}</span></div>`).join('')}</div>`
+        `<div class="sd"><div class="sdh"><div class="sdd">${svgI(g.ic, '')}</div><div class="sdt"><h4>${g.t}</h4></div></div><div class="sd-bd">${g.rows.map(r => `<div class="sr"><b>${r[0]}</b><span>${lnk(r[1])}</span></div>`).join('')}</div></div>`
     ).join('');
   } else {
     const isEuro = !S.TRIP || S.TRIP.id === 'eurotour';
     const bkSub = isEuro ? '⏳ включая рестораны и виньетки' : '⏳ рестораны и билеты';
-    const publicBkHtml = `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Все брони и слоты</h4><small>${bkSub}</small></div></div>${D.BK.map(x => `<div class="sr"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`).join('')}</div>`;
+    const publicBkHtml = `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Все брони и слоты</h4><small>${bkSub}</small></div></div><div class="sd-bd">${D.BK.map(x => `<div class="sr"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`).join('')}</div></div>`;
     if (isVaultUnlocked()) {
       walletPublicBk = publicBkHtml;
       h = renderWalletHtml(publicBkHtml);
@@ -1863,6 +1871,8 @@ export function renderTab(opts = {}) {
     const stay = isVaultUnlocked() ? getStayVault(tripId, S.sb) : null;
     const stayUrl = o.u || (stay && stay.url) || '';
     const needPark = Boolean(o.p && !/^не нужна(?=$|[\s.,;:()–—-])/i.test(String(o.p).trim()));
+    const isPkFree = /бесплатн|включ/i.test(String(o.p || ''));
+    const isBooked = Boolean(o.booked || stay);
     const taxRow = o.tax
       ? ['tkt', 'Налог', lnk(o.tax)]
       : isEuro
@@ -1872,16 +1882,10 @@ export function renderTab(opts = {}) {
       ? /airbnb/i.test(stayUrl)
         ? 'Airbnb'
         : /booking/i.test(stayUrl)
-          ? o.booked || stay
+          ? isBooked
             ? 'Booking'
             : 'Искать на Booking'
           : 'Сайт'
-      : '';
-    const bookBtn = stayUrl
-      ? `<a class="btn btn-primary" href="${escAttr(stayUrl)}" target="_blank" rel="noopener">${svgI('lnk')}${bookLbl}</a>`
-      : '';
-    const mapBtn = o.m
-      ? `<a class="btn ${stayUrl ? 'btn-secondary' : 'btn-primary'}" href="${escAttr(o.m)}" target="_blank" rel="noopener">${svgI('pin')}На карте</a>`
       : '';
     const stayAddrRow =
       stay && stay.address
@@ -1917,9 +1921,42 @@ export function renderTab(opts = {}) {
           : null;
     const hasParkBtn = Boolean(o.pk || o.pku || (o.booked && needPark));
     const pkHref = hasParkBtn ? parkDirUrl(o.pk || o.pku || o.m || b.ll) : '';
-    const parkBtn = pkHref
-      ? `<a class="btn btn-secondary" href="${escAttr(pkHref)}" target="_blank" rel="noopener">${svgI('car')}Парковка</a>`
-      : '';
+    const hmDockBtns = [];
+    if (stayUrl) {
+      hmDockBtns.push(
+        `<a class="pl-dk" href="${escAttr(stayUrl)}" target="_blank" rel="noopener" title="${escAttr(bookLbl)}" aria-label="${escAttr(bookLbl)}">${svgI('lnk', '')}</a>`
+      );
+    }
+    if (pkHref) {
+      hmDockBtns.push(
+        `<a class="pl-dk${isPkFree ? ' is-free' : ''}" href="${escAttr(pkHref)}" target="_blank" rel="noopener" title="Маршрут к парковке" aria-label="Маршрут к парковке">${svgI('pkg', '')}</a>`
+      );
+    }
+    if (o.m) {
+      hmDockBtns.push(
+        `<a class="pl-dk is-pri" href="${escAttr(o.m)}" target="_blank" rel="noopener" title="Открыть на карте" aria-label="Открыть на карте">${svgI('pin', '')}</a>`
+      );
+    }
+    const hmDockHtml = hmDockBtns.length ? `<span class="pl-dock hm-dock">${hmDockBtns.join('')}</span>` : '';
+    const ciDate = (b.days && b.days[0] && b.days[0].d) || '—';
+    const ciTime = io[0] ? io[0].trim() : '';
+    const coTime = io[1] ? io[1].trim() : '';
+    const ioHtml = `<div class="hm-io"><div>${svgI('ci', '')}<div><span class="hm-iol">Заселение</span><div class="hm-iov"><b>${escH(ciDate)}</b>${ciTime ? `<span>${escH(ciTime)}</span>` : ''}</div></div></div><div>${svgI('co', '')}<div><span class="hm-iol">Выезд</span><div class="hm-iov"><b>${escH(coD(S.sb))}</b>${coTime ? `<span>${escH(coTime)}</span>` : ''}</div></div></div></div>`;
+    const tblRows = [
+      stayAddrRow,
+      stayCodeRow,
+      stayPhoneRow,
+      o.bf ? ['fod', 'Завтрак', lnk(o.bf)] : null,
+      needPark ? ['pkg', 'Парковка', lnk(o.p), isPkFree ? 'is-free' : ''] : null,
+      o.room ? ['bed', 'О жилье', lnk(o.room)] : null,
+      o.tr ? ['bus', 'Транспорт', lnk(o.tr)] : null,
+      taxRow,
+      o.ct ? ['web', 'Контакты', lnk(o.ct)] : null
+    ]
+      .filter(r => r && r[2])
+      .map(r => `<div class="hrw${r[3] ? ' ' + r[3] : ''}">${svgI(r[0], '')}<span>${r[1]}</span><div>${r[2]}</div></div>`)
+      .join('');
+    const tblHtml = tblRows ? `<div class="hm-tbl">${tblRows}</div>` : '';
     const noteItems =
       Array.isArray(o.notes) && o.notes.length
         ? o.notes
@@ -1931,26 +1968,7 @@ export function renderTab(opts = {}) {
       .map(([t, txt]) => `<div class="sn nt"><b>${escH(t)}</b><span>${lnk(txt)}</span></div>`)
       .join('');
     const hNote = !o.booked && D.HNOTE[S.sb] ? D.HNOTE[S.sb] : '';
-    h = `<div class="sd"><div class="sdh"><div class="sdd">${svgI('bed', '')}</div><div class="sdt"><h4>${escH(o.n || b.n)}</h4><small>${escH(o.w || '')}</small></div></div>
-      ${[
-        ['ci', 'Заселение', b.days && b.days[0] ? `<b>${b.days[0].d}</b>${io[0] ? ' · ' + io[0] : ''}` : ''],
-        ['co', 'Выезд', `<b>${coD(S.sb)}</b> · ${io[1] || '—'}`],
-        stayAddrRow,
-        stayCodeRow,
-        stayPhoneRow,
-        o.bf ? ['fod', 'Завтрак', lnk(o.bf)] : null,
-        needPark ? ['car', 'Парковка', lnk(o.p)] : null,
-        o.room ? ['bed', 'О жилье', lnk(o.room)] : null,
-        o.tr ? ['bus', 'Транспорт', lnk(o.tr)] : null,
-        taxRow,
-        o.ct ? ['web', 'Контакты', lnk(o.ct)] : null
-      ]
-        .filter(r => r && r[2])
-        .map(r => `<div class="hrw">${svgI(r[0], '')}<span>${r[1]}</span><div>${r[2]}</div></div>`)
-        .join('')}
-      ${bookBtn || mapBtn || parkBtn ? `<div class="hl">${bookBtn}${mapBtn}${parkBtn}</div>` : ''}
-      ${notesHtml}
-      ${hNote ? `<div class="sn nt"><b>На что смотреть</b><span>${lnk(hNote)}</span></div>` : ''}</div>`;
+    h = `<div class="sd sd-home"><div class="sdh sdh-home"><div class="sdh-top"><div class="sdd">${svgI('bed', '')}</div><div class="sdt"><h4>${escH(o.n || b.n)}</h4>${o.w ? `<small>${escH(o.w)}</small>` : ''}</div></div><div class="sdh-meta"><span class="hm-pill${isBooked ? ' is-ok' : ''}">${isBooked ? '✓ Забронировано' : '⏳ Выбор жилья'}</span>${hmDockHtml}</div></div><div class="sd-bd">${ioHtml}${tblHtml}${notesHtml}${hNote ? `<div class="sn nt"><b>На что смотреть</b><span>${lnk(hNote)}</span></div>` : ''}</div></div>`;
   }
   if (S.stab === 'days') h += bkBlock(S.SDAY ? [S.SDAY] : b.days.map(d => d.d));
   if (S.stab === 'days' && !S.SDAY) h += srcLinks(S.sb);
