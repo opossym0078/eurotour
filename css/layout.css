@@ -68,6 +68,12 @@ html[data-theme=dark] #map {
   border: 1px solid var(--lg-border);
   box-shadow: var(--lg-sh);
 }
+#pop > .pop-in {
+  background: rgba(252, 250, 249, .82);
+}
+html[data-theme=dark] #pop > .pop-in {
+  background: rgba(28, 25, 24, .78);
+}
 .card2 {
   background: var(--lg-card);
   border: 1px solid var(--lg-border);
@@ -88,7 +94,7 @@ html.theme-snap #top,
 html.theme-snap #gps,
 html.theme-snap #pop > .pop-in,
 html.theme-snap #sheet,
-#pop.pop-anim > .pop-in {
+html #pop.pop-anim > .pop-in {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   background: var(--lg-moving);
@@ -581,21 +587,10 @@ body.sheet-open #cards > .trip-bar-inline {
   max-height: calc(100dvh - var(--cardsH, 220px) - var(--topH, 90px) - 24px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(46, 32, 26, .22) transparent;
+  scrollbar-width: none;
 }
 #pop > .pop-in::-webkit-scrollbar {
-  width: 5px;
-}
-#pop > .pop-in::-webkit-scrollbar-thumb {
-  background: rgba(46, 32, 26, .22);
-  border-radius: 3px;
-}
-html[data-theme=dark] #pop > .pop-in {
-  scrollbar-color: rgba(255, 255, 255, .2) transparent;
-}
-html[data-theme=dark] #pop > .pop-in::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, .2);
+  display: none;
 }
 #pop.on {
   display: block;

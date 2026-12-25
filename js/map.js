@@ -4422,12 +4422,11 @@ function popRow({ ic, label, val = '', valOk = false, note = '', rawNote = false
   return `<div class="pop-row"><span class="pop-ri">${svgI(ic, '')}</span><div class="pop-rm"><div class="pop-rt"><span class="pop-rl">${escH(label)}</span>${valHtml}</div>${noteHtml}</div></div>`;
 }
 
-function popBtn({ href, ic, label, primary = false, title = '', aria = '' }) {
+function popBtn({ href, ic, label = '', primary = false, free = false, title = '', aria = '' }) {
   if (!href) return '';
-  const cls = primary ? 'pop-btn pop-btn-p' : 'pop-btn';
-  const tAttr = title ? ` title="${escAttr(title)}"` : '';
-  const aAttr = aria ? ` aria-label="${escAttr(aria)}"` : '';
-  return `<a class="${cls}" href="${escAttr(href)}" target="_blank" rel="noopener"${tAttr}${aAttr}>${svgI(ic, '')}${escH(label)}</a>`;
+  const tip = title || label;
+  const aLbl = aria || tip;
+  return `<a class="pop-btn${primary ? ' pop-btn-p' : ''}${free ? ' is-free' : ''}" href="${escAttr(href)}" target="_blank" rel="noopener" title="${escAttr(tip)}" aria-label="${escAttr(aLbl)}">${svgI(ic, '')}</a>`;
 }
 
 const POP_CHEV_DOWN =
@@ -4508,10 +4507,13 @@ function buildPopHtml({ icon, title, sub = '', pill = null, desc = '', rawDesc =
 
   const cleanActs = acts.filter(Boolean);
   const actsHtml = cleanActs.length ? `<div class="pop-acts" data-n="${cleanActs.length}">${cleanActs.join('')}</div>` : '';
-  const bodyInner = `${descHtml}${tblHtml}${actsHtml}`;
+  const bodyInner = `${descHtml}${tblHtml}`;
   const bodyHtml = bodyInner ? `<div class="pop-body">${bodyInner}</div>` : '';
+  const inlineActs = !pillHtml && cleanActs.length === 1;
+  const htopHtml = `<div class="pop-htop"><div class="pic">${svgI(ic, '')}</div><div class="pop-ttl"><h3>${escH(title)}</h3>${subHtml}</div>${inlineActs ? actsHtml : ''}<button class="px" type="button" aria-label="Закрыть">${svgI('x', '')}</button></div>`;
+  const hmetaHtml = !inlineActs && (pillHtml || actsHtml) ? `<div class="pop-hmeta">${pillHtml}${actsHtml}</div>` : '';
 
-  return `<div class="pop-in"><div class="pop-hero"><span class="pop-wm" aria-hidden="true">${svgI(ic, '')}</span><div class="pop-htop"><div class="pic">${svgI(ic, '')}</div>${pillHtml}<button class="px" type="button" aria-label="Закрыть">${svgI('x', '')}</button></div><div class="pop-ttl"><h3>${escH(title)}</h3>${subHtml}</div></div>${bodyHtml}</div>`;
+  return `<div class="pop-in"><div class="pop-hero">${htopHtml}${hmetaHtml}</div>${bodyHtml}</div>`;
 }
 
 function buildTicketRow(name, legacyPr, hasPark, icon, tktObj = null) {
@@ -4921,17 +4923,18 @@ export async function showPop(bi, si, opts = {}) {
               q: v.pkq || (pkObj && pkObj.n) || v.pkn || v.en || v.n
             })
           : '';
+      const isPkFree = !!(pkObj && (pkObj.paid === 0 || pkObj.paid === false));
       const vHost = v.site ? siteHost(v.site) : '';
       const vSiteLbl = v.sitel || 'Официальный сайт';
       const acts = [
-        popBtn({ href: vpMapUrl(v), ic: 'pin', label: 'Google Maps', primary: true }),
-        popBtn({ href: pkDir, ic: 'car', label: 'Парковка' }),
+        popBtn({ href: pkDir, ic: 'pkg', label: 'Парковка', free: isPkFree, title: isPkFree ? 'Парковка · Бесплатно' : 'Парковка' }),
         popBtn({
           href: v.site,
           ic: 'web',
           label: 'Сайт',
           title: `${vSiteLbl}${vHost ? ' · ' + vHost : ''}`
-        })
+        }),
+        popBtn({ href: vpMapUrl(v), ic: 'pin', label: 'Google Maps', primary: true })
       ];
       pop.innerHTML = buildPopHtml({ icon: 'cam', title: v.n, sub, pill: tktRes.pill, desc: v.cam || '', rows, tips, acts });
     } else if (bi.xf) {
@@ -4987,7 +4990,14 @@ export async function showPop(bi, si, opts = {}) {
             u: pki && pki.u,
             q: (pki && (pki.q || pki.n)) || 'Parking ' + hName
           });
-          pkBtnHtml = popBtn({ href: hPkHref, ic: 'car', label: 'Парковка' });
+          const isPkFree = !!(pki && (pki.paid === 0 || pki.paid === false));
+          pkBtnHtml = popBtn({
+            href: hPkHref,
+            ic: 'pkg',
+            label: 'Парковка',
+            free: isPkFree,
+            title: isPkFree ? 'Парковка · Бесплатно' : 'Парковка'
+          });
         }
         if (menu) {
           const mHost = siteHost(menu);
@@ -5017,7 +5027,12 @@ export async function showPop(bi, si, opts = {}) {
       if (!hasHubTip && bi.tip) {
         tips.push({ ic: 'chk', label: 'Важно', note: bi.tip });
       }
-      acts.push(popBtn({ href: xMap, ic: 'pin', label: 'Google Maps', primary: true }), pkBtnHtml, menuBtnHtml, siteBtnHtml);
+      acts.push(
+        pkBtnHtml,
+        menuBtnHtml,
+        siteBtnHtml,
+        popBtn({ href: xMap, ic: 'pin', label: 'Google Maps', primary: true })
+      );
       const sub = [!S.DAY && bi.d ? bi.d : '', cleanPopSub(bi.dr, { booked, pill })].filter(Boolean).join(' · ');
       pop.innerHTML = buildPopHtml({ icon: bi.ic || 'xf', title: bi.n, sub, pill, desc, rawDesc, rows, tips, acts });
     } else if (bi.mid) {
@@ -5076,8 +5091,8 @@ export async function showPop(bi, si, opts = {}) {
         desc: descTxt,
         rows: [pkRowHtml],
         acts: [
-          popBtn({ href: gNav, ic: 'car', label: 'Маршрут', primary: true }),
-          popBtn({ href: pkUrl, ic: 'pin', label: 'На карте' })
+          popBtn({ href: pkUrl, ic: 'pin', label: 'На карте' }),
+          popBtn({ href: gNav, ic: 'car', label: 'Маршрут', primary: true })
         ]
       });
     }
@@ -5116,11 +5131,17 @@ export async function showPop(bi, si, opts = {}) {
           q: (pki && (pki.q || pki.n)) || 'Parking ' + s[0]
         })
       : '';
+    const isPkFree = !!(pki && (pki.paid === 0 || pki.paid === false));
     const host = site ? siteHost(site) : '';
     const menuHost = menu ? siteHost(menu) : '';
     const acts = [
-      popBtn({ href: gm(s), ic: 'pin', label: 'Google Maps', primary: true }),
-      popBtn({ href: pkHref, ic: 'car', label: 'Парковка' }),
+      popBtn({
+        href: pkHref,
+        ic: 'pkg',
+        label: 'Парковка',
+        free: isPkFree,
+        title: isPkFree ? 'Парковка · Бесплатно' : 'Парковка'
+      }),
       popBtn({
         href: menu,
         ic: 'fod',
@@ -5134,7 +5155,8 @@ export async function showPop(bi, si, opts = {}) {
         label: 'Сайт',
         title: `${siteMeta}${host ? ' · ' + host : ''}`,
         aria: `${siteMeta}${host ? ' ' + host : ''}`
-      })
+      }),
+      popBtn({ href: gm(s), ic: 'pin', label: 'Google Maps', primary: true })
     ];
     pop.innerHTML = buildPopHtml({
       icon: s[3] || 'pin',

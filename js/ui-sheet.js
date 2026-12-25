@@ -4,6 +4,7 @@ import {
   S,
   $,
   WIDE,
+  RM,
   TODAY,
   TD0,
   NOWM,
@@ -89,6 +90,12 @@ let _sheetPopTimer = null;
 let _sheetStripActive = false;
 let _plFilter = 'all';
 let _plFilterCtx = '';
+let _tabsIndRaf1 = 0;
+let _tabsIndRaf2 = 0;
+let _openTabsRaf = 0;
+let _fltIndRaf1 = 0;
+let _fltIndRaf2 = 0;
+let _openFltRaf = 0;
 let _schRows = [];
 let _schActiveEl = null;
 let _schPinnedEl = null;
@@ -591,10 +598,126 @@ export async function restoreChecklistBackups(trips = S.TRIPS) {
   if (restoredAny) {
     const sh = $('#sheet');
     if (sh && sh.classList.contains('on') && S.SGUIDE && S.GTAB === 'chk') {
-      renderGuide();
+      renderGuide({ animateInd: false });
     }
   }
   return restoredAny;
+}
+
+function cancelTabsIndRafs() {
+  if (_openTabsRaf) {
+    cancelAnimationFrame(_openTabsRaf);
+    _openTabsRaf = 0;
+  }
+  if (_tabsIndRaf1) {
+    cancelAnimationFrame(_tabsIndRaf1);
+    _tabsIndRaf1 = 0;
+  }
+  if (_tabsIndRaf2) {
+    cancelAnimationFrame(_tabsIndRaf2);
+    _tabsIndRaf2 = 0;
+  }
+}
+
+function cancelFilterIndRafs() {
+  if (_openFltRaf) {
+    cancelAnimationFrame(_openFltRaf);
+    _openFltRaf = 0;
+  }
+  if (_fltIndRaf1) {
+    cancelAnimationFrame(_fltIndRaf1);
+    _fltIndRaf1 = 0;
+  }
+  if (_fltIndRaf2) {
+    cancelAnimationFrame(_fltIndRaf2);
+    _fltIndRaf2 = 0;
+  }
+}
+
+function ensureTabsInd(tb = $('#tabs')) {
+  if (!tb) return null;
+  let ind = tb.querySelector(':scope > .tabs-ind');
+  if (!ind) {
+    ind = document.createElement('span');
+    ind.className = 'tabs-ind';
+    ind.setAttribute('aria-hidden', 'true');
+    tb.prepend(ind);
+  }
+  return ind;
+}
+
+function syncTabsInd(animate = true) {
+  const tb = $('#tabs');
+  if (!tb) return;
+  const ind = ensureTabsInd(tb);
+  if (!ind) return;
+  cancelTabsIndRafs();
+  const active = tb.querySelector('button.on');
+  const w = active ? active.offsetWidth : 0;
+  if (tb.hidden || tb.style.display === 'none' || !active || w === 0) {
+    ind.style.opacity = '0';
+    delete ind.dataset.ready;
+    return;
+  }
+  const x = active.offsetLeft;
+  const shouldAnim = animate && !RM() && ind.dataset.ready === '1';
+  ind.dataset.ready = '1';
+  if (!shouldAnim) {
+    ind.style.transition = 'none';
+    ind.style.opacity = '1';
+    ind.style.width = `${w}px`;
+    ind.style.transform = `translate3d(${x}px, 0, 0)`;
+    _tabsIndRaf1 = requestAnimationFrame(() => {
+      _tabsIndRaf1 = 0;
+      _tabsIndRaf2 = requestAnimationFrame(() => {
+        _tabsIndRaf2 = 0;
+        if (ind.isConnected) ind.style.transition = '';
+      });
+    });
+  } else {
+    ind.style.transition = '';
+    ind.style.opacity = '1';
+    ind.style.width = `${w}px`;
+    ind.style.transform = `translate3d(${x}px, 0, 0)`;
+  }
+}
+
+function syncFilterInd(flt = $('#sheet > .pl-flt'), animate = true) {
+  if (!flt || !flt.isConnected) return;
+  let ind = flt.querySelector(':scope > .pl-flt-ind');
+  if (!ind) {
+    ind = document.createElement('span');
+    ind.className = 'pl-flt-ind';
+    ind.setAttribute('aria-hidden', 'true');
+    flt.appendChild(ind);
+  }
+  cancelFilterIndRafs();
+  const active = flt.querySelector('.pl-fchip.on');
+  const w = active ? active.offsetWidth : 0;
+  if (flt.hidden || !active || w === 0) {
+    ind.style.opacity = '0';
+    delete ind.dataset.ready;
+    return;
+  }
+  const x = active.offsetLeft;
+  const shouldAnim = animate && !RM() && ind.dataset.ready === '1';
+  ind.dataset.ready = '1';
+  if (!shouldAnim) {
+    ind.style.transition = 'none';
+    ind.style.opacity = '1';
+    ind.style.transform = `translate3d(${x}px, 0, 0) scaleX(${w})`;
+    _fltIndRaf1 = requestAnimationFrame(() => {
+      _fltIndRaf1 = 0;
+      _fltIndRaf2 = requestAnimationFrame(() => {
+        _fltIndRaf2 = 0;
+        if (ind.isConnected) ind.style.transition = '';
+      });
+    });
+  } else {
+    ind.style.transition = '';
+    ind.style.opacity = '1';
+    ind.style.transform = `translate3d(${x}px, 0, 0) scaleX(${w})`;
+  }
 }
 
 function setSheetTabs(mode) {
@@ -603,11 +726,12 @@ function setSheetTabs(mode) {
   if (mode === 'guide') {
     tb.style.display = '';
     tb.innerHTML =
-      '<button data-g="chk">Чеклист</button><button data-g="ref">Справочник</button><button data-g="bk">Брони</button>';
+      '<span class="tabs-ind" aria-hidden="true"></span><button data-g="chk">Чеклист</button><button data-g="ref">Справочник</button><button data-g="bk">Брони</button>';
   } else {
     tb.innerHTML =
-      '<button data-t="pl">Места</button><button data-t="days">Расписание</button><button data-t="home">Жильё</button>';
+      '<span class="tabs-ind" aria-hidden="true"></span><button data-t="pl">Места</button><button data-t="days">Расписание</button><button data-t="home">Жильё</button>';
   }
+  syncTabsInd(false);
 }
 
 function animateSheetBody() {
@@ -1166,10 +1290,11 @@ function placeFilterCat(ic) {
 }
 
 function clearPlacesFilterBar() {
+  cancelFilterIndRafs();
   document.querySelectorAll('#sheet > .pl-flt').forEach(el => el.remove());
 }
 
-function applyPlacesFilter(sbd, cat) {
+function applyPlacesFilter(sbd, cat, { animateInd = true } = {}) {
   if (!sbd) return;
   const cards = [...sbd.querySelectorAll('.pl[data-fcat]')];
   let next = cat || 'all';
@@ -1185,6 +1310,7 @@ function applyPlacesFilter(sbd, cat) {
       btn.classList.toggle('on', isOn);
       btn.setAttribute('aria-pressed', isOn ? 'true' : 'false');
     });
+    syncFilterInd(flt, animateInd);
   }
 
   for (const el of cards) {
@@ -1267,7 +1393,7 @@ function mountPlacesFilterBar(sbd, { animate = true } = {}) {
   const sig = `${total}|${nonEmpty.map(([id]) => `${id}:${counts[id]}`).join(',')}`;
   const existing = $('#sheet > .pl-flt');
   if (existing && !animate && existing.dataset.sig === sig) {
-    applyPlacesFilter(sbd, _plFilter);
+    applyPlacesFilter(sbd, _plFilter, { animateInd: false });
     return;
   }
   clearPlacesFilterBar();
@@ -1285,9 +1411,13 @@ function mountPlacesFilterBar(sbd, { animate = true } = {}) {
     .join('');
   sbd.insertAdjacentHTML(
     'beforebegin',
-    `<div class="pl-flt${animate ? ' is-in' : ''}" data-sig="${escAttr(sig)}" role="toolbar" aria-label="Фильтр мест">${chipsHtml}</div>`
+    `<div class="pl-flt${animate ? ' is-in' : ''}" data-sig="${escAttr(sig)}" role="toolbar" aria-label="Фильтр мест">${chipsHtml}<span class="pl-flt-ind" aria-hidden="true"></span></div>`
   );
-  applyPlacesFilter(sbd, _plFilter);
+  applyPlacesFilter(sbd, _plFilter, { animateInd: false });
+  _openFltRaf = requestAnimationFrame(() => {
+    _openFltRaf = 0;
+    syncFilterInd($('#sheet > .pl-flt'), false);
+  });
 }
 
 export function plRow(s, j, bi, opts = {}) {
@@ -1330,27 +1460,48 @@ export function plRow(s, j, bi, opts = {}) {
       if (fb) desc = fb;
     }
   }
-  let pkTag = '';
+  let isPkFree = false;
+  let pkTxt = '';
+  let pkDir = '';
+  let pkTitle = '';
   if (pki) {
-    const isPkFree = pki.paid === 0 || pki.paid === false;
+    isPkFree = pki.paid === 0 || pki.paid === false;
     const isPkPaid = pki.paid === 1 || pki.paid === true;
-    const pkTxt = isPkFree ? 'Бесплатно' : isPkPaid && pki.p ? parkShortPrice(pki.p, 16) : '';
-    if (pkTxt && (isPkFree || !isFreeVal(pkTxt))) {
-      const pkDir = parkDirUrl(D.PARK[s[0]] || pki);
-      const pkCls = `pl-pk${isPkFree ? ' is-free' : ''}`;
-      pkTag = pkDir
-        ? `<a class="${pkCls}" href="${escAttr(pkDir)}" target="_blank" rel="noopener" title="${escAttr('Маршрут к парковке' + (pki.n ? ' · ' + pki.n : ''))}">${svgI('pkg', '')}<span>${escH(pkTxt)}</span></a>`
-        : `<span class="${pkCls}">${svgI('pkg', '')}<span>${escH(pkTxt)}</span></span>`;
+    const rawPkTxt = isPkFree ? 'Бесплатно' : isPkPaid && pki.p ? parkShortPrice(pki.p, 16) : '';
+    if (rawPkTxt && (isPkFree || !isFreeVal(rawPkTxt))) {
+      pkTxt = rawPkTxt;
     }
+    pkDir = parkDirUrl(D.PARK[s[0]] || pki);
+    pkTitle = 'Маршрут к парковке' + (pki.n ? ' · ' + pki.n : '') + (pkTxt ? ' (' + pkTxt + ')' : '');
+  } else if (D.PARK && D.PARK[s[0]]) {
+    pkDir = parkDirUrl(D.PARK[s[0]]);
+    pkTitle = 'Маршрут к парковке';
   }
   const menuHost = menuUrl ? siteHost(menuUrl) : '';
   const siteHostStr = siteUrl ? siteHost(siteUrl) : '';
-  const menuLnk = menuUrl
-    ? `<a class="mlk meta-menu" href="${escAttr(menuUrl)}" target="_blank" rel="noopener" title="${escAttr('Меню' + (menuHost ? ' · ' + menuHost : ''))}">${svgI('fod', '')}Меню</a>`
-    : '';
-  const siteLnk = siteUrl
-    ? `<a class="mlk meta-site" href="${escAttr(siteUrl)}" target="_blank" rel="noopener" title="${escAttr('Сайт' + (siteHostStr ? ' · ' + siteHostStr : ''))}">${svgI('web', '')}Сайт</a>`
-    : '';
+  const menuTitle = 'Меню' + (menuHost ? ' · ' + menuHost : '');
+  const siteTitle = 'Сайт' + (siteHostStr ? ' · ' + siteHostStr : '');
+  const gmTitle = 'Открыть в Google Maps';
+  const dockBtns = [];
+  if (pkDir) {
+    dockBtns.push(
+      `<a class="pl-dk${isPkFree ? ' is-free' : ''}" href="${escAttr(pkDir)}" target="_blank" rel="noopener" title="${escAttr(pkTitle)}" aria-label="${escAttr(pkTitle)}">${svgI('pkg', '')}</a>`
+    );
+  }
+  if (menuUrl) {
+    dockBtns.push(
+      `<a class="pl-dk" href="${escAttr(menuUrl)}" target="_blank" rel="noopener" title="${escAttr(menuTitle)}" aria-label="${escAttr(menuTitle)}">${svgI('fod', '')}</a>`
+    );
+  }
+  if (siteUrl) {
+    dockBtns.push(
+      `<a class="pl-dk" href="${escAttr(siteUrl)}" target="_blank" rel="noopener" title="${escAttr(siteTitle)}" aria-label="${escAttr(siteTitle)}">${svgI('web', '')}</a>`
+    );
+  }
+  dockBtns.push(
+    `<a class="pl-dk is-gm" href="${escAttr(gm(s))}" target="_blank" rel="noopener" title="${gmTitle}" aria-label="${escAttr(gmTitle + ' · ' + nm(s[0]))}">${svgI('pin', '')}</a>`
+  );
+  const dockHtml = `<span class="pl-dock">${dockBtns.join('')}</span>`;
   const dateHtml = !hideDate && s[4] ? `<span class="d">${escH(s[4])}</span>` : '';
   let rawK = String(s[5] || '').trim();
   if (rawK && hasBookedChip) {
@@ -1360,10 +1511,15 @@ export function plRow(s, j, bi, opts = {}) {
   }
   const kTxt = rawK ? compactMetaK(rawK, { hideDate, hasChip: Boolean(chip) }) : '';
   const kHtml = kTxt ? `<span class="k" title="${escAttr(rawK)}">${escH(kTxt)}</span>` : '';
-  const subSep = dateHtml && kHtml ? '<span class="pl-sep" aria-hidden="true">·</span>' : '';
-  const subHtml = dateHtml || kHtml ? `<div class="pl-sub">${dateHtml}${subSep}${kHtml}</div>` : '';
+  const pkSubHtml = pkTxt ? `<span class="pl-pks${isPkFree ? ' is-free' : ''}">P ${escH(pkTxt)}</span>` : '';
+  const subParts = [dateHtml, kHtml, pkSubHtml].filter(Boolean);
+  const subHtml = subParts.length
+    ? `<div class="pl-sub">${subParts.join('<span class="pl-sep" aria-hidden="true">·</span>')}</div>`
+    : '';
   const descHtml = desc ? `<p class="pl-desc">${desc}</p>` : '';
-  return `<div class="pl${isFood ? ' is-food' : ''}" data-fcat="${placeFilterCat(s[3])}" data-j="${j}"${bi != null ? ` data-b="${bi}"` : ''}><div class="pl-top"><div class="pic">${svgI(s[3], '')}</div><div class="pl-hd-t"><h4>${escH(nm(s[0]))}</h4>${subHtml}</div>${chip}</div><div class="pl-body">${descHtml}<div class="meta">${pkTag}<span class="meta-links">${menuLnk}${siteLnk}<a class="mlk meta-gm" href="${escAttr(gm(s))}" target="_blank" rel="noopener">${svgI('pin', '')}Google Maps</a></span></div></div></div>`;
+  const bodyHtml =
+    descHtml || chip ? `<div class="pl-body"><div class="pl-row-b">${descHtml}${chip}</div></div>` : '';
+  return `<div class="pl${isFood ? ' is-food' : ''}" data-fcat="${placeFilterCat(s[3])}" data-j="${j}"${bi != null ? ` data-b="${bi}"` : ''}><div class="pl-top"><div class="pic">${svgI(s[3], '')}</div><div class="pl-hd-t"><h4>${escH(nm(s[0]))}</h4>${subHtml}</div>${dockHtml}</div>${bodyHtml}</div>`;
 }
 
 function withKinds(rows, i, opts = {}) {
@@ -1428,34 +1584,49 @@ export function vpRow(v, d, showDay) {
     }
   }
   const pkObj = vpParkObj(v);
-  const pkUrl = v.pku || v.pk ? parkDirUrl(v) : '';
-  const pkTitle = 'Маршрут к парковке' + (pkObj && pkObj.n ? ' · ' + pkObj.n : '');
-  let pkTag = '';
+  const pkDir = v.pku || v.pk ? parkDirUrl(v) : '';
+  let isPkFree = false;
+  let pkTxt = '';
   if (pkObj) {
-    const isPkFree = pkObj.paid === 0 || pkObj.paid === false;
+    isPkFree = pkObj.paid === 0 || pkObj.paid === false;
     const isPkPaid = pkObj.paid === 1 || pkObj.paid === true;
-    const pkTxt = isPkFree ? 'Бесплатно' : isPkPaid && pkObj.p ? parkShortPrice(pkObj.p, 16) : '';
-    if (pkTxt && (isPkFree || !isFreeVal(pkTxt))) {
-      const pkCls = `pl-pk${isPkFree ? ' is-free' : ''}`;
-      pkTag = pkUrl
-        ? `<a class="${pkCls}" href="${escAttr(pkUrl)}" target="_blank" rel="noopener" title="${escAttr(pkTitle)}">${svgI('pkg', '')}<span>${escH(pkTxt)}</span></a>`
-        : `<span class="${pkCls}">${svgI('pkg', '')}<span>${escH(pkTxt)}</span></span>`;
+    const rawPkTxt = isPkFree ? 'Бесплатно' : isPkPaid && pkObj.p ? parkShortPrice(pkObj.p, 16) : '';
+    if (rawPkTxt && (isPkFree || !isFreeVal(rawPkTxt))) {
+      pkTxt = rawPkTxt;
     }
   }
-  const pkLnk = pkUrl
-    ? `<a class="mlk meta-pk-lnk" href="${escAttr(pkUrl)}" target="_blank" rel="noopener" title="${escAttr(pkTitle)}">${svgI('car', '')}Парковка</a>`
-    : '';
+  const pkTitle = 'Маршрут к парковке' + (pkObj && pkObj.n ? ' · ' + pkObj.n : '') + (pkTxt ? ' (' + pkTxt + ')' : '');
   const vHost = v.site ? siteHost(v.site) : '';
-  const siteLnk = v.site
-    ? `<a class="mlk meta-site" href="${escAttr(v.site)}" target="_blank" rel="noopener" title="${escAttr(v.sitel || 'Официальный сайт')}${vHost ? ' · ' + escAttr(vHost) : ''}">${svgI('web', '')}Сайт</a>`
-    : '';
+  const siteTitle = (v.sitel || 'Официальный сайт') + (vHost ? ' · ' + vHost : '');
+  const gmTitle = 'Открыть в Google Maps';
+  const dockBtns = [];
+  if (pkDir) {
+    dockBtns.push(
+      `<a class="pl-dk${isPkFree ? ' is-free' : ''}" href="${escAttr(pkDir)}" target="_blank" rel="noopener" title="${escAttr(pkTitle)}" aria-label="${escAttr(pkTitle)}">${svgI('pkg', '')}</a>`
+    );
+  }
+  if (v.site) {
+    dockBtns.push(
+      `<a class="pl-dk" href="${escAttr(v.site)}" target="_blank" rel="noopener" title="${escAttr(siteTitle)}" aria-label="${escAttr(siteTitle)}">${svgI('web', '')}</a>`
+    );
+  }
+  dockBtns.push(
+    `<a class="pl-dk is-gm" href="${escAttr(vpMapUrl(v))}" target="_blank" rel="noopener" title="${gmTitle}" aria-label="${escAttr(gmTitle + ' · ' + v.n)}">${svgI('pin', '')}</a>`
+  );
+  const dockHtml = `<span class="pl-dock">${dockBtns.join('')}</span>`;
   const dateHtml = showDay && d ? `<span class="d">${escH(d)}</span>` : '';
   const legStr = String(v.leg || '').trim() || (v.t === 'quick' ? 'По пути · 5–15 мин' : 'В запас / опционально');
   const kHtml = legStr ? `<span class="k" title="${escAttr(legStr)}">${escH(legStr)}</span>` : '';
-  const subSep = dateHtml && kHtml ? '<span class="pl-sep" aria-hidden="true">·</span>' : '';
-  const subHtml = dateHtml || kHtml ? `<div class="pl-sub">${dateHtml}${subSep}${kHtml}</div>` : '';
+  const pkSubHtml = pkTxt ? `<span class="pl-pks${isPkFree ? ' is-free' : ''}">P ${escH(pkTxt)}</span>` : '';
+  const subParts = [dateHtml, kHtml, pkSubHtml].filter(Boolean);
+  const subHtml = subParts.length
+    ? `<div class="pl-sub">${subParts.join('<span class="pl-sep" aria-hidden="true">·</span>')}</div>`
+    : '';
+  const descHtml = v.cam ? `<p class="pl-desc">${escH(v.cam)}</p>` : '';
   const detLine = v.det ? `<div class="vp-det">${escH(v.det)}</div>` : '';
-  return `<div class="pl vp-row${v.t === 'opt' ? ' opt' : ''}" data-fcat="vp" data-vp="${v.id}" data-vpd="${escH(d)}"><div class="pl-top"><div class="pic">${svgI('cam', '')}</div><div class="pl-hd-t"><h4>${escH(v.n)}</h4>${subHtml}</div>${chip}</div><div class="pl-body"><p class="pl-desc">${escH(v.cam)}</p>${detLine}<div class="meta">${pkTag}<span class="meta-links">${pkLnk}${siteLnk}<a class="mlk meta-gm" href="${escAttr(vpMapUrl(v))}" target="_blank" rel="noopener">${svgI('pin', '')}Google Maps</a></span></div></div></div>`;
+  const rowBHtml = descHtml || chip ? `<div class="pl-row-b">${descHtml}${chip}</div>` : '';
+  const bodyHtml = rowBHtml || detLine ? `<div class="pl-body">${rowBHtml}${detLine}</div>` : '';
+  return `<div class="pl vp-row${v.t === 'opt' ? ' opt' : ''}" data-fcat="vp" data-vp="${v.id}" data-vpd="${escH(d)}"><div class="pl-top"><div class="pic">${svgI('cam', '')}</div><div class="pl-hd-t"><h4>${escH(v.n)}</h4>${subHtml}</div>${dockHtml}</div>${bodyHtml}</div>`;
 }
 
 export function vpSection(dayKeys) {
@@ -1550,11 +1721,13 @@ function renderChecklistHtml() {
   return `<div class="sd ck-card">${renderChecklistInnerHtml()}</div>`;
 }
 
-export function renderGuide() {
+export function renderGuide(opts = {}) {
   clearPlacesFilterBar();
   const sheet = $('#sheet');
   if (sheet) sheet.dataset.stab = 'guide';
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.g === S.GTAB));
+  const wantAnim = opts.animateInd !== undefined ? Boolean(opts.animateInd) : Boolean(sheet && sheet.classList.contains('on'));
+  syncTabsInd(wantAnim);
   let h = '';
   let walletPublicBk = null;
   if (S.GTAB === 'chk') {
@@ -1601,6 +1774,7 @@ export async function openGuide(t = 'chk') {
   sheet.dataset.ctry = cc;
   sheet.dataset.stab = 'guide';
   setSheetTabs('guide');
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.g === S.GTAB));
   const gSub = S.TRIP
     ? `${escH(S.TRIP.titleLong || S.TRIP.titleShort)} · ${escH(S.TRIP.dates)}`
     : 'EuroTour · 7 стран · 20.01–08.02.2027';
@@ -1609,6 +1783,11 @@ export async function openGuide(t = 'chk') {
   sheet.classList.add('on');
   document.body.classList.add('sheet-open');
   sheet.setAttribute('aria-hidden', 'false');
+  syncTabsInd(false);
+  _openTabsRaf = requestAnimationFrame(() => {
+    _openTabsRaf = 0;
+    syncTabsInd(false);
+  });
 
   if (!D.guideLoaded) {
     const sbd = $('#sbody');
@@ -1623,7 +1802,7 @@ export async function openGuide(t = 'chk') {
     }
     if (seq !== _sheetSeq || tripSeq !== getTripSeq()) return;
   }
-  renderGuide();
+  renderGuide({ animateInd: false });
   if (S.GTAB === 'chk') pullChecklistSync();
 }
 
@@ -1639,6 +1818,8 @@ export function renderTab(opts = {}) {
   const sheet = $('#sheet');
   if (sheet) sheet.dataset.stab = S.SGUIDE ? 'guide' : S.stab;
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.t === S.stab));
+  const wantAnim = opts.animateInd !== undefined ? Boolean(opts.animateInd) : Boolean(sheet && sheet.classList.contains('on'));
+  syncTabsInd(wantAnim);
   let h = '';
   if (S.SDAY) {
     const dd = b.days.find(x => x.d === S.SDAY);
@@ -1874,6 +2055,7 @@ export async function openSheet(i, tab, dk, opts = {}) {
   if (homeBtn) homeBtn.style.display = dk ? 'none' : '';
   if (dk && S.stab === 'home') S.stab = 'days';
   sheet.dataset.stab = S.stab;
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.t === S.stab));
 
   const dd = S.SDAY && b.days.find(x => x.d === S.SDAY);
   const legIco = b.leg && b.leg.bus ? 'bus' : b.leg && b.leg.trn ? 'trn' : 'car';
@@ -1905,6 +2087,11 @@ export async function openSheet(i, tab, dk, opts = {}) {
   sheet.classList.add('on');
   document.body.classList.add('sheet-open');
   sheet.setAttribute('aria-hidden', 'false');
+  syncTabsInd(false);
+  _openTabsRaf = requestAnimationFrame(() => {
+    _openTabsRaf = 0;
+    syncTabsInd(false);
+  });
 
   if (!D.placesExtraLoaded || !D.guideLoaded || !D.viewpointsLoaded) {
     const sbd = $('#sbody');
@@ -1919,11 +2106,12 @@ export async function openSheet(i, tab, dk, opts = {}) {
       showToast('Часть данных не загрузилась — проверьте сеть', 3500);
     }
   }
-  renderTab(opts);
+  renderTab({ ...opts, animateInd: false });
 }
 
 export function closeSheet(opts = {}) {
   const keepSchedule = Boolean(opts && opts.keepSchedule);
+  cancelTabsIndRafs();
   clearPlacesFilterBar();
   restoreSheetStrip();
   if (!keepSchedule) {
@@ -1969,6 +2157,24 @@ export function initSheetEvents() {
   if (!_schEventsBound) {
     _schEventsBound = true;
     window.addEventListener('eurotour:schedule-cleared', handleExternalScheduleCleared);
+    window.addEventListener(
+      'resize',
+      () => {
+        const sh = $('#sheet');
+        if (!sh || !sh.classList.contains('on')) return;
+        syncTabsInd(false);
+        syncFilterInd($('#sheet > .pl-flt'), false);
+      },
+      { passive: true }
+    );
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        const sh = $('#sheet');
+        if (!sh || !sh.classList.contains('on')) return;
+        syncTabsInd(false);
+        syncFilterInd($('#sheet > .pl-flt'), false);
+      });
+    }
     const backGo = $('#schBackGo');
     const backX = $('#schBackX');
     if (backGo) {
@@ -2138,7 +2344,7 @@ export function initSheetEvents() {
       const fltBtn = e.target.closest('.pl-fchip[data-pflt]');
       if (!fltBtn) return;
       e.stopPropagation();
-      applyPlacesFilter(sbd, fltBtn.dataset.pflt);
+      applyPlacesFilter(sbd, fltBtn.dataset.pflt, { animateInd: true });
       if (sbd.scrollTop > 0) sbd.scrollTop = 0;
     });
 

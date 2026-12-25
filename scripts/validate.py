@@ -3997,8 +3997,15 @@ def validate_section_e(v: Validator) -> None:
             "E[v25]: js/ui-sheet.js must omit 'pl-tkt free' and obsolete .meta-site-gap while keeping .vp-det",
         )
         v.check(
-            bool(re.search(r'\$\{siteLnk\}<a class="mlk meta-gm"', sheet_clean)),
-            "E[v25]: js/ui-sheet.js must place Google Maps (.meta-gm) rightmost after siteLnk",
+            "pl-dock" in sheet_clean
+            and len(
+                re.findall(
+                    r'dockBtns\.push\(\s*`<a class="pl-dk is-gm"[^`]*`\s*\);\s*const dockHtml = `<span class="pl-dock">\$\{dockBtns\.join\(\'\'\)\}</span>`;',
+                    sheet_clean,
+                )
+            )
+            >= 2,
+            "E[v25]: js/ui-sheet.js must place Google Maps (.pl-dk.is-gm) rightmost inside .pl-dock in both plRow() and vpRow()",
         )
         v.check(
             '<div class="curb">' not in sheet_clean,
