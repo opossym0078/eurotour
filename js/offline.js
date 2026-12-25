@@ -3,6 +3,7 @@
 import { S, lsGet, lsSet, showToast } from './state.js';
 import { rtSegs, daySegs } from './geo.js';
 import { D, getTripCore } from './data.js';
+import { isVaultUnlocked } from './vault.js';
 
 const SWOK =
   'serviceWorker' in navigator &&
@@ -18,6 +19,14 @@ const BG_COOLDOWN_MS = 600000;
 const MANUAL_TILE_PACE_MS = 420;
 const MAX_CONSEC_FAIL = 5;
 
+const RESTORE_KEY = 'eurotour_restore_v1';
+const AUTO_GUARD_KEY = 'eurotour_auto_upd_guard';
+const AUTO_COOLDOWN_MS = 25000;
+const AUTO_WINDOW_MS = 300000;
+const AUTO_MAX_IN_WINDOW = 2;
+const AUTO_CHECK_MIN_MS = 180000;
+const AUTO_EARLY_BOOT_MS = 12000;
+
 const LIST_BY_TRIP = new Map();
 const IN_FLIGHT = new Set();
 let RUN = false;
@@ -31,6 +40,17 @@ let _offRunSeq = 0;
 let _offInited = false;
 let _bgTimer = null;
 let _bgCooldownUntil = 0;
+
+// Silent auto-update engine state (event-driven, zero polling)
+let _pendingAuto = null;
+let _autoTimer = null;
+let _autoTimerMode = null; // 'fast' | 'idle' | null
+let _autoTimerResume = false;
+let _bodyObs = null;
+let _focusOutBound = false;
+let _wasHidden = typeof document !== 'undefined' && !!document.hidden;
+let _lastAutoCheckMs = 0;
+let _autoCheckTimer = null;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -79,6 +99,208 @@ export function resetOfflineForTrip() {
   bytes = 0;
   fail = 0;
   updOff();
+  if (_pendingAuto) tryApplyPending('idle');
+}
+
+// ─── Silent Auto-Update Engine (zero polling, loop-proof, non-interruptive) ───
+
+function saveRestoreSnapshot() {
+  if (RUN && RUN_MODE === 'bg') stopBgQuietly();
+  try {
+    const snap = {
+      ts: Date.now(),
+      tripId: (S.TRIP && S.TRIP.id) || null,
+      day: S.DAY || null,
+      legm: S.LEGM || null,
+      legd: !!S.LEGD,
+      cur: S.cur || 0,
+      leg: !!S.LEG
+    };
+    sessionStorage.setItem(RESTORE_KEY, JSON.stringify(snap));
+  } catch (e) {}
+}
+
+function claimAutoReload(versionKey) {
+  try {
+    const now = Date.now();
+    let st = null;
+    const raw = sessionStorage.getItem(AUTO_GUARD_KEY);
+    if (raw) {
+      try {
+        st = JSON.parse(raw);
+      } catch (e) {
+        st = null;
+      }
+    }
+    const lastTs = st && typeof st.lastTs === 'number' ? st.lastTs : 0;
+    const lastKey = st && typeof st.lastKey === 'string' ? st.lastKey : '';
+    const recentTs = Array.isArray(st && st.recentTs)
+      ? st.recentTs.filter(t => typeof t === 'number' && now - t >= 0 && now - t < AUTO_WINDOW_MS)
+      : [];
+
+    if (lastKey && versionKey && lastKey === versionKey) return false;
+    if (lastTs > 0 && now - lastTs < AUTO_COOLDOWN_MS) return false;
+    if (recentTs.length >= AUTO_MAX_IN_WINDOW) return false;
+
+    recentTs.push(now);
+    sessionStorage.setItem(
+      AUTO_GUARD_KEY,
+      JSON.stringify({ lastTs: now, lastKey: String(versionKey || ''), recentTs })
+    );
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function isCriticalBusy(isNativeOta) {
+  const body = document.body;
+  if (body && body.classList.contains('vault-open')) return true;
+  if (S.SGUIDE && S.GTAB === 'bk' && isVaultUnlocked()) return true;
+  const ae = document.activeElement;
+  if (ae) {
+    const tag = ae.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ae.isContentEditable) return true;
+  }
+  if (RUN && RUN_MODE === 'manual') return true;
+  if (!isNativeOta && navigator.onLine === false) return true;
+  return false;
+}
+
+function isReadingBusy() {
+  const body = document.body;
+  if (!body) return false;
+  return (
+    body.classList.contains('sheet-open') ||
+    body.classList.contains('pop-open') ||
+    body.classList.contains('map-moving')
+  );
+}
+
+function onAutoFocusOut() {
+  if (!_pendingAuto) return;
+  setTimeout(() => {
+    if (_pendingAuto) tryApplyPending('idle');
+  }, 0);
+}
+
+function stopAutoWatchers() {
+  clearTimeout(_autoTimer);
+  _autoTimer = null;
+  _autoTimerMode = null;
+  _autoTimerResume = false;
+  if (_bodyObs) {
+    _bodyObs.disconnect();
+    _bodyObs = null;
+  }
+  if (_focusOutBound) {
+    document.removeEventListener('focusout', onAutoFocusOut, true);
+    _focusOutBound = false;
+  }
+}
+
+function ensureAutoWatchers() {
+  if (!_pendingAuto) return;
+  if (!_bodyObs && typeof MutationObserver !== 'undefined' && document.body) {
+    _bodyObs = new MutationObserver(() => {
+      if (_pendingAuto) tryApplyPending('idle');
+    });
+    _bodyObs.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  }
+  if (!_focusOutBound) {
+    document.addEventListener('focusout', onAutoFocusOut, true);
+    _focusOutBound = true;
+  }
+}
+
+function executePendingAuto(job) {
+  if (!_pendingAuto || _pendingAuto !== job) return;
+  stopAutoWatchers();
+  _pendingAuto = null;
+  const { key, applyFn } = job;
+  if (!claimAutoReload(key)) {
+    showToast(
+      'Доступно обновление',
+      12000,
+      () => {
+        saveRestoreSnapshot();
+        applyFn();
+      },
+      'Обновить'
+    );
+    return;
+  }
+  saveRestoreSnapshot();
+  applyFn();
+}
+
+function tryApplyPending(reason = 'idle') {
+  const job = _pendingAuto;
+  if (!job) return;
+  if (document.hidden || isCriticalBusy(job.isNativeOta)) {
+    clearTimeout(_autoTimer);
+    _autoTimer = null;
+    _autoTimerMode = null;
+    _autoTimerResume = false;
+    return;
+  }
+
+  const isResume = reason === 'resume';
+  const isEarlyReady =
+    reason === 'ready' &&
+    typeof performance !== 'undefined' &&
+    performance.now() < AUTO_EARLY_BOOT_MS &&
+    !isReadingBusy();
+
+  if (isResume || isEarlyReady) {
+    if (_autoTimer && _autoTimerMode === 'fast' && (!isResume || _autoTimerResume)) return;
+    clearTimeout(_autoTimer);
+    _autoTimerMode = 'fast';
+    _autoTimerResume = isResume;
+    _autoTimer = setTimeout(() => {
+      _autoTimer = null;
+      _autoTimerMode = null;
+      _autoTimerResume = false;
+      if (_pendingAuto !== job || document.hidden) return;
+      if (isCriticalBusy(job.isNativeOta)) return;
+      if (!isResume && isReadingBusy()) return;
+      executePendingAuto(job);
+    }, 180);
+    return;
+  }
+
+  if (!isReadingBusy()) {
+    if (_autoTimer) return;
+    _autoTimerMode = 'idle';
+    _autoTimerResume = false;
+    _autoTimer = setTimeout(() => {
+      _autoTimer = null;
+      _autoTimerMode = null;
+      _autoTimerResume = false;
+      if (_pendingAuto !== job || document.hidden) return;
+      if (isCriticalBusy(job.isNativeOta) || isReadingBusy()) return;
+      executePendingAuto(job);
+    }, 700);
+    return;
+  }
+
+  if (_autoTimer && !_autoTimerResume) {
+    clearTimeout(_autoTimer);
+    _autoTimer = null;
+    _autoTimerMode = null;
+  }
+}
+
+function queueAutoUpdate({ key, isNativeOta, applyFn }) {
+  if (!key || typeof applyFn !== 'function') return;
+  if (_pendingAuto && _pendingAuto.key === key) return;
+  clearTimeout(_autoTimer);
+  _autoTimer = null;
+  _autoTimerMode = null;
+  _autoTimerResume = false;
+  _pendingAuto = { key, isNativeOta: !!isNativeOta, applyFn };
+  ensureAutoWatchers();
+  tryApplyPending('ready');
 }
 
 const isNativeApp = () => !!window.EurotourApp || /EurotourApp/.test(navigator.userAgent);
@@ -412,6 +634,7 @@ async function startOffRun(tripId, mode) {
         RUN_MODE = null;
         updOff();
         if (!isBg) showToast('Не удалось открыть хранилище кэша', 4000);
+        if (_pendingAuto) tryApplyPending('idle');
       }
       return;
     }
@@ -594,6 +817,7 @@ async function startOffRun(tripId, mode) {
   RUN_TRIP_ID = null;
   RUN_MODE = null;
   updOff();
+  if (!isBg && _pendingAuto) tryApplyPending('idle');
 
   if (isBg) {
     if (full) scheduleBgPreload(2500);
@@ -627,6 +851,7 @@ export async function offToggle(tripId = null) {
     persistActiveRun(meta, L.length || (readOffState(meta) && readOffState(meta).n) || 0, st, true, false);
     updOff();
     showToast('Сохранение приостановлено', 3200);
+    if (_pendingAuto) tryApplyPending('idle');
     return;
   }
 
@@ -650,6 +875,35 @@ export function initOffline() {
   _offInited = true;
 
   const native = isNativeApp();
+  let swReg = null;
+  _lastAutoCheckMs = navigator.onLine === false ? 0 : Date.now();
+  _wasHidden = !!document.hidden;
+
+  const triggerAutoCheck = () => {
+    if (document.hidden || navigator.onLine === false) return;
+    if (document.body && document.body.classList.contains('map-moving')) return;
+    const now = Date.now();
+    if (now - _lastAutoCheckMs < AUTO_CHECK_MIN_MS) return;
+    _lastAutoCheckMs = now;
+    if (native) {
+      try {
+        if (window.EurotourApp && typeof window.EurotourApp.checkUpdate === 'function') {
+          window.EurotourApp.checkUpdate();
+        }
+      } catch (e) {}
+    } else if (swReg && typeof swReg.update === 'function') {
+      swReg.update().catch(() => {});
+    }
+  };
+
+  const scheduleAutoCheck = () => {
+    clearTimeout(_autoCheckTimer);
+    _autoCheckTimer = setTimeout(() => {
+      _autoCheckTimer = null;
+      triggerAutoCheck();
+    }, 1500);
+  };
+
   if (native) {
     // Inside Android EurotourApp, MainActivity serves files directly from local disk/OTA
     // and caches map tiles in native files/tiles/. Remove any legacy SW from older APKs
@@ -673,7 +927,7 @@ export function initOffline() {
         .catch(() => {});
     }
 
-    let otaPromptKey = null;
+    let apkHandledKey = null;
     const showNativeUpdate = raw => {
       if (!raw) return;
       let info = raw;
@@ -685,24 +939,24 @@ export function initOffline() {
         }
       }
       if (!info || !info.type) return;
-      const key = `${info.type}:${info.build || info.nativeVersion || ''}`;
-      if (otaPromptKey === key) return;
-      otaPromptKey = key;
       const app = window.EurotourApp;
       if (info.type === 'ota' && app && typeof app.applyUpdate === 'function') {
-        showToast(
-          'Доступно обновление',
-          15000,
-          () => {
+        const key = 'ota:' + (info.build || '') + ':' + (info.shell || '');
+        queueAutoUpdate({
+          key,
+          isNativeOta: true,
+          applyFn: () => {
             try {
-              app.applyUpdate();
+              window.EurotourApp.applyUpdate();
             } catch (e) {
               location.reload();
             }
-          },
-          'Обновить'
-        );
+          }
+        });
       } else if (info.type === 'apk' && info.url) {
+        const key = `apk:${info.nativeVersion || ''}`;
+        if (apkHandledKey === key) return;
+        apkHandledKey = key;
         showToast(
           'Новая сборка APK',
           15000,
@@ -726,46 +980,75 @@ export function initOffline() {
     } catch (e) {}
   } else if (SWOK) {
     const hadController = !!navigator.serviceWorker.controller;
-    let prompted = false;
-    const promptReload = () => {
-      if (prompted) return;
-      prompted = true;
-      showToast('Доступна новая версия', 12000, () => location.reload(), 'Обновить');
+    let swQueuedKey = null;
+    const onSwUpdate = version => {
+      if (!hadController) return;
+      const ver = typeof version === 'string' ? version.trim() : '';
+      const key = 'sw:' + (ver || 'ctrl');
+      if (swQueuedKey === key) return;
+      if (swQueuedKey && !ver) return;
+      if (ver && swQueuedKey === 'sw:ctrl' && _pendingAuto && _pendingAuto.key === 'sw:ctrl') {
+        swQueuedKey = key;
+        _pendingAuto.key = key;
+        return;
+      }
+      swQueuedKey = key;
+      queueAutoUpdate({
+        key,
+        isNativeOta: false,
+        applyFn: () => location.reload()
+      });
     };
+    navigator.serviceWorker.addEventListener('message', e => {
+      if (e && e.data && e.data.type === 'SW_ACTIVATED') {
+        onSwUpdate(e.data.version);
+      }
+    });
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (hadController) promptReload();
+      onSwUpdate('');
     });
     navigator.serviceWorker
       .register('./sw.js', { updateViaCache: 'none' })
       .then(reg => {
-        reg.addEventListener('updatefound', () => {
-          const nw = reg.installing;
-          if (!nw) return;
-          nw.addEventListener('statechange', () => {
-            if (nw.state === 'activated' && hadController) promptReload();
-          });
-        });
+        swReg = reg;
       })
       .catch(() => {});
   }
 
-  // Lifecycle hooks for safe background preloading
+  // Lifecycle hooks for safe background preloading & silent auto-update
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+      _wasHidden = true;
+      clearTimeout(_autoTimer);
+      _autoTimer = null;
+      _autoTimerMode = null;
+      _autoTimerResume = false;
+      clearTimeout(_autoCheckTimer);
+      _autoCheckTimer = null;
       clearTimeout(_bgTimer);
       _bgTimer = null;
       if (RUN && RUN_MODE === 'bg') stopBgQuietly();
     } else {
+      const resumed = _wasHidden;
+      _wasHidden = false;
+      if (resumed) {
+        if (_pendingAuto) tryApplyPending('resume');
+        scheduleAutoCheck();
+      }
       scheduleBgPreload(2500);
     }
   });
   addEventListener('offline', () => {
+    clearTimeout(_autoCheckTimer);
+    _autoCheckTimer = null;
     clearTimeout(_bgTimer);
     _bgTimer = null;
     if (RUN && RUN_MODE === 'bg') stopBgQuietly();
   });
   addEventListener('online', () => {
     _bgCooldownUntil = 0;
+    if (_pendingAuto) tryApplyPending('idle');
+    scheduleAutoCheck();
     scheduleBgPreload(2500);
   });
 

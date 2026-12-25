@@ -717,7 +717,29 @@ const FALLBACK_TRIP = {
   singleBase: false
 };
 
+const RESTORE_KEY = 'eurotour_restore_v1';
+
+function consumeRestoreSnapshot() {
+  try {
+    const raw = sessionStorage.getItem(RESTORE_KEY);
+    if (!raw) return null;
+    sessionStorage.removeItem(RESTORE_KEY);
+    const snap = JSON.parse(raw);
+    if (!snap || typeof snap !== 'object') return null;
+    if (typeof snap.ts !== 'number' || !Number.isFinite(snap.ts)) return null;
+    const age = Date.now() - snap.ts;
+    if (age < -5000 || age >= 15000) return null;
+    return snap;
+  } catch (e) {
+    return null;
+  }
+}
+
 async function boot() {
+  const go = new URLSearchParams(location.search).get('go');
+  const rawRestore = consumeRestoreSnapshot();
+  const restoreSnap = go ? null : rawRestore;
+
   let trips = [];
   try {
     trips = await loadTripsRegistry();
@@ -731,7 +753,9 @@ async function boot() {
   const auto = resolveAutoTrip(trips);
   S.ACTIVE_TODAY_TRIP = auto.activeTrip;
   S.ACTIVE_TODAY_KEY = auto.activeDayKey;
-  const initialTrip = auto.trip || trips[0];
+  const restoredTrip =
+    restoreSnap && restoreSnap.tripId ? trips.find(t => t.id === restoreSnap.tripId) : null;
+  const initialTrip = (!auto.forced && restoredTrip) || auto.trip || trips[0];
   const bootSeq = bumpTripSeq(initialTrip.id);
   setActiveTripState(initialTrip, trips);
   setCtry(initialTrip.cc || 'fr');
@@ -806,7 +830,37 @@ async function boot() {
   initInteractions();
   initResizeSync();
 
-  if (TODAY && D.DAYPLAN[TODAY]) {
+  const canRestoreView =
+    !!restoreSnap && (!restoreSnap.tripId || restoreSnap.tripId === initialTrip.id);
+
+  if (canRestoreView) {
+    if (restoreSnap.day && D.DAYPLAN && D.DAYPLAN[restoreSnap.day]) {
+      const bIdx = D.DAYPLAN[restoreSnap.day].b;
+      if (typeof bIdx === 'number' && bIdx >= 0 && bIdx < D.B.length) {
+        focus(bIdx + 1, false);
+      }
+      selectDay(restoreSnap.day, false);
+    } else if (
+      typeof restoreSnap.legm === 'number' &&
+      restoreSnap.legm >= 1 &&
+      restoreSnap.legm <= D.B.length &&
+      !isSingleBase()
+    ) {
+      openLeg(restoreSnap.legm, false, !!restoreSnap.legd);
+    } else if (
+      typeof restoreSnap.cur === 'number' &&
+      restoreSnap.cur > 0 &&
+      restoreSnap.cur <= D.B.length
+    ) {
+      focus(restoreSnap.cur, false, !!restoreSnap.leg);
+      toCard(restoreSnap.cur, false);
+    } else {
+      focus(0, false);
+      if (trips.length > 1) {
+        scrollRailToTrip(initialTrip.id, { smooth: false });
+      }
+    }
+  } else if (TODAY && D.DAYPLAN[TODAY]) {
     const ti = D.B.map((b, i) => (b.days.some(d => d.d === TODAY) ? i : -1))
       .filter(i => i >= 0)
       .pop();
@@ -833,7 +887,6 @@ async function boot() {
   });
 
   // Handle manifest / deep-link shortcuts (?go=today, ?go=book)
-  const go = new URLSearchParams(location.search).get('go');
   if (go) {
     setTimeout(() => {
       try {

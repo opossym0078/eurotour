@@ -1,5 +1,5 @@
-// Eurotour · офлайн-режим (atomic shell v99 + strict cache-first tiles)
-const V = 'eurotour-shell-v99';
+// Eurotour · офлайн-режим (atomic shell v100 + strict cache-first tiles)
+const V = 'eurotour-shell-v100';
 const PRE = 'tiles-pre';
 const RT = 'tiles-rt';
 const MAX_RT = 1500;
@@ -110,6 +110,10 @@ self.addEventListener('activate', e => {
         .map(k => caches.delete(k))
     );
     await self.clients.claim();
+    const cl = await self.clients.matchAll({ type: 'window' });
+    cl.forEach(w => {
+      try { w.postMessage({ type: 'SW_ACTIVATED', version: V }); } catch (_) {}
+    });
   })());
 });
 
