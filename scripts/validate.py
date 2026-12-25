@@ -1471,7 +1471,7 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                 v.check(in_bbox(pll), f"C[{trip_id}]: Place {pname!r} ll out of bbox: {pll}")
 
     if is_eurotour:
-        v.check(len(all_places) == 165, f"C[{trip_id}]: Expected 165 unique places in B, got {len(all_places)}")
+        v.check(len(all_places) == 168, f"C[{trip_id}]: Expected 168 unique places in B, got {len(all_places)}")
     elif is_istanbul:
         v.check(len(all_places) == 36, f"C[{trip_id}]: Expected 36 unique places in B, got {len(all_places)}")
     else:
@@ -1574,7 +1574,7 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                     f"D[G6][{trip_id}]: VIEWPOINTS[{d}] ({vid}) must NOT contain drn/drn_t keys",
                 )
         if is_eurotour:
-            v.check(vp_total == 38, f"C[{trip_id}]: Expected 38 viewpoints total, got {vp_total}")
+            v.check(vp_total == 37, f"C[{trip_id}]: Expected 37 viewpoints total, got {vp_total}")
         elif is_istanbul:
             v.check(vp_total == 15, f"C[{trip_id}]: Expected 15 viewpoints total, got {vp_total}")
         else:
