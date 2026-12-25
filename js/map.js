@@ -1241,36 +1241,56 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
   const matchedSet = new Set(matched);
   const liftKeepSet = new Set();
   const liftEndKeepSet = new Set();
+  const pkKeepSet = new Set();
   if (legTi && _activeRouteCtx && _activeRouteCtx.plan && Array.isArray(_activeRouteCtx.plan.steps)) {
     const sa = Math.min(legTi[0], legTi[1]);
     const sb = Math.max(legTi[0], legTi[1]);
     const activeLiftIdxs = new Set();
     const activeLiftEps = [];
+    const activeStepEps = [];
     const planSteps = _activeRouteCtx.plan.steps;
     for (let i = 0; i < planSteps.length; i++) {
       const st = planSteps[i];
-      if (st.stepIdx < sa || st.stepIdx > sb || st.refType !== 'l') continue;
-      activeLiftIdxs.add(st.refIdx);
+      if (st.stepIdx < sa || st.stepIdx > sb) continue;
+      let epA = null;
+      let epB = null;
       if (Array.isArray(st.raw) && st.raw.length >= 2) {
         const lo = Math.max(0, Math.min(st.raw.length - 1, st.lo));
         const hi = Math.max(0, Math.min(st.raw.length - 1, st.hi));
-        activeLiftEps.push(st.raw[lo], st.raw[hi]);
+        epA = st.raw[lo];
+        epB = st.raw[hi];
+        activeStepEps.push(epA, epB);
+      }
+      if (st.refType === 'l') {
+        activeLiftIdxs.add(st.refIdx);
+        if (epA && epB) activeLiftEps.push(epA, epB);
       }
     }
-    if (activeLiftIdxs.size) {
+    if (activeLiftIdxs.size || activeStepEps.length) {
       for (let i = 0; i < allMarkers.length; i++) {
         const m = allMarkers[i];
         if (matchedSet.has(m)) continue;
-        if (m._liftIdx != null && activeLiftIdxs.has(m._liftIdx)) {
+        if (activeLiftIdxs.size && m._liftIdx != null && activeLiftIdxs.has(m._liftIdx)) {
           liftKeepSet.add(m);
           if (m._isLiftEnd) liftEndKeepSet.add(m);
-        } else if (m._isXfer && activeLiftEps.length && typeof m.getLatLng === 'function') {
+        } else if (activeLiftIdxs.size && m._isXfer && activeLiftEps.length && typeof m.getLatLng === 'function') {
           const mll = m.getLatLng();
           if (mll) {
             const pt = [mll.lat, mll.lng];
             for (let j = 0; j < activeLiftEps.length; j++) {
               if (hv(pt, activeLiftEps[j]) <= 0.08) {
                 liftKeepSet.add(m);
+                break;
+              }
+            }
+          }
+        } else if (m._isPk && activeStepEps.length && typeof m.getLatLng === 'function') {
+          const mll = m.getLatLng();
+          if (mll) {
+            const pt = [mll.lat, mll.lng];
+            for (let j = 0; j < activeStepEps.length; j++) {
+              if (hv(pt, activeStepEps[j]) <= 0.08) {
+                pkKeepSet.add(m);
                 break;
               }
             }
@@ -1307,7 +1327,7 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
           tel.classList.add('mk-sch-hi');
           touchedEls.add(tel);
         }
-      } else if (liftKeepSet.has(m)) {
+      } else if (liftKeepSet.has(m) || pkKeepSet.has(m)) {
         el.classList.remove('mk-wait', 'mk-pop', 'mk-sch-hi', 'mk-sch-dim');
         touchedEls.add(el);
         if (tel) {
@@ -3802,6 +3822,7 @@ export function renderDay(anim = true) {
         }),
         zIndexOffset: 900
       }).addTo(lyrSights);
+      m._isPk = true;
       m.on('click', e => {
         L.DomEvent.stop(e);
         showPop({
@@ -4042,6 +4063,7 @@ export function renderDay(anim = true) {
         }),
         zIndexOffset: 900
       }).addTo(lyrSights);
+      m._isPk = true;
       m.on('click', e => {
         L.DomEvent.stop(e);
         showPop({
@@ -4106,6 +4128,7 @@ export function renderDay(anim = true) {
       }),
       zIndexOffset: 900
     }).addTo(lyrSights);
+    m._isPk = true;
     m.on('click', e => {
       L.DomEvent.stop(e);
       showPop({
