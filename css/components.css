@@ -1511,25 +1511,17 @@ html[data-theme=dark] #pop .pop-more-ch {
 }
 
 #pop .pop-acts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 7px;
   margin: 0;
   padding: 0;
   border-top: 0;
 }
-#pop .pop-acts[data-n="1"] {
-  grid-template-columns: 1fr;
-}
-#pop .pop-acts[data-n="2"],
-#pop .pop-acts[data-n="3"],
-#pop .pop-acts[data-n="4"] {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-#pop .pop-acts[data-n="3"] > .pop-btn-p {
-  grid-column: 1 / -1;
-}
 #pop .pop-btn {
+  flex: 0 0 calc(50% - 3.5px);
+  max-width: calc(50% - 3.5px);
   min-width: 0;
   height: 36px;
   padding: 0 12px;
@@ -1687,6 +1679,100 @@ html[data-theme=dark] .sbody::-webkit-scrollbar-thumb {
 html[data-theme=dark] .sbody a:not(.btn),
 html[data-theme=dark] .pl a:not(.btn) {
   color: var(--btn-txt-dark);
+}
+
+/* Sticky category filter bar in Places tab (.pl-flt / .pl-fchip) */
+.pl-flt {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  margin: 0 -16px 8px;
+  padding: 7px 14px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  background: #fcfaf9;
+  border-bottom: 1px solid var(--line);
+}
+.pl-flt::-webkit-scrollbar {
+  display: none;
+}
+html[data-theme=dark] .pl-flt {
+  background: #1c1918;
+}
+.pl-fchip {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--m3-tile);
+  color: var(--color-neutral-800);
+  font: 600 11.5px/1 var(--font-heading);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  cursor: pointer;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color .15s, border-color .15s, color .15s, transform .14s cubic-bezier(.2, 0, 0, 1);
+}
+.pl-fchip svg {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+  display: block;
+  margin: 0;
+}
+.pl-fcnt {
+  font-style: normal;
+  font-size: 10.5px;
+  opacity: .68;
+  font-variant-numeric: tabular-nums;
+}
+.pl-fchip:not(.on):hover {
+  background: var(--color-neutral-200);
+  color: var(--color-neutral-900);
+}
+html[data-theme=dark] .pl-fchip:not(.on) {
+  background: var(--m3-tile);
+  color: var(--color-neutral-800);
+  border-color: var(--line);
+}
+html[data-theme=dark] .pl-fchip:not(.on):hover {
+  background: rgba(58, 53, 49, .96);
+  color: var(--color-neutral-900);
+}
+.pl-fchip:active {
+  transform: scale(.96);
+}
+.pl-fchip.on {
+  background: var(--color-accent-500);
+  border-color: transparent;
+  color: #fff;
+}
+.pl-fchip.on .pl-fcnt {
+  opacity: .82;
+}
+html[data-theme=dark] #sheet[data-ctry=hu] .pl-fchip.on,
+html[data-theme=dark][data-ctry=hu] #sheet:not([data-ctry]) .pl-fchip.on {
+  color: #141210;
+}
+.pl[hidden],
+.kd[hidden],
+.grp[hidden] {
+  display: none;
+}
+.grp.pl-first {
+  margin-top: 0;
+  padding-top: 6px;
+}
+.kd.pl-first {
+  padding-top: 4px;
 }
 
 /* Sheet place & viewpoint list cards (Variant D · .pl, .vp-row) */
@@ -3422,11 +3508,11 @@ html[data-theme=dark] #schBack .schb-x:hover {
   #pop .pop-more-body.pop-more-open .pop-rt,
   #pop .pop-more-body.pop-more-open .pop-rn,
   #schBack.on { animation: none; }
-  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .elv-back, .elv-modes, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .pl, .pl .meta .mlk, .pl .meta .pl-pk, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-cpill, .sr-cpill svg, .sr-t .pc, .chk[data-sp], #schBack .schb-go, #schBack .schb-x, .ck-sync { transition: none; }
+  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .elv-back, .elv-modes, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .pl-fchip, .pl, .pl .meta .mlk, .pl .meta .pl-pk, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-cpill, .sr-cpill svg, .sr-t .pc, .chk[data-sp], #schBack .schb-go, #schBack .schb-x, .ck-sync { transition: none; }
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  #top, .trip-peek, .trip-menu, .card2, #pop > .pop-in, #gps, #sheet, #schBack {
+  #top, .trip-peek, .trip-menu, .card2, #pop > .pop-in, #gps, #sheet, #schBack, .pl-flt {
     background: var(--color-bg);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -3434,7 +3520,7 @@ html[data-theme=dark] #schBack .schb-x:hover {
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  #top, .trip-peek, .trip-menu, .card2, #pop > .pop-in, #gps, #sheet, #schBack {
+  #top, .trip-peek, .trip-menu, .card2, #pop > .pop-in, #gps, #sheet, #schBack, .pl-flt {
     background: var(--color-bg);
   }
 }

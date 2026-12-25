@@ -75,12 +75,20 @@ import {
 
 const GTABS = ['chk', 'ref', 'bk'];
 const TABS = ['pl', 'days', 'home'];
+const PL_FILTER_CATS = [
+  ['loc', 'Локации', 'lmk'],
+  ['food', 'Еда', 'fod'],
+  ['cof', 'Кофе', 'cof'],
+  ['vp', 'Фототочки', 'cam']
+];
 
 let _PIDX = null;
 const _PIDX_BY_BASE = new Map();
 let _sheetSeq = 0;
 let _sheetPopTimer = null;
 let _sheetStripActive = false;
+let _plFilter = 'all';
+let _plFilterCtx = '';
 let _schRows = [];
 let _schActiveEl = null;
 let _schPinnedEl = null;
@@ -296,6 +304,8 @@ export function resetSheetCache() {
   _PIDX = null;
   _PIDX_BY_BASE.clear();
   _sheetStripActive = false;
+  _plFilter = 'all';
+  _plFilterCtx = '';
   ++_sheetSeq;
   closeSheet();
 }
@@ -309,6 +319,8 @@ export function wSwipe(el, fn) {
     'wheel',
     e => {
       if (e.ctrlKey || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+      const flt = e.target && e.target.closest ? e.target.closest('.pl-flt') : null;
+      if (flt && flt.scrollWidth > flt.clientWidth + 1) return;
       e.preventDefault();
       if (Date.now() < lock) return;
       acc += e.deltaX;
@@ -600,7 +612,10 @@ function setSheetTabs(mode) {
 function animateSheetBody() {
   const sbd = $('#sbody');
   if (!sbd) return;
-  [...sbd.children].slice(0, 16).forEach((c, i) => animateEl(c, i * 18));
+  [...sbd.children]
+    .filter(c => !c.hidden && !c.classList.contains('pl-flt'))
+    .slice(0, 16)
+    .forEach((c, i) => animateEl(c, i * 18));
 }
 
 const WA_CTX_RE = /\b(?:whatsapp|wa)\s*[:(]?\s*$/i;
@@ -1142,6 +1157,116 @@ const fmtChipLabel = s =>
     .replace(/\s*\/\s*2\b/g, ' на двоих')
     .replace(/^в\s+пассе\s+/i, 'Пасс ');
 
+function placeFilterCat(ic) {
+  if (ic === 'fod') return 'food';
+  if (ic === 'cof') return 'cof';
+  if (ic === 'cam') return 'vp';
+  return 'loc';
+}
+
+function applyPlacesFilter(sbd, cat) {
+  if (!sbd) return;
+  const cards = [...sbd.querySelectorAll('.pl[data-fcat]')];
+  let next = cat || 'all';
+  if (next !== 'all' && !cards.some(el => el.dataset.fcat === next)) {
+    next = 'all';
+  }
+  _plFilter = next;
+
+  sbd.querySelectorAll('.pl-fchip[data-pflt]').forEach(btn => {
+    const isOn = btn.dataset.pflt === next;
+    btn.classList.toggle('on', isOn);
+    btn.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+  });
+
+  for (const el of cards) {
+    el.hidden = next !== 'all' && el.dataset.fcat !== next;
+  }
+
+  let curGrp = null;
+  let grpHasVis = false;
+  let grpHasAny = false;
+  let curKd = null;
+  let kdHasVis = false;
+  let kdHasAny = false;
+
+  const flushKd = () => {
+    if (curKd) curKd.hidden = kdHasAny && !kdHasVis;
+    curKd = null;
+    kdHasVis = false;
+    kdHasAny = false;
+  };
+
+  const flushGrp = () => {
+    flushKd();
+    if (curGrp) curGrp.hidden = grpHasAny && !grpHasVis;
+    curGrp = null;
+    grpHasVis = false;
+    grpHasAny = false;
+  };
+
+  for (const child of sbd.children) {
+    if (child.classList.contains('pl-flt')) continue;
+    child.classList.remove('pl-first');
+    if (child.classList.contains('grp')) {
+      flushGrp();
+      curGrp = child;
+    } else if (child.classList.contains('kd')) {
+      flushKd();
+      curKd = child;
+    } else if (child.classList.contains('pl')) {
+      const vis = !child.hidden;
+      if (curKd) {
+        kdHasAny = true;
+        if (vis) kdHasVis = true;
+      }
+      if (curGrp) {
+        grpHasAny = true;
+        if (vis) grpHasVis = true;
+      }
+    }
+  }
+  flushGrp();
+
+  for (const child of sbd.children) {
+    if (child.classList.contains('pl-flt') || child.hidden) continue;
+    child.classList.add('pl-first');
+    break;
+  }
+}
+
+function mountPlacesFilterBar(sbd) {
+  if (!sbd) return;
+  const cards = sbd.querySelectorAll('.pl[data-fcat]');
+  const counts = { loc: 0, food: 0, cof: 0, vp: 0 };
+  for (const el of cards) {
+    const c = el.dataset.fcat;
+    if (Object.prototype.hasOwnProperty.call(counts, c)) counts[c]++;
+  }
+  const nonEmpty = PL_FILTER_CATS.filter(([id]) => counts[id] > 0);
+  if (nonEmpty.length < 2) {
+    _plFilter = 'all';
+    return;
+  }
+  if (_plFilter !== 'all' && !counts[_plFilter]) {
+    _plFilter = 'all';
+  }
+  const total = cards.length;
+  const chip = (id, label, ico, cnt) => {
+    const active = _plFilter === id;
+    const icoHtml = ico ? svgI(ico, '') : '';
+    return `<button type="button" class="pl-fchip${active ? ' on' : ''}" data-pflt="${id}" aria-pressed="${active ? 'true' : 'false'}">${icoHtml}<span>${label}</span><i class="pl-fcnt">${cnt}</i></button>`;
+  };
+  const chipsHtml =
+    chip('all', 'Все', '', total) +
+    nonEmpty.map(([id, label, ico]) => chip(id, label, ico, counts[id])).join('');
+  sbd.insertAdjacentHTML(
+    'afterbegin',
+    `<div class="pl-flt" role="toolbar" aria-label="Фильтр мест">${chipsHtml}</div>`
+  );
+  applyPlacesFilter(sbd, _plFilter);
+}
+
 export function plRow(s, j, bi, opts = {}) {
   const hideDate = Boolean(opts && opts.hideDate);
   const isFood = s[3] === 'fod' || s[3] === 'cof';
@@ -1215,7 +1340,7 @@ export function plRow(s, j, bi, opts = {}) {
   const subSep = dateHtml && kHtml ? '<span class="pl-sep" aria-hidden="true">·</span>' : '';
   const subHtml = dateHtml || kHtml ? `<div class="pl-sub">${dateHtml}${subSep}${kHtml}</div>` : '';
   const descHtml = desc ? `<p class="pl-desc">${desc}</p>` : '';
-  return `<div class="pl${isFood ? ' is-food' : ''}" data-j="${j}"${bi != null ? ` data-b="${bi}"` : ''}><div class="pl-top"><div class="pic">${svgI(s[3], '')}</div><div class="pl-hd-t"><h4>${escH(nm(s[0]))}</h4>${subHtml}</div>${chip}</div><div class="pl-body">${descHtml}<div class="meta">${pkTag}<span class="meta-links">${menuLnk}${siteLnk}<a class="mlk meta-gm" href="${escAttr(gm(s))}" target="_blank" rel="noopener">${svgI('pin', '')}Google Maps</a></span></div></div></div>`;
+  return `<div class="pl${isFood ? ' is-food' : ''}" data-fcat="${placeFilterCat(s[3])}" data-j="${j}"${bi != null ? ` data-b="${bi}"` : ''}><div class="pl-top"><div class="pic">${svgI(s[3], '')}</div><div class="pl-hd-t"><h4>${escH(nm(s[0]))}</h4>${subHtml}</div>${chip}</div><div class="pl-body">${descHtml}<div class="meta">${pkTag}<span class="meta-links">${menuLnk}${siteLnk}<a class="mlk meta-gm" href="${escAttr(gm(s))}" target="_blank" rel="noopener">${svgI('pin', '')}Google Maps</a></span></div></div></div>`;
 }
 
 function withKinds(rows, i, opts = {}) {
@@ -1307,7 +1432,7 @@ export function vpRow(v, d, showDay) {
   const subSep = dateHtml && kHtml ? '<span class="pl-sep" aria-hidden="true">·</span>' : '';
   const subHtml = dateHtml || kHtml ? `<div class="pl-sub">${dateHtml}${subSep}${kHtml}</div>` : '';
   const detLine = v.det ? `<div class="vp-det">${escH(v.det)}</div>` : '';
-  return `<div class="pl vp-row${v.t === 'opt' ? ' opt' : ''}" data-vp="${v.id}" data-vpd="${escH(d)}"><div class="pl-top"><div class="pic">${svgI('cam', '')}</div><div class="pl-hd-t"><h4>${escH(v.n)}</h4>${subHtml}</div>${chip}</div><div class="pl-body"><p class="pl-desc">${escH(v.cam)}</p>${detLine}<div class="meta">${pkTag}<span class="meta-links">${pkLnk}${siteLnk}<a class="mlk meta-gm" href="${escAttr(vpMapUrl(v))}" target="_blank" rel="noopener">${svgI('pin', '')}Google Maps</a></span></div></div></div>`;
+  return `<div class="pl vp-row${v.t === 'opt' ? ' opt' : ''}" data-fcat="vp" data-vp="${v.id}" data-vpd="${escH(d)}"><div class="pl-top"><div class="pic">${svgI('cam', '')}</div><div class="pl-hd-t"><h4>${escH(v.n)}</h4>${subHtml}</div>${chip}</div><div class="pl-body"><p class="pl-desc">${escH(v.cam)}</p>${detLine}<div class="meta">${pkTag}<span class="meta-links">${pkLnk}${siteLnk}<a class="mlk meta-gm" href="${escAttr(vpMapUrl(v))}" target="_blank" rel="noopener">${svgI('pin', '')}Google Maps</a></span></div></div></div>`;
 }
 
 export function vpSection(dayKeys) {
@@ -1477,6 +1602,11 @@ export async function openGuide(t = 'chk') {
 export function renderTab(opts = {}) {
   const b = D.B[S.sb];
   if (!b) return;
+  const plCtx = `${(S.TRIP && S.TRIP.id) || ''}|${S.sb}|${S.SDAY || ''}|${S.SLEG || 0}`;
+  if (plCtx !== _plFilterCtx) {
+    _plFilterCtx = plCtx;
+    _plFilter = 'all';
+  }
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.t === S.stab));
   let h = '';
   if (S.SDAY) {
@@ -1616,6 +1746,9 @@ export function renderTab(opts = {}) {
   const sbd = $('#sbody');
   if (sbd) {
     sbd.innerHTML = h;
+    if (!S.SGUIDE && S.stab === 'pl') {
+      mountPlacesFilterBar(sbd);
+    }
     const restoreScroll = opts && Number.isFinite(opts.scrollTop) ? opts.scrollTop : null;
     if (restoreScroll != null) {
       sbd.scrollTop = restoreScroll;
@@ -1680,6 +1813,8 @@ function restoreSheetStrip() {
 export async function openSheet(i, tab, dk, opts = {}) {
   clearTimeout(_sheetPopTimer);
   _sheetPopTimer = null;
+  _plFilter = 'all';
+  _plFilterCtx = '';
   hideMobileSchedulePill();
   _mobileSchReturn = null;
   stopScheduleSync({ silent: true });
@@ -1842,7 +1977,7 @@ export function initSheetEvents() {
       e => {
         x0 = e.touches[0].clientX;
         y0 = e.touches[0].clientY;
-        lock = null;
+        lock = e.target && e.target.closest && e.target.closest('.pl-flt') ? 'flt' : null;
       },
       { passive: true }
     );
@@ -1957,6 +2092,14 @@ export function initSheetEvents() {
     );
 
     sbd.onclick = e => {
+      const fltBtn = e.target.closest('.pl-fchip[data-pflt]');
+      if (fltBtn) {
+        e.stopPropagation();
+        applyPlacesFilter(sbd, fltBtn.dataset.pflt);
+        if (sbd.scrollTop > 0) sbd.scrollTop = 0;
+        return;
+      }
+      if (e.target.closest('.pl-flt')) return;
       const vo = e.target.closest('[data-vault-open]');
       if (vo && !e.target.closest('.vw-root')) {
         e.stopPropagation();

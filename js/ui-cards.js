@@ -14,7 +14,7 @@ import {
   setCtry
 } from './state.js';
 import { svgI } from './icons.js';
-import { sunset, rtPts, dayPts } from './geo.js';
+import { hv, sunset, rtPts, dayPts } from './geo.js';
 import {
   D,
   isSingleBase,
@@ -517,6 +517,7 @@ function toB(i) {
   const dst = i === D.B.length ? D.AIR_OUT : b.ll;
   const d0 = b.days && b.days[0] && b.days[0].d;
   const dpS = d0 && D.DAYPLAN[d0] ? D.DAYPLAN[d0].s : [];
+  const dWalks = !tr && d0 ? (D.WALK || []).filter(w => w.d === d0 && w.p) : [];
   const wp = tr
     ? ''
     : [
@@ -525,7 +526,17 @@ function toB(i) {
             .sort(byC)
             .filter(s => !dpS.includes('~' + s[0]))
             .map(s => {
-              const p = D.PARK[s[0]];
+              let p = D.PARK[s[0]];
+              if (!p && dWalks.length) {
+                let bd = 1.2;
+                for (const w of dWalks) {
+                  const d = hv([s[1], s[2]], w.p);
+                  if (d <= bd) {
+                    bd = d;
+                    p = w.p;
+                  }
+                }
+              }
               return (p ? p[0] : s[1]) + ',' + (p ? p[1] : s[2]);
             })
         )
