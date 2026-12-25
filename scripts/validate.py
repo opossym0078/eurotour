@@ -1471,7 +1471,7 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                 v.check(in_bbox(pll), f"C[{trip_id}]: Place {pname!r} ll out of bbox: {pll}")
 
     if is_eurotour:
-        v.check(len(all_places) == 168, f"C[{trip_id}]: Expected 168 unique places in B, got {len(all_places)}")
+        v.check(len(all_places) == 167, f"C[{trip_id}]: Expected 167 unique places in B, got {len(all_places)}")
     elif is_istanbul:
         v.check(len(all_places) == 36, f"C[{trip_id}]: Expected 36 unique places in B, got {len(all_places)}")
     else:

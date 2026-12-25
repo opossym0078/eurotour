@@ -204,6 +204,9 @@ function activateScheduleRow(srEl, opts = {}) {
   const wave = cfg.wave !== false;
   const pin = Boolean(cfg.pin);
   if (_schActiveEl === srEl && !pan && !pin) return;
+  const payload = extractScheduleRowPayload(srEl);
+  if (!payload) return;
+  if (pin && !payload.places.length && (!S.DAY || payload.dayKey !== S.DAY)) return;
   if (_schActiveEl && _schActiveEl !== srEl) _schActiveEl.classList.remove('sr-act');
   _schActiveEl = srEl;
   srEl.classList.add('sr-act');
@@ -212,8 +215,6 @@ function activateScheduleRow(srEl, opts = {}) {
     _schPinnedEl = srEl;
     srEl.classList.add('sr-pin');
   }
-  const payload = extractScheduleRowPayload(srEl);
-  if (!payload) return;
   highlightScheduleTargets(payload.dayKey, {
     places: payload.places,
     legText: payload.legText,
@@ -602,13 +603,18 @@ function animateSheetBody() {
   [...sbd.children].slice(0, 16).forEach((c, i) => animateEl(c, i * 18));
 }
 
+const WA_CTX_RE = /\b(?:whatsapp|wa)\s*[:(]?\s*$/i;
+
 export const lnk = s =>
   String(s || '')
-    .replace(
-      /\+\d[\d ]{7,}\d/g,
-      p =>
-        `<a class="wa" href="https://wa.me/${p.replace(/[^\d]/g, '')}" target="_blank" rel="noopener" aria-label="WhatsApp ${p}">${WAI}${p}</a>`
-    )
+    .replace(/\+\d[\d ]{7,}\d/g, (p, off, str) => {
+      const digits = p.replace(/[^\d]/g, '');
+      const prev = str.slice(Math.max(0, off - 14), off);
+      if (WA_CTX_RE.test(prev)) {
+        return `<a class="wa" href="https://wa.me/${digits}" target="_blank" rel="noopener" aria-label="WhatsApp ${p}">${WAI}${p}</a>`;
+      }
+      return `<a class="vw-inline-tel" href="tel:+${digits}" aria-label="Позвонить ${p}">${p}</a>`;
+    })
     .replace(/[\w.-]+@[\w.-]+\.[a-z]{2,}/gi, m => `<a href="mailto:${m}">${m}</a>`)
     .replace(
       /\b((?:https?:\/\/)?(?:[a-z0-9-]+\.)+(?:com\.tr|gov\.tr|org\.tr|net\.tr|fr|de|ch|at|it|hu|li|tr|ist|istanbul|az|ru|com|eu|org|net|info|swiss|wien|tirol|coffee)(?:\/[\w./-]+)?)\b/gi,
@@ -816,16 +822,19 @@ function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0) {
   const isMetro = isRail && METRO_RE.test(raw) && !RAIL_ONLY_RE.test(raw);
   const schMode = r[2] ? (isBoat ? 'boat' : isBus ? 'bus' : isRail ? (isMetro ? 'metro' : 'rail') : 'car') : '';
   const seenChips = new Set();
-  const headCh = chipifyWithHits(headRaw, bi, seenChips);
+  const headSkipSpans = headRaw ? backupClauseSpans(headRaw) : null;
+  const headCh = chipifyWithHits(headRaw, bi, seenChips, headSkipSpans);
   const noteSkipSpans = noteRaw ? backupClauseSpans(noteRaw) : null;
   const noteCh = noteRaw ? chipifyWithHits(noteRaw, bi, seenChips, noteSkipSpans) : { html: '', matched: [], rest: '' };
   const placeSet = new Set([...headCh.matched, ...noteCh.matched]);
   const plainLines = lines.map(l => l.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
   const plain = plainLines.join(' ');
+  const headPlainClean = (plainLines[0] || '').replace(BACKUP_CLAUSE_RE, ' ');
   const notePlainClean = plainLines.slice(1).join(' ').replace(BACKUP_CLAUSE_RE, ' ');
-  const plainLow = `${plainLines[0] || ''} ${notePlainClean}`.replace(/\s+/g, ' ').trim().toLowerCase();
+  const plainLow = `${headPlainClean} ${notePlainClean}`.replace(/\s+/g, ' ').trim().toLowerCase();
+  const headRestClean = (headCh.rest || '').replace(BACKUP_CLAUSE_RE, ' ');
   const noteRestClean = (noteCh.rest || '').replace(BACKUP_CLAUSE_RE, ' ');
-  const restLow = `${headCh.rest || ''} ${noteRestClean}`.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  const restLow = `${headRestClean} ${noteRestClean}`.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
   const headLow = (plainLines[0] || '').toLowerCase();
   const schKm = parseNonSpeedKm(durTag) ?? (r[2] ? parseNonSpeedKm(plain) : null);
   const dayStops = dayKey ? stopsOf(dayKey) : [];
@@ -2020,7 +2029,23 @@ export function initSheetEvents() {
           }
         } else {
           const payload = extractScheduleRowPayload(srEl);
-          if (!payload || (!payload.places.length && !payload.legText && !payload.legTi)) return;
+          const hasDayRoute = Boolean(S.DAY && payload && payload.dayKey === S.DAY);
+          if (!payload || (!payload.places.length && (!hasDayRoute || (!payload.legText && !payload.legTi)))) return;
+          const highlighted = highlightScheduleTargets(payload.dayKey, {
+            places: payload.places,
+            legText: payload.legText,
+            legTi: payload.legTi,
+            legMode: payload.legMode,
+            legKm: payload.legKm,
+            rowIdx: payload.rowIdx,
+            rowTotal: payload.rowTotal,
+            pan: true,
+            wave: true,
+            mobile: true
+          });
+          if (highlighted === false || (typeof hasActiveScheduleHighlight === 'function' && !hasActiveScheduleHighlight())) {
+            return;
+          }
           const cc =
             (sheet && sheet.dataset.ctry) ||
             document.documentElement.dataset.ctry ||
@@ -2039,24 +2064,7 @@ export function initSheetEvents() {
           };
           _mobileSchReturn = ctx;
           closeSheet({ keepSchedule: true });
-          highlightScheduleTargets(payload.dayKey, {
-            places: payload.places,
-            legText: payload.legText,
-            legTi: payload.legTi,
-            legMode: payload.legMode,
-            legKm: payload.legKm,
-            rowIdx: payload.rowIdx,
-            rowTotal: payload.rowTotal,
-            pan: true,
-            wave: true,
-            mobile: true
-          });
-          if (typeof hasActiveScheduleHighlight !== 'function' || hasActiveScheduleHighlight()) {
-            showMobileSchedulePill(ctx);
-          } else {
-            _mobileSchReturn = null;
-            hideMobileSchedulePill();
-          }
+          showMobileSchedulePill(ctx);
         }
       }
     };

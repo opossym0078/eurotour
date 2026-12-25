@@ -1088,7 +1088,7 @@ export function clearScheduleHighlight(opts = {}) {
 }
 
 export function highlightScheduleTargets(dayKey, opts = {}) {
-  if (!S.map) return;
+  if (!S.map) return false;
   const places = Array.isArray(opts.places) ? opts.places : [];
   const legText = typeof opts.legText === 'string' ? opts.legText.trim() : '';
   const explicitTi =
@@ -1119,7 +1119,7 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
   }
 
   const sig = `${dayKey || ''}|${[...wantBases].sort().join(',')}|${wantPlaces.join(',')}|${explicitTi ? explicitTi.join(',') : ''}|${legMode}|${legKm ?? ''}|${legText}|${wantWave ? 1 : 0}`;
-  if (_schState && _schState.sig === sig && !wantPan) return;
+  if (_schState && _schState.sig === sig && !wantPan) return true;
 
   // Finish any in-flight route entry animation so all markers are revealed before emphasis
   finishRouteAnim();
@@ -1211,7 +1211,7 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
 
   if (!matched.length && !legTi) {
     clearScheduleHighlight();
-    return;
+    return false;
   }
 
   // Reset previous schedule highlight cleanly before applying new target set
@@ -1238,6 +1238,47 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
   }
 
   const matchedSet = new Set(matched);
+  const liftKeepSet = new Set();
+  const liftEndKeepSet = new Set();
+  if (legTi && _activeRouteCtx && _activeRouteCtx.plan && Array.isArray(_activeRouteCtx.plan.steps)) {
+    const sa = Math.min(legTi[0], legTi[1]);
+    const sb = Math.max(legTi[0], legTi[1]);
+    const activeLiftIdxs = new Set();
+    const activeLiftEps = [];
+    const planSteps = _activeRouteCtx.plan.steps;
+    for (let i = 0; i < planSteps.length; i++) {
+      const st = planSteps[i];
+      if (st.stepIdx < sa || st.stepIdx > sb || st.refType !== 'l') continue;
+      activeLiftIdxs.add(st.refIdx);
+      if (Array.isArray(st.raw) && st.raw.length >= 2) {
+        const lo = Math.max(0, Math.min(st.raw.length - 1, st.lo));
+        const hi = Math.max(0, Math.min(st.raw.length - 1, st.hi));
+        activeLiftEps.push(st.raw[lo], st.raw[hi]);
+      }
+    }
+    if (activeLiftIdxs.size) {
+      for (let i = 0; i < allMarkers.length; i++) {
+        const m = allMarkers[i];
+        if (matchedSet.has(m)) continue;
+        if (m._liftIdx != null && activeLiftIdxs.has(m._liftIdx)) {
+          liftKeepSet.add(m);
+          if (m._isLiftEnd) liftEndKeepSet.add(m);
+        } else if (m._isXfer && activeLiftEps.length && typeof m.getLatLng === 'function') {
+          const mll = m.getLatLng();
+          if (mll) {
+            const pt = [mll.lat, mll.lng];
+            for (let j = 0; j < activeLiftEps.length; j++) {
+              if (hv(pt, activeLiftEps[j]) <= 0.08) {
+                liftKeepSet.add(m);
+                break;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
   const origZ = new Map();
   const touchedEls = new Set();
   const forcedTips = new Map();
@@ -1263,6 +1304,19 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
           tel._segForceShow = true;
           tel.classList.remove('mk-wait', 'mk-pop', 'mk-sch-dim');
           tel.classList.add('mk-sch-hi');
+          touchedEls.add(tel);
+        }
+      } else if (liftKeepSet.has(m)) {
+        el.classList.remove('mk-wait', 'mk-pop', 'mk-sch-hi', 'mk-sch-dim');
+        touchedEls.add(el);
+        if (tel) {
+          tel.classList.remove('mk-wait', 'mk-pop', 'mk-sch-hi', 'mk-sch-dim');
+          if (tt && liftEndKeepSet.has(m)) {
+            forcedTips.set(tt, !!tt._segForceShow);
+            tt._segForceShow = true;
+            tel._segForceShow = true;
+            tel.classList.add('mk-sch-hi');
+          }
           touchedEls.add(tel);
         }
       } else {
@@ -1312,6 +1366,7 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
   if (wantPan && (matched.length || legTi)) {
     panToScheduleTargets(matched, legTi);
   }
+  return true;
 }
 
 function classifyRangePillRefs(steps, startIdx, endIdx) {
@@ -3874,6 +3929,8 @@ export function renderDay(anim = true) {
         zIndexOffset: 1500,
         interactive: stClk
       }).addTo(lyrSights);
+      mSt0._liftIdx = lfi;
+      mSt0._isLiftEnd = true;
       if (stClk) {
         if (lf.stLb) {
           mSt0.bindTooltip(lf.stN, { permanent: true, direction: 'right', offset: [12, 0], className: 'lb ls mid-lb' });
@@ -3909,6 +3966,8 @@ export function renderDay(anim = true) {
         zIndexOffset: 1500,
         interactive: endClk
       }).addTo(lyrSights);
+      mSt1._liftIdx = lfi;
+      mSt1._isLiftEnd = true;
       if (endClk) {
         if (lf.endLb) {
           mSt1.bindTooltip(lf.endN, { permanent: true, direction: 'right', offset: [12, 0], className: 'lb ls mid-lb' });
@@ -3946,6 +4005,8 @@ export function renderDay(anim = true) {
           }),
           zIndexOffset: 1400
         }).addTo(lyrSights);
+        mm._liftIdx = lfi;
+        mm._isLiftMid = true;
         if (mName) {
           mm.bindTooltip(mName, { permanent: true, direction: 'right', offset: [11, 0], className: 'lb ls mid-lb' });
           const cleanLiftN = String(lf.n || '').replace(isBoat ? /^Паром\s+/i : /^Гондола\s+/i, '').trim() || lf.n;
@@ -4077,6 +4138,7 @@ export function renderDay(anim = true) {
       }),
       zIndexOffset: 2200
     }).addTo(lyrSights);
+    m._isXfer = true;
     tagMarkerNames(m, [x.n, hub && hub.n, hub && nm(hub.n)]);
     if (hub) {
       m.bindTooltip(nm(hub.n), { permanent: true, direction: 'right', offset: [14, 0], className: 'lb ls' });
