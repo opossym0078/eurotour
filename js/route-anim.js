@@ -198,7 +198,7 @@ function styleForSeg(sg, fallbackCc, past) {
 
 function styleForWalk(w, fallbackCc) {
   const isXfer = w && w.kind === 'xfer';
-  const col = CC((w && w.cc) || fallbackCc);
+  const cc = (w && w.cc) || fallbackCc;
   return {
     mode: isXfer ? 'xfer' : 'walk',
     casW: isXfer ? 6.5 : 6,
@@ -208,7 +208,7 @@ function styleForWalk(w, fallbackCc) {
     dash: isXfer ? [3, 6] : [0.5, 7],
     ov: null,
     dot: null,
-    colorForEdge: () => col
+    colorForEdge: () => CC(cc)
   };
 }
 
@@ -216,7 +216,7 @@ function styleForLift(lf, fallbackCc) {
   const kind = (lf && lf.kind) || 'lift';
   const isBoat = kind === 'boat';
   const isSnow = kind === 'snow';
-  const col = CC((lf && lf.cc) || fallbackCc);
+  const cc = (lf && lf.cc) || fallbackCc;
   if (isBoat) {
     return {
       mode: 'boat',
@@ -227,7 +227,7 @@ function styleForLift(lf, fallbackCc) {
       dash: [6, 5, 2, 5],
       ov: null,
       dot: null,
-      colorForEdge: () => col
+      colorForEdge: () => CC(cc)
     };
   }
   if (isSnow) {
@@ -240,7 +240,7 @@ function styleForLift(lf, fallbackCc) {
       dash: [8, 6],
       ov: null,
       dot: null,
-      colorForEdge: () => col
+      colorForEdge: () => CC(cc)
     };
   }
   return {
@@ -252,12 +252,12 @@ function styleForLift(lf, fallbackCc) {
     dash: null,
     ov: null,
     dot: {
-      color: () => col,
+      color: () => CC(cc),
       w: 5.4,
       op: 0.95,
       dash: [0.1, 14]
     },
-    colorForEdge: () => col
+    colorForEdge: () => CC(cc)
   };
 }
 
@@ -393,26 +393,26 @@ export function buildSegsTimeline(segs = [], { key = null, fallbackCc = 'fr', pa
 
 function buildProjectedStep(map, zoom, step) {
   const { raw, lo, hi, rev, tsPx, tePx, style } = step;
-  const tr = trimEnds(map, raw, zoom, tsPx, tePx);
-  let pts = sliceTrim(raw, lo, hi, tr);
-  let loEff = Math.max(lo, tr.i0);
+  if (!Array.isArray(raw) || hi <= lo) return null;
+  const isFull = lo === 0 && hi === raw.length - 1;
+  const effTs = lo === 0 ? tsPx : 0;
+  const effTe = hi === raw.length - 1 ? tePx : 0;
+  const subRaw = isFull ? raw : raw.slice(lo, hi + 1);
+  const tr = trimEnds(map, subRaw, zoom, effTs, effTe);
+  let pts = sliceTrim(subRaw, 0, subRaw.length - 1, tr);
+  let loEff = lo + tr.i0;
   if (pts.length < 2) {
-    // Only fall back to untrimmed raw when the full segment collapsed (matches map.js trimSegGroup);
-    // partial sub-slices completely inside an .xf trim zone are skipped cleanly.
-    if (lo === 0 && hi === raw.length - 1) {
-      pts = raw.slice();
-      loEff = 0;
-    } else {
-      return null;
-    }
+    pts = subRaw.slice();
+    loEff = lo;
   }
   if (pts.length < 2) return null;
 
   // Map each forward edge of `pts` back to its raw edge index for exact country coloring
   const fwdEdgeCount = pts.length - 1;
+  const maxRawEdge = Math.min(hi - 1, raw.length - 2);
   const edgeColors = new Array(fwdEdgeCount);
   for (let e = 0; e < fwdEdgeCount; e++) {
-    const rawEdge = Math.min(raw.length - 2, loEff + e);
+    const rawEdge = Math.max(0, Math.min(maxRawEdge, loEff + e));
     edgeColors[e] = style.colorForEdge(rawEdge);
   }
 
@@ -1508,4 +1508,518 @@ export function renderRouteScrub(map, plan, { scopeTi = null, stepIdx = 0, stepF
 
   _scrub.req = { scopeTi, stepIdx, stepFrac };
   paintScrubNow(_scrub);
+}
+
+// Continuous directional luminous wave overlay for selected schedule segments
+// Renders on top of the static highlighted Canvas route without erasing/redrawing it.
+let _wave = null;
+
+function isMapBusyForWave(map) {
+  return !!(
+    !map ||
+    map._animatingZoom ||
+    map._tripFlightActive ||
+    (map._panAnim && map._panAnim._inProgress)
+  );
+}
+
+function smoothstep(edge0, edge1, x) {
+  const span = edge1 - edge0;
+  if (Math.abs(span) < 1e-6) return x >= edge1 ? 1 : 0;
+  const t = Math.max(0, Math.min(1, (x - edge0) / span));
+  return t * t * (3 - 2 * t);
+}
+
+function tangentAtLocalDist(step, ld) {
+  const { xy, cum, m, pxLen } = step;
+  if (m < 2 || pxLen <= 1e-4) return 0;
+  const span = Math.min(6, pxLen * 0.35);
+  const dA = Math.max(0, Math.min(pxLen - Math.min(span, pxLen), ld - span * 0.72));
+  const dB = Math.min(pxLen, dA + Math.max(1e-3, span));
+  const pA = pointAtDist(step, dA);
+  const pB = pointAtDist(step, dB);
+  const dx = pB.x - pA.x;
+  const dy = pB.y - pA.y;
+  if (dx * dx + dy * dy > 1e-6) return Math.atan2(dy, dx);
+  const fdx = xy[(m - 1) * 2] - xy[0];
+  const fdy = xy[(m - 1) * 2 + 1] - xy[1];
+  return fdx * fdx + fdy * fdy > 1e-6 ? Math.atan2(fdy, fdx) : 0;
+}
+
+function sampleWavePoint(steps, stepStarts, totalPx, d) {
+  const n = steps.length;
+  if (!n || totalPx <= 0) return null;
+  const clamped = Math.max(0, Math.min(totalPx, d));
+  let k = 0;
+  while (k < n - 1 && stepStarts[k] + steps[k].pxLen < clamped) k++;
+  const step = steps[k];
+  const ld = Math.max(0, Math.min(step.pxLen, clamped - stepStarts[k]));
+  const pt = pointAtDist(step, ld);
+  const ang = tangentAtLocalDist(step, ld);
+  return { step, ld, x: pt.x, y: pt.y, color: pt.color, ang };
+}
+
+function strokeWaveWindow(ctx, steps, stepStarts, d0, d1, getWidth, getColor, alpha) {
+  if (d1 <= d0 + 1e-4 || alpha <= 0.008) return;
+  ctx.globalAlpha = alpha;
+  for (let k = 0; k < steps.length; k++) {
+    const s = steps[k];
+    const s0 = stepStarts[k];
+    const s1 = s0 + s.pxLen;
+    if (s1 <= d0 + 1e-4) continue;
+    if (s0 >= d1 - 1e-4) break;
+    const ld0 = Math.max(0, d0 - s0);
+    const ld1 = Math.min(s.pxLen, d1 - s0);
+    if (ld1 <= ld0 + 1e-4) continue;
+    ctx.lineWidth = getWidth(s);
+    ctx.strokeStyle = getColor(s, (ld0 + ld1) * 0.5);
+    if (traceSubPath(ctx, s.xy, s.cum, s.m, ld0, ld1)) ctx.stroke();
+  }
+}
+
+function drawWaveChevron(ctx, x, y, ang, color, fgW, alpha, isDark) {
+  if (alpha <= 0.01) return;
+  const sz = Math.max(4.8, Math.min(7.2, (fgW || 4) * 1.12 + 1.4));
+  const backX = -sz * 0.86;
+  const wingY = sz * 0.72;
+  const tipX = sz * 0.36;
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(ang);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.setLineDash([]);
+
+  // Soft outer luminous glow halo behind directional tip
+  ctx.globalAlpha = (isDark ? 0.36 : 0.28) * alpha;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(0, 0, sz * 1.32, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Outer contrast rim (CAS(): dark on dark tiles, white on light tiles)
+  ctx.beginPath();
+  ctx.moveTo(backX, -wingY);
+  ctx.lineTo(tipX, 0);
+  ctx.lineTo(backX, wingY);
+  ctx.strokeStyle = CAS();
+  ctx.lineWidth = Math.max(5.2, sz * 0.92);
+  ctx.globalAlpha = (isDark ? 0.78 : 0.92) * alpha;
+  ctx.stroke();
+
+  // Vibrant route-colored chevron body
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(3.5, sz * 0.62);
+  ctx.globalAlpha = 0.96 * alpha;
+  ctx.stroke();
+
+  // Luminous crisp white inner chevron spine
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = Math.max(1.65, sz * 0.27);
+  ctx.globalAlpha = 0.98 * alpha;
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawWavePulse(ctx, steps, stepStarts, totalPx, headD, tailLen, isDark) {
+  const tailStart = Math.max(0, headD - tailLen);
+  const clampedHead = Math.min(totalPx, headD);
+  if (clampedHead <= tailStart + 0.05) return;
+
+  const inSpan = Math.max(1.5, Math.min(tailLen * 0.36, totalPx * 0.24));
+  const drainSpan = Math.max(4, tailLen * 0.48);
+  const fadeIn = smoothstep(0, inSpan, headD);
+  const fadeOut = headD <= totalPx ? 1 : smoothstep(totalPx + drainSpan, totalPx, headD);
+  const tailEnv = fadeIn * fadeOut;
+
+  const headExitSpan = Math.max(2, Math.min(20, totalPx * 0.18));
+  let headExit = 1;
+  if (headD > totalPx) {
+    headExit = 0;
+  } else if (headD > totalPx - headExitSpan) {
+    headExit = smoothstep(totalPx, totalPx - headExitSpan, headD);
+  }
+  const headEnv = fadeIn * headExit;
+
+  const visLen = clampedHead - tailStart;
+  const slices = totalPx < 12 ? 3 : 6;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.setLineDash([]);
+
+  // Layer 1: Soft outer route-colored luminous aura
+  for (let i = 0; i < slices; i++) {
+    const f0 = i / slices;
+    const f1 = (i + 1) / slices;
+    const fm = (f0 + f1) * 0.5;
+    const sd0 = tailStart + visLen * f0;
+    const sd1 = tailStart + visLen * f1;
+    const haloAlpha = (isDark ? 0.36 : 0.28) * (fm * fm) * tailEnv;
+    if (haloAlpha <= 0.01) continue;
+    strokeWaveWindow(
+      ctx,
+      steps,
+      stepStarts,
+      sd0,
+      sd1,
+      s => Math.max(7, s.style.fgW + 6.5) * (0.55 + 0.45 * fm),
+      (s, ld) => pointAtDist(s, ld).color,
+      haloAlpha
+    );
+  }
+
+  // Layer 2: Vibrant route-colored sheath (bridges dotted/dashed walks into a glowing stream)
+  for (let i = 0; i < slices; i++) {
+    const f0 = i / slices;
+    const f1 = (i + 1) / slices;
+    const fm = (f0 + f1) * 0.5;
+    const sd0 = tailStart + visLen * f0;
+    const sd1 = tailStart + visLen * f1;
+    const sheathAlpha = (isDark ? 0.78 : 0.85) * Math.pow(fm, 1.35) * tailEnv;
+    if (sheathAlpha <= 0.01) continue;
+    strokeWaveWindow(
+      ctx,
+      steps,
+      stepStarts,
+      sd0,
+      sd1,
+      s => Math.max(4.4, s.style.fgW + 2.2) * (0.45 + 0.55 * fm),
+      (s, ld) => pointAtDist(s, ld).color,
+      sheathAlpha
+    );
+  }
+
+  // Layer 3: Tapered bright luminous white core
+  for (let i = 0; i < slices; i++) {
+    const f0 = i / slices;
+    const f1 = (i + 1) / slices;
+    const fm = (f0 + f1) * 0.5;
+    const sd0 = tailStart + visLen * f0;
+    const sd1 = tailStart + visLen * f1;
+    const coreAlpha = (isDark ? 0.96 : 0.94) * Math.pow(fm, 1.6) * tailEnv;
+    if (coreAlpha <= 0.01) continue;
+    strokeWaveWindow(
+      ctx,
+      steps,
+      stepStarts,
+      sd0,
+      sd1,
+      s => Math.max(2.1, Math.min(3.8, s.style.fgW * 0.58)) * (0.35 + 0.65 * fm),
+      () => '#ffffff',
+      coreAlpha
+    );
+  }
+
+  ctx.restore();
+
+  // Layer 4: Crisp directional chevron head
+  if (headEnv > 0.02 && headD <= totalPx) {
+    const headInfo = sampleWavePoint(steps, stepStarts, totalPx, clampedHead);
+    if (headInfo) {
+      drawWaveChevron(
+        ctx,
+        headInfo.x,
+        headInfo.y,
+        headInfo.ang,
+        headInfo.color,
+        headInfo.step.style.fgW,
+        headEnv,
+        isDark
+      );
+    }
+  }
+}
+
+function drawWaveStaticChevrons(st) {
+  const { ctx, pw, ph, scaleX, scaleY, projSteps, stepStarts, totalPx, dark } = st;
+  if (!ctx || !projSteps.length || totalPx < 1) return;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, pw, ph);
+  ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+
+  if (totalPx < 20) {
+    const info = sampleWavePoint(projSteps, stepStarts, totalPx, totalPx * 0.5);
+    if (info) {
+      drawWaveChevron(ctx, info.x, info.y, info.ang, info.color, info.step.style.fgW, 0.96, dark);
+    }
+    return;
+  }
+
+  const count = Math.max(1, Math.min(18, Math.round(totalPx / 56)));
+  const gap = totalPx / count;
+  for (let i = 0; i < count; i++) {
+    const info = sampleWavePoint(projSteps, stepStarts, totalPx, (i + 0.5) * gap);
+    if (info) {
+      drawWaveChevron(ctx, info.x, info.y, info.ang, info.color, info.step.style.fgW, 0.96, dark);
+    }
+  }
+}
+
+function drawWaveFrame(st, elapsedMs) {
+  const { ctx, pw, ph, scaleX, scaleY, projSteps, stepStarts, totalPx, dark } = st;
+  if (!ctx || !projSteps.length || totalPx < 1) return;
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, pw, ph);
+  ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+
+  const pulseCount = totalPx >= 260 ? 2 : 1;
+  const cycleMs = Math.round(Math.max(1450, Math.min(2400, 1400 + Math.sqrt(totalPx) * 34)));
+  const tailLen =
+    totalPx < 12
+      ? Math.max(2.5, totalPx * 0.65)
+      : Math.max(12, Math.min(totalPx * (pulseCount > 1 ? 0.34 : 0.48), 92));
+  const travelSpan = totalPx + tailLen * 0.48;
+  const basePhase = (elapsedMs % cycleMs) / cycleMs;
+
+  for (let p = 0; p < pulseCount; p++) {
+    const phase = (basePhase + p / pulseCount) % 1;
+    const headD = phase * travelSpan;
+    drawWavePulse(ctx, projSteps, stepStarts, totalPx, headD, tailLen, dark);
+  }
+}
+
+function reprojectWave(st) {
+  const { map, plan, sa, sb } = st;
+  if (!map || !plan) return false;
+  const size = map.getSize();
+  if (!size || size.x <= 0 || size.y <= 0) return false;
+  const pane = map.getPane('overlayPane');
+  if (!pane) return false;
+
+  const zoom = map.getZoom();
+  const topLeft = map.containerPointToLayerPoint([0, 0]);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const pw = Math.max(1, Math.round(size.x * dpr));
+  const ph = Math.max(1, Math.round(size.y * dpr));
+  const dark = DARK();
+
+  if (!st.canvas) {
+    st.canvas = document.createElement('canvas');
+    st.canvas.style.pointerEvents = 'none';
+    st.canvas.className = 'leaflet-zoom-hide';
+    pane.appendChild(st.canvas);
+    st.ctx = st.canvas.getContext('2d');
+  }
+  if (!st.ctx) return false;
+
+  if (st.canvas.width !== pw || st.canvas.height !== ph) {
+    st.canvas.width = pw;
+    st.canvas.height = ph;
+  }
+  st.canvas.style.width = size.x + 'px';
+  st.canvas.style.height = size.y + 'px';
+  L.DomUtil.setPosition(st.canvas, topLeft);
+
+  st.zoom = zoom;
+  st.topLeftX = topLeft.x;
+  st.topLeftY = topLeft.y;
+  st.sizeX = size.x;
+  st.sizeY = size.y;
+  st.pw = pw;
+  st.ph = ph;
+  st.scaleX = pw / size.x;
+  st.scaleY = ph / size.y;
+  st.dark = dark;
+  st.dirty = false;
+
+  const rawSteps = (plan && plan.steps) || [];
+  const projSteps = [];
+  const stepStarts = [];
+  let acc = 0;
+  for (let i = 0; i < rawSteps.length; i++) {
+    const s = rawSteps[i];
+    if (s.stepIdx < sa || s.stepIdx > sb) continue;
+    const ps = buildProjectedStep(map, zoom, s);
+    if (!ps || ps.pxLen < 0.25) continue;
+    stepStarts.push(acc);
+    projSteps.push(ps);
+    acc += ps.pxLen;
+  }
+  st.projSteps = projSteps;
+  st.stepStarts = stepStarts;
+  st.totalPx = acc;
+  return projSteps.length > 0 && acc >= 1;
+}
+
+function pauseWaveRaf(st) {
+  if (st.rafId) {
+    cancelAnimationFrame(st.rafId);
+    st.rafId = 0;
+  }
+  if (st.resizeRaf) {
+    cancelAnimationFrame(st.resizeRaf);
+    st.resizeRaf = 0;
+  }
+  st.lastTs = 0;
+}
+
+function resumeWave(st) {
+  if (_wave !== st || document.hidden || isMapBusyForWave(st.map)) return;
+  const ok = st.dirty || !st.canvas ? reprojectWave(st) : st.projSteps.length > 0 && st.totalPx >= 1;
+  if (!ok) {
+    pauseWaveRaf(st);
+    if (st.canvas && st.ctx) {
+      st.ctx.setTransform(1, 0, 0, 1, 0, 0);
+      st.ctx.clearRect(0, 0, st.pw, st.ph);
+      st.canvas.style.visibility = 'hidden';
+    }
+    return;
+  }
+
+  st.canvas.style.visibility = '';
+  if (RM()) {
+    pauseWaveRaf(st);
+    drawWaveStaticChevrons(st);
+    return;
+  }
+
+  drawWaveFrame(st, st.elapsedAcc);
+  if (st.rafId) return;
+  st.lastTs = 0;
+  const tick = now => {
+    st.rafId = 0;
+    if (_wave !== st || document.hidden || isMapBusyForWave(st.map)) return;
+    if (RM()) {
+      drawWaveStaticChevrons(st);
+      return;
+    }
+    if (st.lastTs) {
+      st.elapsedAcc += Math.min(80, Math.max(0, now - st.lastTs));
+    }
+    st.lastTs = now;
+    drawWaveFrame(st, st.elapsedAcc);
+    st.rafId = requestAnimationFrame(tick);
+  };
+  st.rafId = requestAnimationFrame(tick);
+}
+
+export function stopRouteWave() {
+  if (!_wave) return;
+  const st = _wave;
+  _wave = null;
+  pauseWaveRaf(st);
+  if (st.map) {
+    st.map.off('movestart', st.onMoveStart);
+    st.map.off('zoomstart', st.onMoveStart);
+    st.map.off('resize', st.onResize);
+    st.map.off('moveend', st.onMoveEnd);
+    st.map.off('zoomend', st.onMoveEnd);
+    st.map.off('flightend', st.onMoveEnd);
+  }
+  document.removeEventListener('visibilitychange', st.onVisChange);
+  window.removeEventListener('themechange', st.onThemeChange);
+  if (st.canvas && st.canvas.parentNode) {
+    st.canvas.parentNode.removeChild(st.canvas);
+  }
+  st.canvas = null;
+  st.ctx = null;
+}
+
+export function startRouteWave(map, plan, tiRange, opts = {}) {
+  if (!map || !plan || !Array.isArray(plan.steps) || !plan.steps.length || !Array.isArray(tiRange) || tiRange.length < 2) {
+    stopRouteWave();
+    return;
+  }
+  const rawA = Math.trunc(Number(tiRange[0]));
+  const rawB = Math.trunc(Number(tiRange[1]));
+  if (!Number.isFinite(rawA) || !Number.isFinite(rawB)) {
+    stopRouteWave();
+    return;
+  }
+  const sa = Math.min(rawA, rawB);
+  const sb = Math.max(rawA, rawB);
+
+  if (_wave && _wave.map === map && _wave.plan === plan && _wave.sa === sa && _wave.sb === sb) {
+    if (!isMapBusyForWave(map) && !document.hidden && (_wave.dirty || (!_wave.rafId && !RM()))) {
+      resumeWave(_wave);
+    }
+    return;
+  }
+
+  stopRouteWave();
+
+  const st = {
+    map,
+    plan,
+    sa,
+    sb,
+    opts,
+    dirty: true,
+    zoom: null,
+    topLeftX: null,
+    topLeftY: null,
+    sizeX: 0,
+    sizeY: 0,
+    pw: 0,
+    ph: 0,
+    scaleX: 1,
+    scaleY: 1,
+    dark: null,
+    canvas: null,
+    ctx: null,
+    projSteps: [],
+    stepStarts: [],
+    totalPx: 0,
+    rafId: 0,
+    resizeRaf: 0,
+    elapsedAcc: 0,
+    lastTs: 0,
+    onMoveStart: () => {
+      if (_wave !== st) return;
+      st.dirty = true;
+      pauseWaveRaf(st);
+      if (st.canvas) st.canvas.style.visibility = 'hidden';
+    },
+    onResize: () => {
+      if (_wave !== st) return;
+      st.dirty = true;
+      pauseWaveRaf(st);
+      if (st.canvas) st.canvas.style.visibility = 'hidden';
+      if (!isMapBusyForWave(map) && !document.hidden) {
+        st.resizeRaf = requestAnimationFrame(() => {
+          st.resizeRaf = 0;
+          if (_wave !== st || isMapBusyForWave(map) || document.hidden) return;
+          resumeWave(st);
+        });
+      }
+    },
+    onMoveEnd: () => {
+      if (_wave !== st || isMapBusyForWave(map) || document.hidden) return;
+      resumeWave(st);
+    },
+    onVisChange: () => {
+      if (_wave !== st) return;
+      if (document.hidden) {
+        pauseWaveRaf(st);
+      } else if (!isMapBusyForWave(map)) {
+        resumeWave(st);
+      }
+    },
+    onThemeChange: () => {
+      if (_wave !== st) return;
+      st.dirty = true;
+      if (!isMapBusyForWave(map) && !document.hidden) {
+        resumeWave(st);
+      }
+    }
+  };
+
+  map.on('movestart', st.onMoveStart);
+  map.on('zoomstart', st.onMoveStart);
+  map.on('resize', st.onResize);
+  map.on('moveend', st.onMoveEnd);
+  map.on('zoomend', st.onMoveEnd);
+  map.on('flightend', st.onMoveEnd);
+  document.addEventListener('visibilitychange', st.onVisChange);
+  window.addEventListener('themechange', st.onThemeChange);
+
+  _wave = st;
+  if (!isMapBusyForWave(map) && !document.hidden) {
+    resumeWave(st);
+  }
 }

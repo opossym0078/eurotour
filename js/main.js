@@ -50,6 +50,8 @@ import {
   resetSheetCache,
   initSheetEvents,
   syncScheduleMode,
+  hasMobileScheduleReturn,
+  dismissScheduleFocus,
   restoreChecklistBackups,
   getChecklistTripIds,
   readChecklistTripState,
@@ -104,11 +106,15 @@ addEventListener('unhandledrejection', e => {
 });
 
 // Android MainActivity.java hardware Back button & desktop Escape contract
-// Priority: vault overlay -> #sheet -> #pop -> DAY -> LEGM -> cur > 0 -> 0 (allow exit)
+// Priority: vault overlay -> (desktop: #pop -> #sheet; mobile: #sheet -> #pop) -> schedule focus -> DAY -> LEGM -> cur > 0 -> 0 (allow exit)
 function eurotourBack() {
   if (closeVaultOverlay()) return 1;
   const sheet = $('#sheet');
   const pop = $('#pop');
+  if (WIDE() && pop && pop.classList.contains('on')) {
+    closePop();
+    return 1;
+  }
   if (sheet && sheet.classList.contains('on')) {
     closeSheet();
     return 1;
@@ -117,6 +123,7 @@ function eurotourBack() {
     closePop();
     return 1;
   }
+  if (dismissScheduleFocus()) return 1;
   if (S.DAY && D.DAYPLAN && D.DAYPLAN[S.DAY]) {
     exitDay(D.DAYPLAN[S.DAY].b + 1);
     return 1;
@@ -481,7 +488,7 @@ function initInlineBarEvents() {
 
 function initInteractions() {
   // Subtle haptics on interactive taps
-  const HAPTIC_SEL = 'button,.btn,.dy,.sg,.pl,.x,.tabs button,a,.card2,#euroInlineBar,[data-ib],[data-ib-day]';
+  const HAPTIC_SEL = 'button,.btn,.dy,.sg,.pl,.sr.sr-i,.x,.tabs button,a,.card2,#euroInlineBar,[data-ib],[data-ib-day]';
   const hz = n => {
     try {
       if (window.EurotourApp) {
@@ -596,6 +603,7 @@ function initInteractions() {
       document.body.classList.contains('vault-open') ||
       (sheet && sheet.classList.contains('on')) ||
       (pop && pop.classList.contains('on')) ||
+      hasMobileScheduleReturn() ||
       !!S.DAY ||
       !!S.LEGM ||
       S.cur > 0

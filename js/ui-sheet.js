@@ -48,7 +48,14 @@ import {
   vpParkObj
 } from './data.js';
 import { dayWx, srcLinks, fmtD } from './weather.js';
-import { showPop, syncVpBtn, highlightScheduleTargets, clearScheduleHighlight } from './map.js';
+import {
+  showPop,
+  syncVpBtn,
+  highlightScheduleTargets,
+  clearScheduleHighlight,
+  hasActiveScheduleHighlight,
+  restoreViewBounds
+} from './map.js';
 import {
   isVaultUnlocked,
   getStayVault,
@@ -76,30 +83,96 @@ let _sheetPopTimer = null;
 let _sheetStripActive = false;
 let _schRows = [];
 let _schActiveEl = null;
+let _schPinnedEl = null;
+let _schJustUnpinnedEl = null;
 let _schRaf = 0;
+let _mobileSchReturn = null;
+let _schEventsBound = false;
 
-function stopScheduleSync() {
-  if (_schRaf) {
-    cancelAnimationFrame(_schRaf);
-    _schRaf = 0;
+function clearScheduleRowClasses() {
+  if (_schPinnedEl) {
+    _schPinnedEl.classList.remove('sr-pin', 'sr-act');
+    _schPinnedEl = null;
   }
   if (_schActiveEl) {
     _schActiveEl.classList.remove('sr-act');
     _schActiveEl = null;
   }
-  _schRows = [];
-  clearScheduleHighlight();
+  _schJustUnpinnedEl = null;
 }
 
-function activateScheduleRow(srEl, pan = false) {
-  if (!WIDE() || !srEl) return;
-  if (_schActiveEl === srEl && !pan) return;
-  if (_schActiveEl && _schActiveEl !== srEl) _schActiveEl.classList.remove('sr-act');
-  _schActiveEl = srEl;
-  srEl.classList.add('sr-act');
+function hideMobileSchedulePill() {
+  const pill = $('#schBack');
+  if (pill) {
+    pill.hidden = true;
+    pill.classList.remove('on');
+  }
+  document.body.classList.remove('sch-back-on');
+}
+
+function showMobileSchedulePill(ctx) {
+  const pill = $('#schBack');
+  if (!pill || !ctx || WIDE()) return;
+  const txtEl = $('#schBackTxt');
+  const sepEl = pill.querySelector('.schb-sep');
+  const snippet = [ctx.time, ctx.title].filter(Boolean).join(' · ');
+  if (txtEl) txtEl.textContent = snippet;
+  if (sepEl) sepEl.hidden = !snippet;
+  if (ctx.cc) pill.dataset.ctry = ctx.cc;
+  else delete pill.dataset.ctry;
+  pill.classList.remove('on');
+  pill.hidden = false;
+  pill.classList.add('on');
+  document.body.classList.add('sch-back-on');
+}
+
+function handleExternalScheduleCleared() {
+  clearScheduleRowClasses();
+  hideMobileSchedulePill();
+  _mobileSchReturn = null;
+}
+
+export function hasMobileScheduleReturn() {
+  return Boolean(_mobileSchReturn);
+}
+
+export function clearMobileScheduleReturn({ restoreBounds = false } = {}) {
+  const dayKey = (_mobileSchReturn && _mobileSchReturn.dayKey) || '';
+  _mobileSchReturn = null;
+  hideMobileSchedulePill();
+  clearScheduleRowClasses();
+  clearScheduleHighlight({ silent: true });
+  if (restoreBounds && S.DAY && dayKey === S.DAY) restoreViewBounds(dayKey);
+}
+
+export function dismissScheduleFocus() {
+  const hasMob = Boolean(_mobileSchReturn);
+  const hasHl = typeof hasActiveScheduleHighlight === 'function' && hasActiveScheduleHighlight();
+  if (!hasMob && !hasHl) return false;
+  const dayKey = (_mobileSchReturn && _mobileSchReturn.dayKey) || S.DAY || '';
+  _mobileSchReturn = null;
+  hideMobileSchedulePill();
+  clearScheduleRowClasses();
+  clearScheduleHighlight({ silent: true });
+  if (S.DAY && dayKey === S.DAY) restoreViewBounds(dayKey);
+  return true;
+}
+
+function stopScheduleSync({ silent = true } = {}) {
+  if (_schRaf) {
+    cancelAnimationFrame(_schRaf);
+    _schRaf = 0;
+  }
+  clearScheduleRowClasses();
+  _schRows = [];
+  clearScheduleHighlight({ silent });
+}
+
+function extractScheduleRowPayload(srEl) {
+  if (!srEl) return null;
   const sd = srEl.closest('.sd[data-d]');
   const dayKey = (sd && sd.dataset.d) || S.SDAY || '';
-  if (!dayKey) return;
+  if (!dayKey) return null;
   const rawPlaces = srEl.dataset.sp || '';
   const places = rawPlaces ? rawPlaces.split('|').filter(Boolean) : [];
   const legText = srEl.dataset.sl || '';
@@ -116,7 +189,43 @@ function activateScheduleRow(srEl, pan = false) {
   const legKm = rawKm != null && rawKm !== '' && Number.isFinite(Number(rawKm)) ? Number(rawKm) : null;
   const rowIdx = srEl.dataset.ri != null ? Number(srEl.dataset.ri) : -1;
   const rowTotal = srEl.dataset.rt != null ? Number(srEl.dataset.rt) : 0;
-  highlightScheduleTargets(dayKey, { places, legText, legTi, legMode, legKm, rowIdx, rowTotal, pan });
+  const tmEl = srEl.querySelector('.sr-tm');
+  const time = (srEl.dataset.st || '').trim() || (tmEl ? tmEl.textContent.trim() : '');
+  const hdEl = srEl.querySelector('.sr-h') || srEl.querySelector('b');
+  const title =
+    (srEl.dataset.sh || '').trim() || (hdEl ? hdEl.textContent.replace(/\s+/g, ' ').trim() : '');
+  return { dayKey, places, legText, legTi, legMode, legKm, rowIdx, rowTotal, time, title };
+}
+
+function activateScheduleRow(srEl, opts = {}) {
+  if (!WIDE() || !srEl) return;
+  const cfg = typeof opts === 'boolean' ? { pan: opts, wave: true, pin: opts } : opts;
+  const pan = Boolean(cfg.pan);
+  const wave = cfg.wave !== false;
+  const pin = Boolean(cfg.pin);
+  if (_schActiveEl === srEl && !pan && !pin) return;
+  if (_schActiveEl && _schActiveEl !== srEl) _schActiveEl.classList.remove('sr-act');
+  _schActiveEl = srEl;
+  srEl.classList.add('sr-act');
+  if (pin) {
+    if (_schPinnedEl && _schPinnedEl !== srEl) _schPinnedEl.classList.remove('sr-pin');
+    _schPinnedEl = srEl;
+    srEl.classList.add('sr-pin');
+  }
+  const payload = extractScheduleRowPayload(srEl);
+  if (!payload) return;
+  highlightScheduleTargets(payload.dayKey, {
+    places: payload.places,
+    legText: payload.legText,
+    legTi: payload.legTi,
+    legMode: payload.legMode,
+    legKm: payload.legKm,
+    rowIdx: payload.rowIdx,
+    rowTotal: payload.rowTotal,
+    pan,
+    wave,
+    mobile: false
+  });
 }
 
 function pickScrollScheduleRow(sbd) {
@@ -141,23 +250,44 @@ function pickScrollScheduleRow(sbd) {
 }
 
 function initScheduleSyncForBody(sbd) {
-  stopScheduleSync();
+  stopScheduleSync({ silent: true });
   if (!WIDE() || !sbd || S.SGUIDE || S.stab !== 'days') return;
   _schRows = [...sbd.querySelectorAll('.sd[data-d] .sr.sr-i')];
   if (!_schRows.length) return;
   const nowEl = _schRows.find(el => el.classList.contains('nw'));
   const target = nowEl || pickScrollScheduleRow(sbd);
-  if (target) activateScheduleRow(target, false);
+  if (target) activateScheduleRow(target, { pan: false, wave: true, pin: false });
 }
 
 export function syncScheduleMode() {
   const sheet = $('#sheet');
   const sbd = $('#sbody');
   if (!WIDE()) {
-    stopScheduleSync();
-    if (sbd) sbd.querySelectorAll('.sr-act').forEach(el => el.classList.remove('sr-act'));
-  } else if (sheet && sheet.classList.contains('on') && !S.SGUIDE && S.stab === 'days' && sbd) {
-    initScheduleSyncForBody(sbd);
+    const sheetOpen = Boolean(sheet && sheet.classList.contains('on'));
+    if (sheetOpen) {
+      stopScheduleSync({ silent: true });
+      hideMobileSchedulePill();
+      _mobileSchReturn = null;
+    } else {
+      if (_schRaf) {
+        cancelAnimationFrame(_schRaf);
+        _schRaf = 0;
+      }
+      clearScheduleRowClasses();
+      _schRows = [];
+    }
+    if (sbd) sbd.querySelectorAll('.sr-act, .sr-pin').forEach(el => el.classList.remove('sr-act', 'sr-pin'));
+    if (!sheetOpen && _mobileSchReturn && typeof hasActiveScheduleHighlight === 'function' && hasActiveScheduleHighlight()) {
+      showMobileSchedulePill(_mobileSchReturn);
+    } else if (!_mobileSchReturn) {
+      hideMobileSchedulePill();
+    }
+  } else {
+    hideMobileSchedulePill();
+    _mobileSchReturn = null;
+    if (sheet && sheet.classList.contains('on') && !S.SGUIDE && S.stab === 'days' && sbd) {
+      initScheduleSyncForBody(sbd);
+    }
   }
 }
 
@@ -783,7 +913,8 @@ function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0) {
     Number.isFinite(Number(r[3][1]))
       ? [Math.trunc(Number(r[3][0])), Math.trunc(Number(r[3][1]))]
       : null;
-  const legText = r[2] || isBoat || isRail || isBus ? plainLines.join('\n') : '';
+  const legText = r[2] ? plainLines.join('\n') : '';
+  const headPlain = headRaw.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
   const placesAttr = placeSet.size ? ` data-sp="${escAttr([...placeSet].join('|'))}"` : '';
   const legAttr = legText ? ` data-sl="${escAttr(legText)}"` : '';
   const smAttr = schMode ? ` data-sm="${schMode}"` : '';
@@ -791,6 +922,8 @@ function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0) {
   const tiAttr = explicitTi ? ` data-ti="${explicitTi[0]},${explicitTi[1]}"` : '';
   const riAttr = rowIdx >= 0 ? ` data-ri="${rowIdx}"` : '';
   const rtAttr = rowTotal > 0 ? ` data-rt="${rowTotal}"` : '';
+  const stAttr = r[0] ? ` data-st="${escAttr(r[0])}"` : '';
+  const shAttr = headPlain ? ` data-sh="${escAttr(headPlain)}"` : '';
   const isInter = placeSet.size > 0 || Boolean(legText) || Boolean(explicitTi);
   const nowPill = isNow ? '<i class="nwb">сейчас</i>' : '';
   const metaHtml = durTag
@@ -811,7 +944,7 @@ function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0) {
         .join('')}</div>`;
     }
   }
-  return `<div class="sr sr-t${r[2] ? ' dr' : ''}${isNow ? ' nw' : ''}${isInter ? ' sr-i' : ''}"${placesAttr}${legAttr}${smAttr}${skmAttr}${tiAttr}${riAttr}${rtAttr}><b class="sr-tm">${r[0]}</b><span class="sr-rail" aria-hidden="true"><i></i></span><div class="sr-body"><div class="sr-h">${headIco}${headCh.html}${!metaHtml ? nowPill : ''}</div>${subHtml}${metaHtml}${vtChipsHtml}</div></div>`;
+  return `<div class="sr sr-t${r[2] ? ' dr' : ''}${isNow ? ' nw' : ''}${isInter ? ' sr-i' : ''}"${placesAttr}${legAttr}${smAttr}${skmAttr}${tiAttr}${riAttr}${rtAttr}${stAttr}${shAttr}><b class="sr-tm">${r[0]}</b><span class="sr-rail" aria-hidden="true"><i></i></span><div class="sr-body"><div class="sr-h">${headIco}${headCh.html}${!metaHtml ? nowPill : ''}</div>${subHtml}${metaHtml}${vtChipsHtml}</div></div>`;
 }
 
 function chkIn(b, bi) {
@@ -822,7 +955,7 @@ function chkIn(b, bi) {
   const pTxt = hasPark ? (/парковк/i.test(o.p) ? o.p : 'парковка: ' + o.p) : '';
   const sp = bi != null && bi >= 0 ? `@${bi}` : '';
   const subParts = [io ? 'заезд ' + io : '', pTxt].filter(Boolean).join(' · ');
-  return `<div class="chk"${sp ? ` data-sp="${escAttr(sp)}"` : ''}>${svgI('bed', '')}<div><b>${escH(o.n)}</b>${subParts ? `<small>${escH(subParts)}</small>` : ''}</div><a class="btn btn-secondary" href="${escAttr(o.m)}" target="_blank" rel="noopener">${svgI('pin')}На карте</a></div>`;
+  return `<div class="chk"${sp ? ` data-sp="${escAttr(sp)}" data-st="Заезд" data-sh="${escAttr(o.n || '')}"` : ''}>${svgI('bed', '')}<div><b>${escH(o.n)}</b>${subParts ? `<small>${escH(subParts)}</small>` : ''}</div><a class="btn btn-secondary" href="${escAttr(o.m)}" target="_blank" rel="noopener">${svgI('pin')}На карте</a></div>`;
 }
 
 function sDay(bi, d, { hideHead = false } = {}) {
@@ -1232,7 +1365,9 @@ export function renderGuide() {
 
 export async function openGuide(t = 'chk') {
   restoreSheetStrip();
-  stopScheduleSync();
+  hideMobileSchedulePill();
+  _mobileSchReturn = null;
+  stopScheduleSync({ silent: true });
   clearTimeout(_sheetPopTimer);
   _sheetPopTimer = null;
   const seq = ++_sheetSeq;
@@ -1247,7 +1382,7 @@ export async function openGuide(t = 'chk') {
     ? `${escH(S.TRIP.titleLong || S.TRIP.titleShort)} · ${escH(S.TRIP.dates)}`
     : 'EuroTour · 7 стран · 20.01–08.02.2027';
   $('#shd').innerHTML = `<div class="num">${svgI('chk', '')}</div><div><div class="nm">Подготовка и справочник</div><div class="sub">${gSub}</div></div><button class="x" id="shx" aria-label="Закрыть">${svgI('x', '')}</button>`;
-  $('#shx').onclick = closeSheet;
+  $('#shx').onclick = () => closeSheet();
   sheet.classList.add('on');
   document.body.classList.add('sheet-open');
   sheet.setAttribute('aria-hidden', 'false');
@@ -1269,7 +1404,7 @@ export async function openGuide(t = 'chk') {
   if (S.GTAB === 'chk') pullChecklistSync();
 }
 
-export function renderTab() {
+export function renderTab(opts = {}) {
   const b = D.B[S.sb];
   if (!b) return;
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.t === S.stab));
@@ -1411,9 +1546,17 @@ export function renderTab() {
   const sbd = $('#sbody');
   if (sbd) {
     sbd.innerHTML = h;
-    sbd.scrollTop = 0;
-    const t = $('#sbody .today');
-    if (t) sbd.scrollTop = t.offsetTop - 8;
+    const restoreScroll = opts && Number.isFinite(opts.scrollTop) ? opts.scrollTop : null;
+    if (restoreScroll != null) {
+      sbd.scrollTop = restoreScroll;
+      requestAnimationFrame(() => {
+        if (sbd && sbd.isConnected) sbd.scrollTop = restoreScroll;
+      });
+    } else {
+      sbd.scrollTop = 0;
+      const t = $('#sbody .today');
+      if (t) sbd.scrollTop = t.offsetTop - 8;
+    }
     animateSheetBody();
     initScheduleSyncForBody(sbd);
   }
@@ -1464,9 +1607,12 @@ function restoreSheetStrip() {
   }
 }
 
-export async function openSheet(i, tab, dk) {
+export async function openSheet(i, tab, dk, opts = {}) {
   clearTimeout(_sheetPopTimer);
   _sheetPopTimer = null;
+  hideMobileSchedulePill();
+  _mobileSchReturn = null;
+  stopScheduleSync({ silent: true });
   const seq = ++_sheetSeq;
   const tripSeq = getTripSeq();
   const sheet = $('#sheet');
@@ -1514,7 +1660,7 @@ export async function openSheet(i, tab, dk) {
         ? `<div class="num">${S.SDAY.split('.')[0]}</div><div><div class="nm">${dd.t}</div><div class="sub">${ddSub}</div></div>`
         : `<div class="num">${isSingleBase() ? svgI('bed', '') : i + 1}</div><div><div class="nm">${b.n}</div><div class="sub">${b.dt} · ${b.ni} ${nw(b.ni)} · ${b.w}</div></div>`) +
     `<button class="x" id="shx" aria-label="Закрыть">${svgI('x', '')}</button>`;
-  $('#shx').onclick = closeSheet;
+  $('#shx').onclick = () => closeSheet();
   sheet.classList.add('on');
   document.body.classList.add('sheet-open');
   sheet.setAttribute('aria-hidden', 'false');
@@ -1532,12 +1678,24 @@ export async function openSheet(i, tab, dk) {
       showToast('Часть данных не загрузилась — проверьте сеть', 3500);
     }
   }
-  renderTab();
+  renderTab(opts);
 }
 
-export function closeSheet() {
+export function closeSheet(opts = {}) {
+  const keepSchedule = Boolean(opts && opts.keepSchedule);
   restoreSheetStrip();
-  stopScheduleSync();
+  if (!keepSchedule) {
+    hideMobileSchedulePill();
+    _mobileSchReturn = null;
+    stopScheduleSync({ silent: true });
+  } else {
+    if (_schRaf) {
+      cancelAnimationFrame(_schRaf);
+      _schRaf = 0;
+    }
+    clearScheduleRowClasses();
+    _schRows = [];
+  }
   clearTimeout(_sheetPopTimer);
   _sheetPopTimer = null;
   document.body.classList.remove('sheet-open');
@@ -1564,6 +1722,31 @@ export function initSheetEvents() {
   };
 
   if (guideBtn) guideBtn.onclick = () => openGuide('chk');
+
+  if (!_schEventsBound) {
+    _schEventsBound = true;
+    window.addEventListener('eurotour:schedule-cleared', handleExternalScheduleCleared);
+    const backGo = $('#schBackGo');
+    const backX = $('#schBackX');
+    if (backGo) {
+      backGo.onclick = () => {
+        const ctx = _mobileSchReturn;
+        hideMobileSchedulePill();
+        _mobileSchReturn = null;
+        if (!ctx) {
+          clearScheduleHighlight({ silent: true });
+          return;
+        }
+        S.SLEG = ctx.sleg || 0;
+        openSheet(ctx.sb, ctx.stab, ctx.sday, { scrollTop: ctx.scrollTop });
+      };
+    }
+    if (backX) {
+      backX.onclick = () => {
+        clearMobileScheduleReturn({ restoreBounds: true });
+      };
+    }
+  }
 
   if (tabs) {
     tabs.onclick = e => {
@@ -1805,10 +1988,17 @@ export function initSheetEvents() {
       }
       const r = e.target.closest('.pl,.pc');
       if (r) {
-        closeSheet();
         const j = +r.dataset.j;
         const pb = r.dataset.b != null ? +r.dataset.b : S.sb;
         clearTimeout(_sheetPopTimer);
+        _sheetPopTimer = null;
+        if (WIDE() && r.classList.contains('pc')) {
+          showPop(pb, j, { keepZoom: true });
+          return;
+        }
+        hideMobileSchedulePill();
+        _mobileSchReturn = null;
+        closeSheet();
         _sheetPopTimer = setTimeout(() => {
           _sheetPopTimer = null;
           showPop(pb, j, { keepZoom: true });
@@ -1816,20 +2006,71 @@ export function initSheetEvents() {
         return;
       }
       const srEl = e.target.closest('.sr.sr-i, .chk[data-sp]');
-      if (WIDE() && srEl && !S.SGUIDE && S.stab === 'days') {
-        activateScheduleRow(srEl, true);
+      if (srEl && !S.SGUIDE && S.stab === 'days') {
+        if (WIDE()) {
+          if (_schPinnedEl === srEl) {
+            const payload = extractScheduleRowPayload(srEl);
+            clearScheduleRowClasses();
+            _schJustUnpinnedEl = srEl;
+            clearScheduleHighlight({ silent: true });
+            if (payload && S.DAY && payload.dayKey === S.DAY) restoreViewBounds(payload.dayKey);
+          } else {
+            _schJustUnpinnedEl = null;
+            activateScheduleRow(srEl, { pan: true, wave: true, pin: true });
+          }
+        } else {
+          const payload = extractScheduleRowPayload(srEl);
+          if (!payload || (!payload.places.length && !payload.legText && !payload.legTi)) return;
+          const cc =
+            (sheet && sheet.dataset.ctry) ||
+            document.documentElement.dataset.ctry ||
+            (S.TRIP && S.TRIP.cc) ||
+            'fr';
+          const ctx = {
+            sb: S.sb,
+            stab: S.stab,
+            sday: S.SDAY,
+            sleg: S.SLEG,
+            scrollTop: sbd.scrollTop,
+            dayKey: payload.dayKey,
+            time: payload.time,
+            title: payload.title,
+            cc
+          };
+          _mobileSchReturn = ctx;
+          closeSheet({ keepSchedule: true });
+          highlightScheduleTargets(payload.dayKey, {
+            places: payload.places,
+            legText: payload.legText,
+            legTi: payload.legTi,
+            legMode: payload.legMode,
+            legKm: payload.legKm,
+            rowIdx: payload.rowIdx,
+            rowTotal: payload.rowTotal,
+            pan: true,
+            wave: true,
+            mobile: true
+          });
+          if (typeof hasActiveScheduleHighlight !== 'function' || hasActiveScheduleHighlight()) {
+            showMobileSchedulePill(ctx);
+          } else {
+            _mobileSchReturn = null;
+            hideMobileSchedulePill();
+          }
+        }
       }
     };
 
     sbd.addEventListener(
       'scroll',
       () => {
-        if (!WIDE() || S.SGUIDE || S.stab !== 'days' || !_schRows.length || _schRaf) return;
+        if (!WIDE() || S.SGUIDE || S.stab !== 'days' || !_schRows.length || _schPinnedEl || _schRaf) return;
+        _schJustUnpinnedEl = null;
         _schRaf = requestAnimationFrame(() => {
           _schRaf = 0;
-          if (!WIDE() || S.SGUIDE || S.stab !== 'days' || !_schRows.length) return;
+          if (!WIDE() || S.SGUIDE || S.stab !== 'days' || !_schRows.length || _schPinnedEl) return;
           const target = pickScrollScheduleRow(sbd);
-          if (target) activateScheduleRow(target, false);
+          if (target) activateScheduleRow(target, { pan: false, wave: true, pin: false });
         });
       },
       { passive: true }
@@ -1838,9 +2079,14 @@ export function initSheetEvents() {
     sbd.addEventListener(
       'pointermove',
       e => {
-        if (!WIDE() || e.pointerType !== 'mouse' || S.SGUIDE || S.stab !== 'days' || !_schRows.length) return;
+        if (!WIDE() || e.pointerType !== 'mouse' || S.SGUIDE || S.stab !== 'days' || !_schRows.length || _schPinnedEl) {
+          return;
+        }
         const srEl = e.target && e.target.closest ? e.target.closest('.sr.sr-i, .chk[data-sp]') : null;
-        if (srEl && srEl !== _schActiveEl) activateScheduleRow(srEl, false);
+        if (!srEl) return;
+        if (srEl === _schJustUnpinnedEl) return;
+        _schJustUnpinnedEl = null;
+        if (srEl !== _schActiveEl) activateScheduleRow(srEl, { pan: false, wave: true, pin: false });
       },
       { passive: true }
     );
@@ -1848,9 +2094,14 @@ export function initSheetEvents() {
     sbd.addEventListener(
       'pointerleave',
       () => {
-        if (!WIDE() || S.SGUIDE || S.stab !== 'days' || !_schRows.length) return;
+        if (!WIDE() || S.SGUIDE || S.stab !== 'days' || !_schRows.length || _schPinnedEl) return;
+        if (_schJustUnpinnedEl) {
+          _schJustUnpinnedEl = null;
+          return;
+        }
+        if (!_schActiveEl) return;
         const target = pickScrollScheduleRow(sbd);
-        if (target) activateScheduleRow(target, false);
+        if (target) activateScheduleRow(target, { pan: false, wave: true, pin: false });
       },
       { passive: true }
     );

@@ -45,6 +45,18 @@
 <div id="cards"></div>
 <div id="pop"></div>
 
+<div id="schBack" hidden role="region" aria-label="Выбранный участок расписания">
+  <button type="button" class="schb-go" id="schBackGo">
+    <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+    <span class="schb-lbl">Расписание</span>
+    <span class="schb-sep" aria-hidden="true">·</span>
+    <span class="schb-txt" id="schBackTxt"></span>
+  </button>
+  <button type="button" class="schb-x" id="schBackX" aria-label="Скрыть участок">
+    <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+  </button>
+</div>
+
 <section id="sheet" aria-hidden="true">
   <div class="shd" id="shd"></div>
   <div class="tabs" id="tabs">

@@ -2127,10 +2127,17 @@ html[data-theme=dark] .sr.sr-t.nw > b.sr-tm {
   transform: scale(1.15);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent-500) 20%, transparent);
 }
+.sr.sr-t.sr-i,
+.chk[data-sp] {
+  cursor: pointer;
+}
+.sr.sr-t.sr-i:active {
+  background: color-mix(in srgb, var(--color-accent-500) 11%, transparent);
+}
+html[data-theme=dark] .sr.sr-t.sr-i:active {
+  background: color-mix(in srgb, var(--color-accent-500) 16%, transparent);
+}
 @media (min-width: 760px) {
-  .sr.sr-t.sr-i {
-    cursor: pointer;
-  }
   .sr.sr-t.sr-i:hover {
     background: rgba(46, 32, 26, .035);
   }
@@ -2143,12 +2150,14 @@ html[data-theme=dark] .sr.sr-t.nw > b.sr-tm {
   html[data-theme=dark] .sr.sr-t.sr-act {
     background: color-mix(in srgb, var(--color-accent-500) 14%, transparent);
   }
-  .sr.sr-t.sr-act > b.sr-tm {
+  .sr.sr-t.sr-act > b.sr-tm,
+  .sr.sr-t.sr-pin > b.sr-tm {
     background: none;
     color: var(--color-accent-700);
     font-weight: 700;
   }
-  html[data-theme=dark] .sr.sr-t.sr-act > b.sr-tm {
+  html[data-theme=dark] .sr.sr-t.sr-act > b.sr-tm,
+  html[data-theme=dark] .sr.sr-t.sr-pin > b.sr-tm {
     color: var(--btn-txt-dark);
   }
   .sr.sr-t.sr-act .sr-rail i {
@@ -2159,6 +2168,45 @@ html[data-theme=dark] .sr.sr-t.nw > b.sr-tm {
     margin-top: 5.5px;
     transform: scale(1.15);
     box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent-500) 20%, transparent);
+  }
+  .sr.sr-t.sr-pin {
+    background: color-mix(in srgb, var(--color-accent-500) 13%, transparent);
+    box-shadow: inset 3px 0 0 var(--color-accent-500);
+  }
+  html[data-theme=dark] .sr.sr-t.sr-pin {
+    background: color-mix(in srgb, var(--color-accent-500) 19%, transparent);
+    box-shadow: inset 3px 0 0 var(--color-accent-500);
+  }
+  .sr.sr-t.sr-pin .sr-rail i {
+    background: var(--color-accent-500);
+    border: 0;
+    width: 9px;
+    height: 9px;
+    margin-top: 5px;
+    transform: scale(1.18);
+    box-shadow: 0 0 0 2px var(--lg-chip), 0 0 0 4.5px color-mix(in srgb, var(--color-accent-500) 34%, transparent);
+  }
+  .sd.today .sr.sr-t.sr-pin .sr-rail i {
+    box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 4.5px color-mix(in srgb, var(--color-accent-500) 34%, transparent);
+  }
+  .chk[data-sp]:hover {
+    border-color: color-mix(in srgb, var(--color-accent-500) 28%, var(--line));
+  }
+  .chk[data-sp].sr-act {
+    background: color-mix(in srgb, var(--color-accent-500) 9%, transparent);
+    border-color: color-mix(in srgb, var(--color-accent-500) 32%, transparent);
+  }
+  .chk[data-sp].sr-pin {
+    background: color-mix(in srgb, var(--color-accent-500) 13%, transparent);
+    border-color: color-mix(in srgb, var(--color-accent-500) 48%, transparent);
+    box-shadow: inset 3px 0 0 var(--color-accent-500);
+  }
+  html[data-theme=dark] .chk[data-sp].sr-act {
+    background: color-mix(in srgb, var(--color-accent-500) 14%, transparent);
+  }
+  html[data-theme=dark] .chk[data-sp].sr-pin {
+    background: color-mix(in srgb, var(--color-accent-500) 19%, transparent);
+    border-color: color-mix(in srgb, var(--color-accent-500) 54%, transparent);
   }
 }
 .sr-body {
@@ -2343,6 +2391,13 @@ html[data-theme=dark] .sn.nt {
 }
 html[data-theme=dark] .chk {
   background: rgba(255, 255, 255, .045);
+}
+.chk[data-sp] {
+  transition: background-color .15s, border-color .15s;
+}
+.chk[data-sp]:active {
+  background: var(--lg-tint);
+  border-color: color-mix(in srgb, var(--color-accent-500) 35%, transparent);
 }
 .chk > svg {
   width: 16px;
@@ -2688,6 +2743,136 @@ html[data-theme=dark] .ckp {
   margin-top: 4px;
 }
 
+/* Mobile floating "Back to schedule" pill (#schBack) */
+#schBack {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  top: calc(var(--safe-top, 0px) + var(--topH, 90px) + 8px);
+  max-width: 420px;
+  margin: 0 auto;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 6px;
+  border-radius: 999px;
+  background: var(--lg-card);
+  -webkit-backdrop-filter: var(--lg-blur);
+  backdrop-filter: var(--lg-blur);
+  border: 1px solid var(--lg-border);
+  box-shadow: var(--lg-sh);
+  color: var(--color-neutral-900);
+}
+#schBack[hidden],
+body.sheet-open #schBack {
+  display: none;
+}
+body.map-moving #schBack,
+html.theme-snap #schBack {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: var(--lg-moving);
+}
+#schBack .schb-go {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px 0 6px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  line-height: 1.2;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color .15s, transform .14s cubic-bezier(.2, 0, 0, 1);
+}
+#schBack .schb-go:active {
+  background: var(--lg-tint);
+  transform: scale(.985);
+}
+#schBack .schb-go .ic {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  margin: 0;
+  color: var(--color-accent-600);
+}
+html[data-theme=dark] #schBack .schb-go .ic {
+  color: var(--btn-txt-dark);
+}
+#schBack .schb-lbl {
+  flex: 0 0 auto;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 12.5px;
+  color: var(--color-accent-700);
+  white-space: nowrap;
+}
+html[data-theme=dark] #schBack .schb-lbl {
+  color: var(--btn-txt-dark);
+}
+#schBack .schb-sep {
+  flex: 0 0 auto;
+  color: var(--color-neutral-500);
+  font-weight: 700;
+}
+#schBack .schb-sep[hidden] {
+  display: none;
+}
+#schBack .schb-txt {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--color-neutral-800);
+  font-variant-numeric: tabular-nums;
+}
+#schBack .schb-x {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--lg-ico);
+  color: var(--color-neutral-700);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background-color .15s, color .15s, transform .14s cubic-bezier(.2, 0, 0, 1);
+}
+#schBack .schb-x .ic {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+#schBack .schb-x:hover {
+  background: rgba(46, 32, 26, .11);
+  color: var(--color-neutral-900);
+}
+html[data-theme=dark] #schBack .schb-x:hover {
+  background: rgba(255, 255, 255, .14);
+  color: var(--color-neutral-900);
+}
+#schBack .schb-x:active {
+  transform: scale(.93);
+}
+@media (min-width: 760px) {
+  #schBack {
+    display: none;
+  }
+}
+
 /* ═══ Motion, Ripples & Accessibility Fallbacks ═══ */
 @keyframes gspin {
   to { transform: rotate(360deg); }
@@ -2723,6 +2908,11 @@ html[data-theme=dark] .ckp {
     from { transform: translate(-50%, -50%) scale(0); opacity: .35; }
     to { transform: translate(-50%, -50%) scale(1); opacity: 0; }
   }
+  @keyframes schb-in {
+    from { opacity: 0; translate: 0 -8px; scale: .96; }
+    to { opacity: 1; translate: 0 0; scale: 1; }
+  }
+  #schBack.on { animation: schb-in .22s cubic-bezier(.22, 1, .36, 1) both; }
   .card2.an { animation: cin .34s cubic-bezier(.2, 0, 0, 1) both; }
   #pop.on.pop-anim > .pop-in { animation: lgpop .36s cubic-bezier(.22, 1, .36, 1) both; }
   #pop.on.pop-anim .pic { animation: pop-line .22s ease-out .03s both; }
@@ -2863,12 +3053,13 @@ html[data-theme=dark] .ckp {
   #pop .pop-more-body.pop-more-open .pop-row,
   #pop .pop-more-body.pop-more-open .pop-ri,
   #pop .pop-more-body.pop-more-open .pop-rt,
-  #pop .pop-more-body.pop-more-open .pop-rn { animation: none; }
-  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .elv-back, .elv-modes, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-t .pc, .ck-sync { transition: none; }
+  #pop .pop-more-body.pop-more-open .pop-rn,
+  #schBack.on { animation: none; }
+  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .elv-back, .elv-modes, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-t .pc, .chk[data-sp], #schBack .schb-go, #schBack .schb-x, .ck-sync { transition: none; }
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  #top, .trip-peek, .trip-menu, .card2, #pop > .pop-in, #gps, #sheet {
+  #top, .trip-peek, .trip-menu, .card2, #pop > .pop-in, #gps, #sheet, #schBack {
     background: var(--color-bg);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -2876,7 +3067,7 @@ html[data-theme=dark] .ckp {
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  #top, .trip-peek, .trip-menu, .card2, #pop > .pop-in, #gps, #sheet {
+  #top, .trip-peek, .trip-menu, .card2, #pop > .pop-in, #gps, #sheet, #schBack {
     background: var(--color-bg);
   }
 }
