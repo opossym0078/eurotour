@@ -1108,7 +1108,7 @@ export function parkDirUrl(dest) {
   return `https://www.google.com/maps/dir/?api=1&destination=${isCoord ? target : encodeURIComponent(target)}&travelmode=driving`;
 }
 
-function compactMetaK(raw, { hideDate = false, hasChip = false, hasPk = false } = {}) {
+function compactMetaK(raw, { hideDate = false, hasChip = false } = {}) {
   let s = String(raw || '').trim();
   if (!s) return '';
   s = s.replace(/\s*·\s*бесплатно\b/gi, '');
@@ -1122,26 +1122,23 @@ function compactMetaK(raw, { hideDate = false, hasChip = false, hasPk = false } 
   if (hideDate) {
     s = s
       .replace(/\s*\((?:вечер\s+)?(?:пн|вт|ср|чт|пт|сб|вс)\)/gi, '')
+      .replace(/^(?:Пн|Вт|Ср|Чт|Пт|Сб|Вс)\s*·\s*/, '')
       .replace(/\s*·\s*(?:Пн|Вт|Ср|Чт|Пт|Сб|Вс)(?=\s*·|\s*$)/g, '')
-      .replace(/^(?:Пн|Вт|Ср|Чт|Пт|Сб|Вс)\s+(?=\d|до\s|общий)/, '')
-      .replace(/(·\s*)(?:Пн|Вт|Ср|Чт|Пт|Сб|Вс)\s+(?=до\s)/g, '$1')
+      .replace(/^(?:Пн|Вт|Ср|Чт|Пт|Сб|Вс)\s+(?=\d|(?:до|с)\s|общий)/, '')
+      .replace(/(·\s*)(?:Пн|Вт|Ср|Чт|Пт|Сб|Вс)\s+(?=(?:до|с)\s|\d)/g, '$1')
       .replace(/(\bSixt\s+)(?:Пн|Вт|Ср|Чт|Пт|Сб|Вс)\s+/g, '$1');
   }
-  if (hasPk) {
-    s = s
-      .replace(/\s*\([^)]*\)\s*$/, '')
-      .replace(/^транзит через\s+/i, 'через ');
-    if (s.length > 18 && s.includes(' · ')) s = s.split(' · ')[0];
-  }
-  return s.replace(/\s{2,}/g, ' ').trim();
+  return s.replace(/\s{2,}/g, ' ').replace(/^[·–—-]\s*|\s*[·–—-]$/g, '').trim();
 }
 
-const BOOKED_CHIP_RE = /заброн|бронь|✓|✅/i;
-const LEAD_BOOKED_RE = /^(?:[✅✓]\s*)?(?:забронировано|заброн\.?)\s*(?:\([^)]*\)|[:·–-]\s*|\d\d:\d\d\s*(?:·\s*)?)*/i;
+const BOOKED_CHIP_RE = /заброн|бронь|куплен|оплач|вкл\.|✓|✅/i;
+const LEAD_BOOKED_RE =
+  /^(?:[✅✓]\s*)?(?:забронирован[оа]?|заброн\.?|оплачен[оа]?|куплен[оа]?)\s*(?:\([^)]*\)|[:·–-]\s*|\d\d:\d\d(?:[–-]\d\d:\d\d)?\s*(?:·\s*)?)*/i;
 const normUrl = u => String(u || '').trim().replace(/\/+$/, '').toLowerCase();
 const fmtChipLabel = s =>
   String(s || '')
     .trim()
+    .replace(/^[✓✅]\s*бесплатно\s*\(([^)]+)\)$/i, '✓ Вкл. ($1)')
     .replace(/\s*\/\s*2\b/g, ' на двоих')
     .replace(/^в\s+пассе\s+/i, 'Пасс ');
 
@@ -1162,8 +1159,9 @@ export function plRow(s, j, bi, opts = {}) {
       const lbl = fmtChipLabel(shortBadge(p, 22));
       if (lbl && !isFreeVal(lbl)) {
         chipTxt = lbl;
-        const isPass = /^пасс\b/i.test(lbl);
-        chip = `<span class="pl-tkt${isPass ? ' pl-tkt-pass' : ''}">${escH(lbl)}</span>`;
+        const isOk = BOOKED_CHIP_RE.test(lbl);
+        const isPass = !isOk && /^пасс\b/i.test(lbl);
+        chip = `<span class="pl-tkt${isOk ? ' is-ok' : isPass ? ' pl-tkt-pass' : ''}">${escH(lbl)}</span>`;
       }
     }
   } else if (isFood && D.PRICE[s[0]]) {
@@ -1185,13 +1183,16 @@ export function plRow(s, j, bi, opts = {}) {
     }
   }
   let pkTag = '';
-  if (pki && (pki.paid === 1 || pki.paid === true) && pki.p) {
-    const pkTxt = parkShortPrice(pki.p, 14);
-    if (pkTxt && !isFreeVal(pkTxt)) {
+  if (pki) {
+    const isPkFree = pki.paid === 0 || pki.paid === false;
+    const isPkPaid = pki.paid === 1 || pki.paid === true;
+    const pkTxt = isPkFree ? 'Бесплатно' : isPkPaid && pki.p ? parkShortPrice(pki.p, 16) : '';
+    if (pkTxt && (isPkFree || !isFreeVal(pkTxt))) {
       const pkDir = parkDirUrl(D.PARK[s[0]] || pki);
+      const pkCls = `pl-pk${isPkFree ? ' is-free' : ''}`;
       pkTag = pkDir
-        ? `<a class="pl-pk" href="${escAttr(pkDir)}" target="_blank" rel="noopener" title="${escAttr('Маршрут к парковке' + (pki.n ? ' · ' + pki.n : ''))}">${svgI('pkg', '')}${escH(pkTxt)}</a>`
-        : `<span class="pl-pk">${svgI('pkg', '')}${escH(pkTxt)}</span>`;
+        ? `<a class="${pkCls}" href="${escAttr(pkDir)}" target="_blank" rel="noopener" title="${escAttr('Маршрут к парковке' + (pki.n ? ' · ' + pki.n : ''))}">${svgI('pkg', '')}<span>${escH(pkTxt)}</span></a>`
+        : `<span class="${pkCls}">${svgI('pkg', '')}<span>${escH(pkTxt)}</span></span>`;
     }
   }
   const menuHost = menuUrl ? siteHost(menuUrl) : '';
@@ -1203,17 +1204,18 @@ export function plRow(s, j, bi, opts = {}) {
     ? `<a class="mlk meta-site" href="${escAttr(siteUrl)}" target="_blank" rel="noopener" title="${escAttr('Сайт' + (siteHostStr ? ' · ' + siteHostStr : ''))}">${svgI('web', '')}Сайт</a>`
     : '';
   const dateHtml = !hideDate && s[4] ? `<span class="d">${escH(s[4])}</span>` : '';
-  let rawK = isFood ? '' : String(s[5] || '').trim();
+  let rawK = String(s[5] || '').trim();
   if (rawK && hasBookedChip) {
     rawK = rawK.replace(LEAD_BOOKED_RE, '').trim();
   } else if (rawK && /заброн/i.test(desc)) {
     rawK = rawK.replace(/\s*\bзаброн(?:ировано|\.)?\b/gi, '').trim();
   }
-  const kTxt = rawK ? compactMetaK(rawK, { hideDate, hasChip: Boolean(chip), hasPk: Boolean(pkTag) }) : '';
+  const kTxt = rawK ? compactMetaK(rawK, { hideDate, hasChip: Boolean(chip) }) : '';
   const kHtml = kTxt ? `<span class="k" title="${escAttr(rawK)}">${escH(kTxt)}</span>` : '';
-  const metaLeft = dateHtml || kHtml ? `<span class="meta-l">${dateHtml}${kHtml}</span>` : '';
-  const descHtml = desc ? `<p>${desc}</p>` : '';
-  return `<div class="pl${isFood ? ' is-food' : ''}" data-j="${j}"${bi != null ? ` data-b="${bi}"` : ''}><div class="pic">${svgI(s[3], '')}</div><div class="pl-b"><div class="pl-hd"><h4>${escH(nm(s[0]))}</h4>${chip}</div>${descHtml}<div class="meta">${metaLeft}<span class="meta-r">${pkTag}<span class="meta-links">${menuLnk}${siteLnk}<a class="mlk meta-gm" href="${escAttr(gm(s))}" target="_blank" rel="noopener">${svgI('pin', '')}Google Maps</a></span></span></div></div></div>`;
+  const subSep = dateHtml && kHtml ? '<span class="pl-sep" aria-hidden="true">·</span>' : '';
+  const subHtml = dateHtml || kHtml ? `<div class="pl-sub">${dateHtml}${subSep}${kHtml}</div>` : '';
+  const descHtml = desc ? `<p class="pl-desc">${desc}</p>` : '';
+  return `<div class="pl${isFood ? ' is-food' : ''}" data-j="${j}"${bi != null ? ` data-b="${bi}"` : ''}><div class="pl-top"><div class="pic">${svgI(s[3], '')}</div><div class="pl-hd-t"><h4>${escH(nm(s[0]))}</h4>${subHtml}</div>${chip}</div><div class="pl-body">${descHtml}<div class="meta">${pkTag}<span class="meta-links">${menuLnk}${siteLnk}<a class="mlk meta-gm" href="${escAttr(gm(s))}" target="_blank" rel="noopener">${svgI('pin', '')}Google Maps</a></span></div></div></div>`;
 }
 
 function withKinds(rows, i, opts = {}) {
@@ -1271,8 +1273,9 @@ export function vpRow(v, d, showDay) {
     if (!isF) {
       const lbl = fmtChipLabel(shortBadge(p, 22));
       if (lbl && !isFreeVal(lbl)) {
-        const isPass = /^пасс\b/i.test(lbl);
-        chip = `<span class="pl-tkt${isPass ? ' pl-tkt-pass' : ''}">${escH(lbl)}</span>`;
+        const isOk = BOOKED_CHIP_RE.test(lbl);
+        const isPass = !isOk && /^пасс\b/i.test(lbl);
+        chip = `<span class="pl-tkt${isOk ? ' is-ok' : isPass ? ' pl-tkt-pass' : ''}">${escH(lbl)}</span>`;
       }
     }
   }
@@ -1280,24 +1283,31 @@ export function vpRow(v, d, showDay) {
   const pkUrl = v.pku || v.pk ? parkDirUrl(v) : '';
   const pkTitle = 'Маршрут к парковке' + (pkObj && pkObj.n ? ' · ' + pkObj.n : '');
   let pkTag = '';
-  if (pkObj && (pkObj.paid === 1 || pkObj.paid === true) && pkObj.p) {
-    const pkTxt = parkShortPrice(pkObj.p, 14);
-    if (pkTxt && !isFreeVal(pkTxt)) {
+  if (pkObj) {
+    const isPkFree = pkObj.paid === 0 || pkObj.paid === false;
+    const isPkPaid = pkObj.paid === 1 || pkObj.paid === true;
+    const pkTxt = isPkFree ? 'Бесплатно' : isPkPaid && pkObj.p ? parkShortPrice(pkObj.p, 16) : '';
+    if (pkTxt && (isPkFree || !isFreeVal(pkTxt))) {
+      const pkCls = `pl-pk${isPkFree ? ' is-free' : ''}`;
       pkTag = pkUrl
-        ? `<a class="pl-pk" href="${escAttr(pkUrl)}" target="_blank" rel="noopener" title="${escAttr(pkTitle)}">${svgI('pkg', '')}${escH(pkTxt)}</a>`
-        : `<span class="pl-pk">${svgI('pkg', '')}${escH(pkTxt)}</span>`;
+        ? `<a class="${pkCls}" href="${escAttr(pkUrl)}" target="_blank" rel="noopener" title="${escAttr(pkTitle)}">${svgI('pkg', '')}<span>${escH(pkTxt)}</span></a>`
+        : `<span class="${pkCls}">${svgI('pkg', '')}<span>${escH(pkTxt)}</span></span>`;
     }
   }
   const pkLnk = pkUrl
     ? `<a class="mlk meta-pk-lnk" href="${escAttr(pkUrl)}" target="_blank" rel="noopener" title="${escAttr(pkTitle)}">${svgI('car', '')}Парковка</a>`
     : '';
-  const pkGroup = pkTag || pkLnk ? `<span class="meta-pk">${pkTag}${pkLnk}</span>` : '';
   const vHost = v.site ? siteHost(v.site) : '';
   const siteLnk = v.site
     ? `<a class="mlk meta-site" href="${escAttr(v.site)}" target="_blank" rel="noopener" title="${escAttr(v.sitel || 'Официальный сайт')}${vHost ? ' · ' + escAttr(vHost) : ''}">${svgI('web', '')}Сайт</a>`
     : '';
+  const dateHtml = showDay && d ? `<span class="d">${escH(d)}</span>` : '';
+  const legStr = String(v.leg || '').trim() || (v.t === 'quick' ? 'По пути · 5–15 мин' : 'В запас / опционально');
+  const kHtml = legStr ? `<span class="k" title="${escAttr(legStr)}">${escH(legStr)}</span>` : '';
+  const subSep = dateHtml && kHtml ? '<span class="pl-sep" aria-hidden="true">·</span>' : '';
+  const subHtml = dateHtml || kHtml ? `<div class="pl-sub">${dateHtml}${subSep}${kHtml}</div>` : '';
   const detLine = v.det ? `<div class="vp-det">${escH(v.det)}</div>` : '';
-  return `<div class="pl vp-row${v.t === 'opt' ? ' opt' : ''}" data-vp="${v.id}" data-vpd="${escH(d)}"><div class="pic">${svgI('cam', '')}</div><div class="pl-b"><div class="pl-hd"><h4>${escH(v.n)}${showDay ? ` <span class="vp-day">${escH(d)}</span>` : ''}</h4>${chip}</div><p>${escH(v.cam)}</p>${detLine}<div class="meta"><span class="meta-r">${pkGroup}<span class="meta-links">${siteLnk}<a class="mlk meta-gm" href="${escAttr(vpMapUrl(v))}" target="_blank" rel="noopener">${svgI('pin', '')}Google Maps</a></span></span></div></div></div>`;
+  return `<div class="pl vp-row${v.t === 'opt' ? ' opt' : ''}" data-vp="${v.id}" data-vpd="${escH(d)}"><div class="pl-top"><div class="pic">${svgI('cam', '')}</div><div class="pl-hd-t"><h4>${escH(v.n)}</h4>${subHtml}</div>${chip}</div><div class="pl-body"><p class="pl-desc">${escH(v.cam)}</p>${detLine}<div class="meta">${pkTag}<span class="meta-links">${pkLnk}${siteLnk}<a class="mlk meta-gm" href="${escAttr(vpMapUrl(v))}" target="_blank" rel="noopener">${svgI('pin', '')}Google Maps</a></span></div></div></div>`;
 }
 
 export function vpSection(dayKeys) {

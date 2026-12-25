@@ -21,6 +21,7 @@ import {
   gm,
   siteHost,
   gSearchU,
+  shortBadge,
   parkShortPrice,
   getParkData,
   vpMapUrl,
@@ -4282,18 +4283,118 @@ function normLinkUrl(u) {
     .toLowerCase();
 }
 
+const POP_BOOKED_RE = /^(?:✓|✅)|заброн|бронь|куплен|оплачен/i;
+const POP_HAS_CURRENCY_RE = /(?:€|CHF|₺|\b(?:EUR|Ft|HUF|TL|TRY)\b)/i;
+const POP_LEAD_PRICE_RE =
+  /^((?:~|≈)?(?:(?:€|CHF|₺)\s*\d[\d\s.,–-]*|\d[\d\s.,–-]*\s*(?:€|CHF|₺|Ft|HUF|TL|TRY))(?:\s*(?:на двоих|за двоих|\/\s*чел\.?))?)(?:\s*\(([^)]+)\))?(?:\s*·\s*(.*))?$/i;
+const POP_INLINE_PRICE_SEG_RE =
+  /^((?:~|≈)?(?:(?:€|CHF|₺)\s*\d[\d\s.,–-]*|\d[\d\s.,–-]*\s*(?:€|CHF|₺|Ft|HUF|TL|TRY))(?:\s*(?:на двоих|за двоих|\/\s*чел\.?))?)(?:\s*\(([^)]+)\))?$/i;
+
 function stripBookedPrefix(text) {
   return String(text || '')
-    .replace(/^(?:✅\s*)?забронирован[оа]?\b[^·.\n]*(?:[·.]\s*)?/i, '')
-    .replace(/^(?:✅\s*)?заброн\.?\b[^·.\n]*(?:[·.]\s*)?/i, '')
+    .replace(/^(?:[✅✓]\s*)?забронирован[оа]?(?=$|[\s.,·:;–—)-])(?:[^·.\n]|\.(?=\d))*(?:[·.]\s*)?/i, '')
+    .replace(/^(?:[✅✓]\s*)?заброн\.?(?=$|[\s.,·:;–—)-])(?:[^·.\n]|\.(?=\d))*(?:[·.]\s*)?/i, '')
+    .replace(/^(?:[✅✓]\s*)?оплачен[оа]?(?=$|[\s.,·:;–—)-])(?:[^·.\n]|\.(?=\d))*(?:[·.]\s*)?/i, '')
+    .replace(/^(?:[✅✓]\s*)?куплен[оаы]?(?=$|[\s.,·:;–—)-])(?:[^·.\n]|\.(?=\d))*(?:[·.]\s*)?/i, '')
+    .replace(/^[✅✓]\s*/, '')
     .trim();
 }
 
-function popRow({ ic, label, val = '', note = '', rawNote = false }) {
+function cleanPopSub(rawLoc, { booked = false, pill = null } = {}) {
+  let s = String(rawLoc || '').trim();
+  if (!s) return '';
+  if (booked) s = stripBookedPrefix(s);
+  const pillLbl = pill && pill.label ? String(pill.label).trim() : '';
+  const pillLow = pillLbl.toLowerCase();
+  const isPendingPill = /^⏳/.test(pillLbl);
+  const hasPricePill = Boolean(pillLbl && POP_HAS_CURRENCY_RE.test(pillLbl));
+
+  const parts = s.split(/\s*·\s*/).filter(Boolean);
+  const out = [];
+  for (let seg of parts) {
+    seg = seg.trim();
+    if (!seg) continue;
+    const low = seg.toLowerCase();
+    if (/^бесплатно$/i.test(seg)) continue;
+    if (isPendingPill && /^⏳\s*запрос/i.test(seg)) continue;
+    if (pillLbl && (low === pillLow || low === pillLow.replace(/^[✓✅]\s*/, ''))) continue;
+    if (hasPricePill) {
+      seg = seg
+        .replace(/\s*\((?:~|≈)?(?:(?:€|CHF|₺)\s*\d[\d.,–-]*|\d[\d\s.,–-]*\s*(?:€|CHF|₺|TL|TRY|Ft))[^)]*\)\s*$/i, '')
+        .trim();
+      if (
+        /^(?:(?:комбо|пасс|cmn|от)\s+)?(?:~|≈)?(?:(?:€|CHF|₺)\s*\d[\d.,–-]*(?:\s*\/\s*(?:€|CHF|₺)\s*\d[\d.,–-]*)?|\d[\d\s.,–-]*\s*(?:€|CHF|₺|TL|TRY|Ft))(?:\s*(?:онлайн|зима|rt|опц\.?|комбо|лифт|внутрь|на двоих|за двоих))?$/i.test(
+          seg
+        )
+      ) {
+        continue;
+      }
+      seg = seg
+        .replace(
+          /\s+(?:~|≈)?(?:(?:€|CHF|₺)\s*\d[\d.,–-]*|\d[\d\s.,–-]*\s*(?:€|CHF|₺|TL|TRY|Ft))(?:\s*(?:rt|онлайн|зима|опц\.?))?(?=$|\s)/gi,
+          ''
+        )
+        .trim();
+      if (!seg) continue;
+    }
+    out.push(seg);
+  }
+  return out.join(' · ');
+}
+
+function makePopPill(rawStr, { ok = false } = {}) {
+  let s = formatPopPrice(rawStr);
+  if (!s) return null;
+  const inclM = s.match(/^[✓✅]\s*бесплатно\s*\(([^)]+)\)$/i);
+  if (inclM) {
+    s = `✓ Вкл. (${inclM[1].trim()})`;
+    ok = true;
+  }
+  if (/бесплатн/i.test(s) || /^0\s*(?:€|eur|chf|huf|ft|₺|try|tl)?$/i.test(s)) return null;
+  let lbl = shortBadge(s, 22);
+  if (!lbl || /бесплатн/i.test(lbl)) return null;
+  if (ok && !/^[✓✅]/.test(lbl) && lbl.length <= 20) lbl = `✓ ${lbl}`;
+  return { label: lbl, ok: !!ok };
+}
+
+function extractPriceFromDetail(dNote, legacyPr) {
+  const s = formatPopPrice(dNote);
+  if (s) {
+    const mLead = s.match(POP_LEAD_PRICE_RE);
+    if (mLead) {
+      const val = mLead[1].trim();
+      const rest = [mLead[2], mLead[3]]
+        .map(x => String(x || '').trim())
+        .filter(Boolean)
+        .join(' · ');
+      return { val, rest };
+    }
+    const parts = s.split(/\s*·\s*/).filter(Boolean);
+    for (let i = 0; i < parts.length; i++) {
+      const mSeg = parts[i].match(POP_INLINE_PRICE_SEG_RE);
+      if (mSeg) {
+        const val = mSeg[1].trim();
+        const extra = mSeg[2] ? mSeg[2].trim() : '';
+        const rem = parts.slice(0, i).concat(extra ? [extra] : [], parts.slice(i + 1));
+        return { val, rest: rem.join(' · ') };
+      }
+    }
+  }
+  const lp = formatPopPrice(stripBookedPrefix(legacyPr));
+  if (lp) {
+    const mLegacy = lp.match(POP_LEAD_PRICE_RE);
+    if (mLegacy) {
+      return { val: mLegacy[1].trim(), rest: s };
+    }
+  }
+  return { val: '', rest: s };
+}
+
+function popRow({ ic, label, val = '', valOk = false, note = '', rawNote = false }) {
   const cleanVal = formatPopPrice(val);
   const noteStr = rawNote ? String(note || '').trim() : formatPopPrice(note);
   if (!label && !cleanVal && !noteStr) return '';
-  const valHtml = cleanVal ? `<span class="pop-rv">${escH(cleanVal)}</span>` : '';
+  const valHtml = cleanVal ? `<span class="pop-rv${valOk ? ' is-ok' : ''}">${escH(cleanVal)}</span>` : '';
   const noteHtml = noteStr ? `<div class="pop-rn">${rawNote ? noteStr : escH(noteStr)}</div>` : '';
   return `<div class="pop-row"><span class="pop-ri">${svgI(ic, '')}</span><div class="pop-rm"><div class="pop-rt"><span class="pop-rl">${escH(label)}</span>${valHtml}</div>${noteHtml}</div></div>`;
 }
@@ -4333,20 +4434,61 @@ function dedupSubAltitude(title, sub) {
   return out.join(' · ');
 }
 
-function buildPopHtml({ icon, title, sub = '', desc = '', rawDesc = false, rows = [], acts = [] }) {
-  const rowsHtml = rows.filter(Boolean).join('');
-  const actsHtml = acts.filter(Boolean).join('');
+function plainTextLen(str) {
+  return String(str || '')
+    .replace(/<[^>]+>/g, '')
+    .trim().length;
+}
+
+function buildPopHtml({ icon, title, sub = '', pill = null, desc = '', rawDesc = false, rows = [], tips = [], acts = [] }) {
+  const ic = icon || 'pin';
   const cleanSub = dedupSubAltitude(title, sub);
   const subHtml = cleanSub ? `<div class="pop-sub">${escH(cleanSub)}</div>` : '';
+  const pillHtml =
+    pill && pill.label && !/бесплатн/i.test(pill.label)
+      ? `<span class="pop-pill${pill.ok ? ' is-ok' : ''}">${escH(pill.label)}</span>`
+      : '';
   const descStr = String(desc || '').trim();
   const descHtml = descStr ? `<p class="pop-desc">${rawDesc ? descStr : escH(descStr)}</p>` : '';
+
+  const mainRows = rows.filter(Boolean);
+  const cleanTips = tips.filter(t => t && (t.label || t.note));
   let moreHtml = '';
-  if (rowsHtml) {
-    const mRv = rowsHtml.match(/<span class="pop-rv">([^<]+)<\/span>/);
-    const previewHtml = mRv && mRv[1] ? `<span class="pop-more-v">${mRv[1]}</span>` : '';
-    moreHtml = `<div class="pop-more"><button class="pop-more-btn" type="button" aria-expanded="false"><span class="pop-more-l">Подробнее</span>${previewHtml}<span class="pop-more-ch">${POP_CHEV_DOWN}</span></button><div class="pop-more-body" hidden><div class="pop-more-clip"><div class="pop-rows">${rowsHtml}</div></div></div></div>`;
+  if (cleanTips.length === 1 && mainRows.length === 0 && plainTextLen(cleanTips[0].note) <= 160) {
+    const directTip = popRow(cleanTips[0]);
+    if (directTip) mainRows.push(directTip);
+  } else if (cleanTips.length > 0) {
+    const isSingle = cleanTips.length === 1;
+    const btnIc = isSingle ? cleanTips[0].ic || 'eye' : 'eye';
+    const btnLbl = isSingle
+      ? cleanTips[0].label || 'Подробнее'
+      : cleanTips.every(t => t.label === 'Заезд' || t.label === 'Свет и зима')
+        ? 'Заезд и свет'
+        : 'Подробнее';
+    let tipRowsHtml = '';
+    if (isSingle) {
+      const t = cleanTips[0];
+      const noteStr = t.rawNote ? String(t.note || '').trim() : formatPopPrice(t.note);
+      if (noteStr) {
+        tipRowsHtml = `<div class="pop-row is-tip"><div class="pop-rn">${t.rawNote ? noteStr : escH(noteStr)}</div></div>`;
+      }
+    } else {
+      tipRowsHtml = cleanTips.map(popRow).filter(Boolean).join('');
+    }
+    if (tipRowsHtml) {
+      moreHtml = `<div class="pop-more"><button class="pop-more-btn" type="button" aria-expanded="false"><span class="pop-ri">${svgI(btnIc, '')}</span><span class="pop-more-l">${escH(btnLbl)}</span><span class="pop-more-ch">${POP_CHEV_DOWN}</span></button><div class="pop-more-body" hidden><div class="pop-more-clip"><div class="pop-rows">${tipRowsHtml}</div></div></div></div>`;
+    }
   }
-  return `<div class="pop-in"><div class="pop-hd"><div class="pic">${svgI(icon || 'pin', '')}</div><div class="pop-ttl"><h3>${escH(title)}</h3>${subHtml}</div><button class="px" type="button" aria-label="Закрыть">${svgI('x', '')}</button></div>${descHtml}${moreHtml}${actsHtml ? `<div class="pop-acts">${actsHtml}</div>` : ''}</div>`;
+
+  const mainRowsHtml = mainRows.length ? `<div class="pop-rows">${mainRows.join('')}</div>` : '';
+  const tblHtml = mainRowsHtml || moreHtml ? `<div class="pop-tbl">${mainRowsHtml}${moreHtml}</div>` : '';
+
+  const cleanActs = acts.filter(Boolean);
+  const actsHtml = cleanActs.length ? `<div class="pop-acts" data-n="${cleanActs.length}">${cleanActs.join('')}</div>` : '';
+  const bodyInner = `${descHtml}${tblHtml}${actsHtml}`;
+  const bodyHtml = bodyInner ? `<div class="pop-body">${bodyInner}</div>` : '';
+
+  return `<div class="pop-in"><div class="pop-hero"><span class="pop-wm" aria-hidden="true">${svgI(ic, '')}</span><div class="pop-htop"><div class="pic">${svgI(ic, '')}</div>${pillHtml}<button class="px" type="button" aria-label="Закрыть">${svgI('x', '')}</button></div><div class="pop-ttl"><h3>${escH(title)}</h3>${subHtml}</div></div>${bodyHtml}</div>`;
 }
 
 function buildTicketRow(name, legacyPr, hasPark, icon, tktObj = null) {
@@ -4355,37 +4497,70 @@ function buildTicketRow(name, legacyPr, hasPark, icon, tktObj = null) {
   if (t) {
     const p = formatPopPrice(t.p);
     const isPureFree = !!t.f && (!p || /^0\s*(?:€|eur|chf|huf|ft|₺|try|tl)?$/i.test(p));
-    const booked = /заброн|бронь|^✓/i.test(p);
-    const noteParts = [];
-    const dNote = booked ? stripBookedPrefix(t.d) : String(t.d || '').trim();
+    const booked = POP_BOOKED_RE.test(p);
+    const isPending = /^⏳/.test(p);
+    const pill = isPureFree ? null : makePopPill(p, { ok: booked });
+    let dNote = booked ? stripBookedPrefix(t.d) : String(t.d || '').trim();
     const nNote = booked ? stripBookedPrefix(t.n) : String(t.n || '').trim();
+
+    if (isPureFree) {
+      const freeParts = [];
+      if (dNote) freeParts.push(dNote);
+      if (nNote && (!dNote || !dNote.toLowerCase().includes(nNote.toLowerCase()))) freeParts.push(nNote);
+      const note = freeParts.join(' · ');
+      if (!note) return { html: '', booked: false, pill: null };
+      return { html: popRow({ ic: 'tkt', label: 'Вход', val: '', note }), booked: false, pill: null };
+    }
+
+    const label = isFood ? 'Чек' : t.f ? 'Вход' : t.r === 0 ? 'Билет (опц.)' : 'Билет';
+    let rowVal = '';
+    if ((booked || isPending) && !POP_HAS_CURRENCY_RE.test(p)) {
+      const ext = extractPriceFromDetail(dNote, legacyPr);
+      rowVal = ext.val;
+      dNote = ext.rest;
+    } else if (p && (!pill || p.toLowerCase() !== pill.label.toLowerCase())) {
+      rowVal = p;
+    }
+
+    const noteParts = [];
     if (dNote) noteParts.push(dNote);
     if (nNote && (!dNote || !dNote.toLowerCase().includes(nNote.toLowerCase()))) noteParts.push(nNote);
     const note = noteParts.join(' · ');
-    if (isPureFree) {
-      if (!note) return { html: '', booked: false };
-      return { html: popRow({ ic: 'tkt', label: 'Вход', val: '', note }), booked: false };
-    }
-    const label = isFood ? 'Чек' : t.f ? 'Вход' : t.r === 0 ? 'Билет (опц.)' : 'Билет';
-    if (!p && !note) return { html: '', booked: false };
-    return { html: popRow({ ic: isFood ? icon : 'tkt', label, val: p, note }), booked };
+
+    if (!rowVal && !note) return { html: '', booked, pill };
+    return { html: popRow({ ic: isFood ? icon : 'tkt', label, val: rowVal, note }), booked, pill };
   }
 
   const pr = formatPopPrice(legacyPr);
-  if (!pr) return { html: '', booked: false };
-  const booked = /заброн|бронь|^✓/i.test(pr);
+  if (!pr) return { html: '', booked: false, pill: null };
+  const booked = POP_BOOKED_RE.test(pr);
   if (isFood && !/^бесплатно\b/i.test(pr)) {
     const m = pr.match(
-      /^((?:~|≈)?(?:(?:€|CHF|₺)\s*[\d.,–-]+|[\d.,–-]+\s*(?:₺|TL|TRY)))(?:\s*\(([^)]+)\))?\s*(на двоих)?(?:\s*\((.+)\))?$/i
+      /^((?:~|≈)?(?:(?:€|CHF|₺)\s*[\d.,–-]+|[\d.,–-]+\s*(?:₺|TL|TRY|Ft))(?:\s*\/\s*чел\.?)?)(?:\s*\(([^)]+)\))?\s*(на двоих|за двоих)?(?:\s*\((.+)\))?$/i
     );
     if (m) {
-      const val = m[1].trim() + (m[3] ? ' на двоих' : '');
+      const val = m[1].trim() + (m[3] ? ' ' + m[3].trim() : '');
       const subs = [];
       if (m[2]) subs.push(m[2].trim());
       if (m[4]) subs.push(m[4].trim());
-      return { html: popRow({ ic: icon, label: 'Чек', val, note: subs.join(' · ') }), booked };
+      const note = subs.join(' · ');
+      const pill = makePopPill(val, { ok: booked });
+      const rowVal = pill && val.toLowerCase() === pill.label.toLowerCase() ? '' : val;
+      if (!rowVal && !note) return { html: '', booked, pill };
+      return { html: popRow({ ic: icon, label: 'Чек', val: rowVal, note }), booked, pill };
     }
-    return { html: popRow({ ic: icon, label: 'Чек', val: pr.length <= 28 ? pr : '', note: pr.length > 28 ? pr : '' }), booked };
+    const pill = makePopPill(pr, { ok: booked });
+    if (pill && pr.toLowerCase() === pill.label.toLowerCase()) return { html: '', booked, pill };
+    return {
+      html: popRow({
+        ic: icon,
+        label: 'Чек',
+        val: pr.length <= 28 && (!pill || pr.toLowerCase() !== pill.label.toLowerCase()) ? pr : '',
+        note: pr.length > 28 ? pr : ''
+      }),
+      booked,
+      pill
+    };
   }
   if (/^бесплатно\b/i.test(pr)) {
     let rest = pr
@@ -4399,21 +4574,24 @@ function buildTicketRow(name, legacyPr, hasPark, icon, tktObj = null) {
     ) {
       rest = '';
     }
-    if (!rest) return { html: '', booked: false };
-    return { html: popRow({ ic: 'tkt', label: 'Вход', val: '', note: rest }), booked: false };
+    if (!rest) return { html: '', booked: false, pill: null };
+    return { html: popRow({ ic: 'tkt', label: 'Вход', val: '', note: rest }), booked: false, pill: null };
   }
+  const pill = makePopPill(pr, { ok: booked });
+  if (pill && pr.toLowerCase() === pill.label.toLowerCase()) return { html: '', booked, pill };
   return {
     html: popRow({
       ic: 'tkt',
       label: 'Стоимость',
-      val: pr.length <= 28 ? pr : '',
+      val: pr.length <= 28 && (!pill || pr.toLowerCase() !== pill.label.toLowerCase()) ? pr : '',
       note: pr.length > 28 ? pr : ''
     }),
-    booked
+    booked,
+    pill
   };
 }
 
-function buildParkRow(pk, pki, titleOverride = '') {
+function buildParkRow(pk, pki, titleOverride = '', omitVal = '') {
   if (!pk && !pki) return '';
   const pName = titleOverride || (pki && pki.n) || 'Парковка рядом';
   const paid = pki ? pki.paid : null;
@@ -4451,6 +4629,9 @@ function buildParkRow(pk, pki, titleOverride = '') {
   }
   if (pNote && !notes.some(x => x.toLowerCase() === pNote.toLowerCase())) {
     notes.push(pNote);
+  }
+  if (omitVal && val && val.toLowerCase() === omitVal.toLowerCase()) {
+    val = '';
   }
   const note = notes.join(' · ');
   if (titleOverride && !val && !note) return '';
@@ -4704,13 +4885,11 @@ export async function showPop(bi, si, opts = {}) {
       const vpTag = v.t === 'quick' ? 'По пути · 5–15 мин' : 'Дольше / в запас';
       const sub = [!S.DAY && dk ? dk : '', vpTag].filter(Boolean).join(' · ');
       const pkObj = vpParkObj(v);
-      const tktRes = v.tkt ? buildTicketRow(null, null, !!pkObj, 'cam', v.tkt) : { html: '', booked: false };
-      const rows = [
-        v.det ? popRow({ ic: 'car', label: 'Заезд', note: v.det }) : '',
-        tktRes.html,
-        pkObj ? buildParkRow(v.pk, pkObj) : '',
-        v.win ? popRow({ ic: 'srise', label: 'Свет и зима', note: v.win }) : ''
-      ];
+      const tktRes = v.tkt ? buildTicketRow(null, null, !!pkObj, 'cam', v.tkt) : { html: '', booked: false, pill: null };
+      const rows = [tktRes.html, pkObj ? buildParkRow(v.pk, pkObj) : ''];
+      const tips = [];
+      if (v.det) tips.push({ ic: 'car', label: 'Заезд', note: v.det });
+      if (v.win) tips.push({ ic: 'srise', label: 'Свет и зима', note: v.win });
       const pkDir =
         v.pku || v.pk
           ? parkDirHref({
@@ -4731,10 +4910,13 @@ export async function showPop(bi, si, opts = {}) {
           title: `${vSiteLbl}${vHost ? ' · ' + vHost : ''}`
         })
       ];
-      pop.innerHTML = buildPopHtml({ icon: 'cam', title: v.n, sub, desc: v.cam || '', rows, acts });
+      pop.innerHTML = buildPopHtml({ icon: 'cam', title: v.n, sub, pill: tktRes.pill, desc: v.cam || '', rows, tips, acts });
     } else if (bi.xf) {
       const rows = [];
+      const tips = [];
       const acts = [];
+      let pill = null;
+      let booked = false;
       let desc = bi.ds || '';
       let rawDesc = false;
       let xMap = bi.u || gSearchU(String(bi.n || '').replace(/^Пересадка\s*·\s*/, ''));
@@ -4755,8 +4937,12 @@ export async function showPop(bi, si, opts = {}) {
         const menu = rawMenu && (!site || normLinkUrl(rawMenu) !== normLinkUrl(site)) ? rawMenu : '';
         const siteMeta = (D.SITE_LABEL && D.SITE_LABEL[hName]) || 'Официальный сайт';
         const tktRes = buildTicketRow(hName, pr, !!(pk || pki), hs[3]);
+        if (tktRes.pill) pill = tktRes.pill;
+        if (tktRes.booked) booked = true;
         if (tktRes.html) {
           rows.push(tktRes.html);
+          hasHubTkt = true;
+        } else if (tktRes.pill) {
           hasHubTkt = true;
         }
         const pkRowHtml = buildParkRow(pk, pki);
@@ -4768,7 +4954,7 @@ export async function showPop(bi, si, opts = {}) {
         if (hd && hd[2]) {
           const isImp =
             hs[3] === 'fod' || hs[3] === 'cof' || hs[3] === 'mnt' || hs[3] === 'trn' || hs[3] === 'car' || hs[3] === 'pln';
-          rows.push(popRow({ ic: isImp ? 'chk' : 'eye', label: isImp ? 'Важно' : 'Интересно', note: hd[2], rawNote: true }));
+          tips.push({ ic: isImp ? 'chk' : 'eye', label: isImp ? 'Важно' : 'Интересно', note: hd[2], rawNote: true });
           hasHubTip = true;
         }
         xMap = gm(hs) || xMap;
@@ -4801,14 +4987,16 @@ export async function showPop(bi, si, opts = {}) {
       }
       if (!hasHubTkt && bi.tkt) {
         const xfTkt = buildTicketRow(null, null, false, bi.ic, bi.tkt);
+        if (xfTkt.pill && !pill) pill = xfTkt.pill;
+        if (xfTkt.booked) booked = true;
         if (xfTkt.html) rows.push(xfTkt.html);
       }
       if (!hasHubTip && bi.tip) {
-        rows.push(popRow({ ic: 'chk', label: 'Важно', note: bi.tip }));
+        tips.push({ ic: 'chk', label: 'Важно', note: bi.tip });
       }
       acts.push(popBtn({ href: xMap, ic: 'pin', label: 'Google Maps', primary: true }), pkBtnHtml, menuBtnHtml, siteBtnHtml);
-      const sub = [!S.DAY && bi.d ? bi.d : '', bi.dr].filter(Boolean).join(' · ');
-      pop.innerHTML = buildPopHtml({ icon: bi.ic || 'xf', title: bi.n, sub, desc, rawDesc, rows, acts });
+      const sub = [!S.DAY && bi.d ? bi.d : '', cleanPopSub(bi.dr, { booked, pill })].filter(Boolean).join(' · ');
+      pop.innerHTML = buildPopHtml({ icon: bi.ic || 'xf', title: bi.n, sub, pill, desc, rawDesc, rows, tips, acts });
     } else if (bi.mid) {
       const mMap = bi.u || gSearchU(bi.n);
       const sub = [!S.DAY && bi.d ? bi.d : '', bi.dr].filter(Boolean).join(' · ');
@@ -4844,11 +5032,14 @@ export async function showPop(bi, si, opts = {}) {
             ? nm(bi.s)
             : 'Парковка';
       const sub = [!S.DAY && bi.d ? bi.d : '', subMeta].filter(Boolean).join(' · ');
-      const pkRowHtml = pkData ? buildParkRow(ll, pkData, 'Тариф парковки') : '';
-      const rawDesc = bi.near && pkRowHtml ? `Парковка для: ${bi.near}.` : bi.ds || '';
+      const pkIsPaid = pkData && (pkData.paid === 1 || pkData.paid === true);
+      const pkRawP = pkData && pkData.p ? stripPopFreeBadge(pkData.p) : '';
+      const pkPill = pkIsPaid && pkRawP ? makePopPill(parkShortPrice(pkRawP, 22)) : null;
+      const pkRowHtml = pkData ? buildParkRow(ll, pkData, 'Тариф парковки', pkPill ? pkPill.label : '') : '';
+      const rawDesc = bi.near && (pkRowHtml || pkPill) ? `Парковка для: ${bi.near}.` : bi.ds || '';
       const noteLow = ((pkData && pkData.note) || '').toLowerCase();
       const descDup =
-        pkRowHtml &&
+        (pkRowHtml || pkPill) &&
         !bi.near &&
         rawDesc &&
         (noteLow.includes(rawDesc.toLowerCase()) ||
@@ -4858,6 +5049,7 @@ export async function showPop(bi, si, opts = {}) {
         icon: 'pkg',
         title: pkTitle,
         sub,
+        pill: pkPill,
         desc: descTxt,
         rows: [pkRowHtml],
         acts: [
@@ -4883,14 +5075,15 @@ export async function showPop(bi, si, opts = {}) {
     const d = D.DESC[s[0]];
     const pr = D.PRICE[s[0]];
     const tktRes = buildTicketRow(s[0], pr, !!(pk || pki), s[3]);
-    const cleanLoc = tktRes.booked ? stripBookedPrefix(s[5]) : String(s[5] || '').trim();
+    const cleanLoc = cleanPopSub(s[5], { booked: tktRes.booked, pill: tktRes.pill });
     const fallbackLoc = en ? 'по дороге в ' + shortN(b.n) : shortN(b.n);
     const sub = [!S.DAY && s[4] ? s[4] : '', cleanLoc || fallbackLoc].filter(Boolean).join(' · ');
     const rawDescStr = d && d[1] ? (tktRes.booked ? stripBookedPrefix(d[1]) : d[1]) : '';
     const rows = [tktRes.html, buildParkRow(pk, pki)];
+    const tips = [];
     if (d && d[2]) {
       const isImp = isFood || s[3] === 'mnt' || s[3] === 'trn' || s[3] === 'car' || s[3] === 'pln';
-      rows.push(popRow({ ic: isImp ? 'chk' : 'eye', label: isImp ? 'Важно' : 'Интересно', note: d[2], rawNote: true }));
+      tips.push({ ic: isImp ? 'chk' : 'eye', label: isImp ? 'Важно' : 'Интересно', note: d[2], rawNote: true });
     }
     const hasPark = !!(pk || (pki && (pki.ll || pki.u || pki.q || pki.n)));
     const pkHref = hasPark
@@ -4924,9 +5117,11 @@ export async function showPop(bi, si, opts = {}) {
       icon: s[3] || 'pin',
       title,
       sub,
+      pill: tktRes.pill,
       desc: rawDescStr,
       rawDesc: true,
       rows,
+      tips,
       acts
     });
   }
@@ -4959,8 +5154,6 @@ export async function showPop(bi, si, opts = {}) {
       clearPopMoreTimers();
       const next = moreBtn.getAttribute('aria-expanded') !== 'true';
       moreBtn.setAttribute('aria-expanded', next ? 'true' : 'false');
-      const lbl = moreBtn.querySelector('.pop-more-l');
-      if (lbl) lbl.textContent = next ? 'Свернуть' : 'Подробнее';
 
       if (next) {
         body.classList.remove('pop-more-open');
@@ -4974,7 +5167,7 @@ export async function showPop(bi, si, opts = {}) {
           row.style.setProperty('--pop-d', dRow + 'ms');
           if (ri) ri.style.setProperty('--pop-d', dRow + 'ms');
           if (rt) rt.style.setProperty('--pop-d', dRow + 'ms');
-          d += 75;
+          if (ri || rt) d += 75;
           if (rn) {
             rn.style.setProperty('--pop-d', Math.min(480, d) + 'ms');
             d += 85;
