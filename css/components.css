@@ -466,14 +466,17 @@ button.ov-cseg:focus-visible {
 }
 .card2.base-card .dts .dtc {
   justify-content: flex-start;
-  padding: 6px 8px;
-  gap: 4px;
-  font-size: 13.5px;
+  height: 36px;
+  padding: 0 11px;
+  gap: 5px;
+  border-radius: 11px;
+  font-size: clamp(14px, 3.8vw, 15px);
 }
 .card2.base-card .dts.dts-5 .dtc {
-  padding: 6px 5px;
-  gap: 2.5px;
-  font-size: 13px;
+  height: 36px;
+  padding: 0 6px;
+  gap: 3px;
+  font-size: 13.5px;
 }
 .ov-stats {
   display: grid;
@@ -823,14 +826,15 @@ html[data-theme=dark] .flt > div + div {
   cursor: pointer;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 6px 8px;
+  height: 36px;
+  gap: 5px;
+  padding: 0 11px;
   white-space: nowrap;
-  border-radius: 10px;
+  border-radius: 11px;
   background: var(--lg-chip);
   box-shadow: none;
   color: var(--color-neutral-900);
-  font: 700 13.5px/1 var(--font-heading);
+  font: 700 clamp(14px, 3.8vw, 15px)/1 var(--font-heading);
   font-variant-numeric: tabular-nums;
   transition: background-color .15s, border-color .15s;
 }
@@ -950,16 +954,18 @@ html[data-theme=dark] .acts a.btn-secondary:hover {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  flex: 0 0 auto;
+  flex: 0 0 69px;
+  width: 69px;
   height: 36px;
   padding: 2.5px;
   border-radius: 11px;
   background: var(--lg-ico);
 }
 .act-dk {
-  width: 31px;
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto;
   height: 31px;
-  flex: 0 0 31px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -2461,6 +2467,21 @@ html[data-theme=dark][data-ctry=hu] .nwb,
 html[data-theme=dark] [data-ctry=hu] .nwb {
   color: #141210;
 }
+.sd-wxpill {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 2.5px 8px;
+  border-radius: 999px;
+  font: 700 11px/1.25 var(--font-heading);
+  font-variant-numeric: tabular-nums;
+  background: var(--lg-tint);
+  color: var(--color-accent-700);
+  border: 1px solid color-mix(in srgb, var(--color-accent-500) 26%, transparent);
+}
+html[data-theme=dark] .sd-wxpill {
+  color: var(--btn-txt-dark);
+  border-color: color-mix(in srgb, var(--color-accent-500) 34%, transparent);
+}
 
 /* Home / Accommodation H1 hero, IO tiles & details table */
 .sdh.sdh-home {
@@ -3886,15 +3907,19 @@ html[data-theme=dark] #schBack .schb-x:hover {
     font-size: 10.5px;
   }
   .card2.base-card .dts.dts-5 .dtc {
-    padding: 6px 4.5px;
-    gap: 2px;
+    height: 36px;
+    padding: 0 5px;
+    gap: 2.5px;
+    font-size: 13px;
   }
 }
 
 @media (max-width: 400px) {
   .card2.base-card .dts.dts-5 .dtc {
-    padding: 6px 4.5px;
-    gap: 2px;
+    height: 36px;
+    padding: 0 5px;
+    gap: 2.5px;
+    font-size: 13px;
   }
   .acts {
     gap: 6px;

@@ -48,7 +48,7 @@ import {
   vpMapUrl,
   vpParkObj
 } from './data.js';
-import { dayWx, srcLinks, fmtD } from './weather.js';
+import { dayWx, srcLinks, fmtD, WIc, normWxCode } from './weather.js';
 import {
   showPop,
   syncVpBtn,
@@ -1163,7 +1163,8 @@ function sDay(bi, d, { hideHead = false } = {}) {
           : 'база: ' + shortN(b.n)) +
     ' · закат ' +
     ss;
-  const f = S.WX && fmtD(S.WX.b[bi], iso(d.d));
+  const f = S.WX && S.WX.b && fmtD(S.WX.b[bi], iso(d.d));
+  const wxPillTxt = f ? `${f.mx}° / ${f.mn}°` : b.w ? String(b.w).trim() : '';
   const ice =
     f && f.mn <= 1
       ? [
@@ -1175,7 +1176,7 @@ function sDay(bi, d, { hideHead = false } = {}) {
   const br = D.BORDER[d.d];
   const am = [...(d.am || []), ...(br ? [br] : []), ...ice];
   const hdHtml = hideHead
-    ? ''
+    ? `<div class="sdh"><div class="sdd"><b>${d.d.split('.')[0]}</b><small>${d.wd}</small></div><div class="sdt"><h4>План дня</h4><small>${sub}</small></div>${d.d === TODAY ? '<span class="tdy">сегодня</span>' : wxPillTxt ? `<span class="sd-wxpill">${escH(wxPillTxt)}</span>` : ''}</div>`
     : `<div class="sdh"><div class="sdd"><b>${d.d.split('.')[0]}</b><small>${d.wd}</small></div><div class="sdt"><h4>${ttl}</h4><small>${sub}</small></div>${d.d === TODAY ? '<span class="tdy">сегодня</span>' : ''}</div>`;
   const cnBySlot = new Map();
   if (Array.isArray(d.cn)) {
@@ -1198,9 +1199,13 @@ function sDay(bi, d, { hideHead = false } = {}) {
   const amHtml = am.length
     ? `<div class="tmr am">${svgI('srise', '')}<div><b>Утром</b>${am.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>`
     : '';
-  const wxHtml = dayWx(bi, d.d);
+  const wxHtml =
+    dayWx(bi, d.d) ||
+    (b.w
+      ? `<div class="sdw">${WIc(normWxCode(b.wn))}<span><b>${escH(b.w)}</b>${b.wn ? ' ' + escH(b.wn) : ''} <small>· норма</small></span></div>`
+      : '');
   const infoHtml = amHtml || wxHtml ? `<div class="sd-info">${amHtml}${wxHtml}</div>` : '';
-  return `<div class="sd${d.d === TODAY ? ' today' : ''}${hideHead ? ' no-hd' : ''}" data-d="${d.d}">${hdHtml}<div class="sd-bd">${infoHtml}<div class="stl">${stlParts.join('')}</div>${d.n ? `<div class="sn"><b>Важно</b><span>${lnk(d.n)}</span></div>` : ''}${D.MVD.has(d.d) ? chkIn(b, bi) : ''}${d.tm ? `<div class="tmr">${svgI('moon', '')}<div><b>На завтра</b>${d.tm.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>` : ''}</div></div>`;
+  return `<div class="sd${d.d === TODAY ? ' today' : ''}" data-d="${d.d}">${hdHtml}<div class="sd-bd">${infoHtml}<div class="stl">${stlParts.join('')}</div>${d.n ? `<div class="sn"><b>Важно</b><span>${lnk(d.n)}</span></div>` : ''}${D.MVD.has(d.d) ? chkIn(b, bi) : ''}${d.tm ? `<div class="tmr">${svgI('moon', '')}<div><b>На завтра</b>${d.tm.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>` : ''}</div></div>`;
 }
 
 const isFreeVal = p => {
