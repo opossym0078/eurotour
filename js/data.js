@@ -625,7 +625,7 @@ export function kLabel(k, i) {
     const ic = leg.bus ? 'bus' : leg.trn ? 'trn' : 'car';
     return svgI(ic) + 'В дороге · ' + shortN(D.B[i].n) + ' → ' + shortN(nx.n);
   }
-  return svgI('bed') + 'Из базы · ' + shortN(D.B[i].n);
+  return svgI('bed') + shortN(D.B[i].n);
 }
 
 // v13 Upgraded Location Card & Viewpoint helpers
