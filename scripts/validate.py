@@ -3612,14 +3612,15 @@ def validate_section_e(v: Validator) -> None:
         layout_clean = strip_css_comments(layout_path.read_text(encoding="utf-8"))
         layout_rules = iter_css_rule_blocks(layout_clean)
 
-        card2_blur_rules = [
+        cards_clip_rules = [
             sel
             for sel, body in layout_rules
-            if re.search(r"(?:^|[\s,+>~])\.card2\b", sel) and has_active_backdrop_filter(body)
+            if re.search(r"(?:^|[\s,+>~])#cards\b", sel)
+            and re.search(r"(?:^|[;\s])clip-path\s*:\s*(?!none\b)", body, re.I)
         ]
         v.check(
-            not card2_blur_rules,
-            f"E[Perf]: css/layout.css must not apply live backdrop-filter to .card2 rail (found in {card2_blur_rules}; see AGENTS.md)",
+            not cards_clip_rules,
+            f"E[Perf]: css/layout.css must not apply clip-path to #cards (creates Backdrop Root blocking .card2 blur; found in {cards_clip_rules}; see AGENTS.md)",
         )
 
         peek_blur_rules = [
@@ -3667,19 +3668,19 @@ def validate_section_e(v: Validator) -> None:
             f"E[Perf]: css/tokens.css --lg-blur must not include saturate() (got {blur_decls!r}; see AGENTS.md)",
         )
 
-    # 4. css/components.css @keyframes lgpop & .card2 blur guard
+    # 4. css/components.css @keyframes lgpop & .elv blur guard
     comp_path = ROOT / "css" / "components.css"
     if v.check(comp_path.is_file(), "E: Missing css/components.css"):
         comp_clean = strip_css_comments(comp_path.read_text(encoding="utf-8"))
         comp_rules = iter_css_rule_blocks(comp_clean)
-        comp_card2_blur = [
+        comp_elv_blur = [
             sel
             for sel, body in comp_rules
-            if re.search(r"(?:^|[\s,+>~])\.(?:card2|elv(?:-[\w-]+)?)\b", sel) and has_active_backdrop_filter(body)
+            if re.search(r"(?:^|[\s,+>~])\.elv(?:-[\w-]+)?\b", sel) and has_active_backdrop_filter(body)
         ]
         v.check(
-            not comp_card2_blur,
-            f"E[Perf]: css/components.css must not apply live backdrop-filter to .card2/.elv (found in {comp_card2_blur}; see AGENTS.md)",
+            not comp_elv_blur,
+            f"E[Perf]: css/components.css must not apply live backdrop-filter to .elv* (found in {comp_elv_blur}; see AGENTS.md)",
         )
 
         comp_elv_trans_all = [

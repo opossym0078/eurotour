@@ -3997,7 +3997,7 @@ html[data-theme=dark] #schBack .schb-x:hover {
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  #top, .trip-peek, .trip-menu, .card2, #pop > .pop-in, #gps, #sheet, #schBack {
+  #top, .trip-peek, .trip-menu, .card2, #cards > .trip-bar-inline, #pop > .pop-in, #gps, #sheet, #schBack {
     background: var(--color-bg);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -4005,7 +4005,9 @@ html[data-theme=dark] #schBack .schb-x:hover {
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  #top, .trip-peek, .trip-menu, .card2, #pop > .pop-in, #gps, #sheet, #schBack {
+  #top, .trip-peek, .trip-menu, .card2, #cards > .trip-bar-inline, #pop > .pop-in, #gps, #sheet, #schBack {
     background: var(--color-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }

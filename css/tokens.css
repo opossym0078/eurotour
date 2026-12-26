@@ -75,7 +75,7 @@
   --lg: rgba(252, 250, 249, .92);
   --lg2: rgba(252, 250, 249, .86);
   --lg-solid: rgba(252, 250, 249, .88);
-  --lg-card: rgba(252, 250, 249, .91);
+  --lg-card: rgba(252, 250, 249, .82);
   --lg-moving: rgba(252, 250, 249, .95);
   --lg-blur: blur(8px);
   --lg-border: rgba(46, 32, 26, .11);
@@ -143,7 +143,7 @@ html[data-theme=dark] {
   --lg: rgba(28, 25, 24, .92);
   --lg2: rgba(28, 25, 24, .86);
   --lg-solid: rgba(28, 25, 24, .84);
-  --lg-card: rgba(28, 25, 24, .90);
+  --lg-card: rgba(28, 25, 24, .78);
   --lg-moving: rgba(28, 25, 24, .95);
   --lg-blur: blur(8px);
   --lg-border: rgba(255, 255, 255, .10);
