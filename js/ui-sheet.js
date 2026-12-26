@@ -50,6 +50,7 @@ import {
   vpParkObj
 } from './data.js';
 import { MT, srcLinks, fmtD, WIc, normWxCode } from './weather.js';
+import { cancelDeclutter } from './declutter.js';
 import {
   showPop,
   closePop,
@@ -120,12 +121,18 @@ let _sheetFoldDoneTimer = null;
 let _sheetInstantRaf1 = 0;
 let _sheetInstantRaf2 = 0;
 let _sheetInstantTimer = null;
+let _sheetOpenRaf = 0;
+let _sheetSlideTimer = null;
+let _sheetSlideEl = null;
+let _sheetSlideOnEnd = null;
+let _sheetSlideOnDone = null;
+let _pendingSheetFlush = null;
+let _activePlaceCardEl = null;
+const _sDayPartsCache = new Map();
 let _tabsIndRaf1 = 0;
 let _tabsIndRaf2 = 0;
-let _openTabsRaf = 0;
 let _fltIndRaf1 = 0;
 let _fltIndRaf2 = 0;
-let _openFltRaf = 0;
 let _schRows = [];
 let _schActiveEl = null;
 let _schPinnedEl = null;
@@ -140,13 +147,101 @@ function resetSheetFilters() {
 }
 
 function clearActivePlaceCard() {
-  const sbd = $('#sbody');
-  if (sbd) sbd.querySelectorAll('.pl.pl-act').forEach(el => el.classList.remove('pl-act'));
+  if (_activePlaceCardEl) {
+    _activePlaceCardEl.classList.remove('pl-act');
+    _activePlaceCardEl = null;
+  }
 }
 
 function setActivePlaceCard(el) {
   clearActivePlaceCard();
-  if (el && el.classList) el.classList.add('pl-act');
+  if (el && el.classList) {
+    el.classList.add('pl-act');
+    _activePlaceCardEl = el;
+  }
+}
+
+function cancelPendingSheetFlush() {
+  if (_pendingSheetFlush) {
+    if (_pendingSheetFlush.rafId) cancelAnimationFrame(_pendingSheetFlush.rafId);
+    _pendingSheetFlush = null;
+  }
+}
+
+function mountSheetSkeleton(sbd, kind = 'pl') {
+  if (!sbd) return;
+  sbd.innerHTML =
+    kind === 'card'
+      ? '<div class="sh-skel is-card" aria-hidden="true"><i></i><i></i><i></i></div>'
+      : '<div class="sh-skel" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>';
+}
+
+function clearSheetSkeleton(sbd) {
+  if (!sbd) return;
+  const sk = sbd.querySelector(':scope > .sh-skel');
+  if (sk) sk.remove();
+}
+
+function scheduleAfterPaint(job, fn) {
+  if (_pendingSheetFlush !== job) return;
+  job.rafId = requestAnimationFrame(() => {
+    if (_pendingSheetFlush !== job) return;
+    job.rafId = requestAnimationFrame(() => {
+      if (_pendingSheetFlush !== job) return;
+      job.rafId = 0;
+      if (job.seq !== _sheetSeq || job.tripSeq !== getTripSeq()) {
+        _pendingSheetFlush = null;
+        return;
+      }
+      fn();
+    });
+  });
+}
+
+function flushPendingSheetContent({ sync = false } = {}) {
+  const job = _pendingSheetFlush;
+  if (!job) return;
+  if (job.seq !== _sheetSeq || job.tripSeq !== getTripSeq()) {
+    cancelPendingSheetFlush();
+    return;
+  }
+  if (sync) {
+    cancelPendingSheetFlush();
+    job.flushAll();
+    return;
+  }
+  if (job.rafId) return;
+  const tick = () => {
+    if (_pendingSheetFlush !== job) return;
+    job.rafId = 0;
+    if (job.seq !== _sheetSeq || job.tripSeq !== getTripSeq()) {
+      _pendingSheetFlush = null;
+      return;
+    }
+    const more = job.runStep();
+    if (more && _pendingSheetFlush === job) {
+      job.rafId = requestAnimationFrame(tick);
+    } else if (_pendingSheetFlush === job) {
+      _pendingSheetFlush = null;
+    }
+  };
+  job.rafId = requestAnimationFrame(tick);
+}
+
+function onSheetOpenLanded(seq, tripSeq, sheet) {
+  if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet || !sheet.classList.contains('on')) return;
+  if (!S.SGUIDE && !S.SDAY && !WIDE() && !_sheetStripActive) {
+    applyBaseStripHighlight(S.sb);
+  }
+  const job = _pendingSheetFlush;
+  if (!job) return;
+  job.landed = true;
+  if (RM()) {
+    flushPendingSheetContent({ sync: true });
+    return;
+  }
+  // Wait for the blur-restore frame to paint cleanly before streaming content
+  if (!job.rafId) scheduleAfterPaint(job, () => flushPendingSheetContent({ sync: false }));
 }
 
 function cancelSheetInstantRafs() {
@@ -164,17 +259,68 @@ function cancelSheetInstantRafs() {
   }
 }
 
+function cancelSheetOpenRaf() {
+  if (_sheetOpenRaf) {
+    cancelAnimationFrame(_sheetOpenRaf);
+    _sheetOpenRaf = 0;
+  }
+}
+
+function clearSheetSlideAnim() {
+  if (_sheetSlideTimer) {
+    clearTimeout(_sheetSlideTimer);
+    _sheetSlideTimer = null;
+  }
+  if (_sheetSlideEl && _sheetSlideOnEnd) {
+    _sheetSlideEl.removeEventListener('transitionend', _sheetSlideOnEnd);
+  }
+  const el = _sheetSlideEl || $('#sheet');
+  if (el) el.classList.remove('sheet-anim');
+  _sheetSlideEl = null;
+  _sheetSlideOnEnd = null;
+  _sheetSlideOnDone = null;
+}
+
+function startSheetSlideAnim(sheet, fallbackMs = 380, onDone = null) {
+  clearSheetSlideAnim();
+  if (!sheet || RM()) {
+    if (typeof onDone === 'function') onDone();
+    return;
+  }
+  sheet.classList.add('sheet-anim');
+  const finish = () => {
+    const cb = _sheetSlideOnDone;
+    clearSheetSlideAnim();
+    if (typeof cb === 'function') cb();
+  };
+  const onEnd = ev => {
+    if (ev.target !== sheet || ev.propertyName !== 'transform') return;
+    finish();
+  };
+  _sheetSlideEl = sheet;
+  _sheetSlideOnEnd = onEnd;
+  _sheetSlideOnDone = onDone;
+  sheet.addEventListener('transitionend', onEnd);
+  _sheetSlideTimer = setTimeout(finish, fallbackMs);
+}
+
 function clearSheetFoldStyles(sheet) {
   if (!sheet) return;
-  sheet.style.transformOrigin = '';
-  sheet.style.transform = '';
-  sheet.style.opacity = '';
-  sheet.style.borderRadius = '';
-  sheet.style.pointerEvents = '';
-  sheet.style.willChange = '';
+  const st = sheet.style;
+  if (st.transformOrigin) st.transformOrigin = '';
+  if (st.transform) st.transform = '';
+  if (st.opacity) st.opacity = '';
+  if (st.visibility) st.visibility = '';
+  if (st.boxShadow) st.boxShadow = '';
+  if (st.backgroundColor) st.backgroundColor = '';
+  if (st.borderRadius) st.borderRadius = '';
+  if (st.pointerEvents) st.pointerEvents = '';
+  if (st.willChange) st.willChange = '';
 }
 
 function cancelSheetFoldAnim() {
+  cancelSheetOpenRaf();
+  clearSheetSlideAnim();
   if (_sheetFoldPillTimer) {
     clearTimeout(_sheetFoldPillTimer);
     _sheetFoldPillTimer = null;
@@ -270,6 +416,7 @@ function collapseSheetToSchedulePill(ctx) {
   const targetTop = topRect && topRect.height > 0 ? topRect.bottom + 8 : (S.topH || 90) + 8;
   const dy = Math.round(targetTop - sheetRect.top);
   document.body.classList.remove('sheet-open');
+  sheet.classList.add('sheet-anim');
   sheet.style.transformOrigin = '50% 0%';
   sheet.style.pointerEvents = 'none';
   sheet.style.willChange = 'transform, opacity';
@@ -508,6 +655,8 @@ export function syncScheduleMode() {
 export function resetSheetCache() {
   _PIDX = null;
   _PIDX_BY_BASE.clear();
+  _sDayPartsCache.clear();
+  cancelPendingSheetFlush();
   _sheetStripActive = false;
   resetSheetFilters();
   _plFilterCtx = '';
@@ -803,10 +952,6 @@ export async function restoreChecklistBackups(trips = S.TRIPS) {
 }
 
 function cancelTabsIndRafs() {
-  if (_openTabsRaf) {
-    cancelAnimationFrame(_openTabsRaf);
-    _openTabsRaf = 0;
-  }
   if (_tabsIndRaf1) {
     cancelAnimationFrame(_tabsIndRaf1);
     _tabsIndRaf1 = 0;
@@ -818,10 +963,6 @@ function cancelTabsIndRafs() {
 }
 
 function cancelFilterIndRafs() {
-  if (_openFltRaf) {
-    cancelAnimationFrame(_openFltRaf);
-    _openFltRaf = 0;
-  }
   if (_fltIndRaf1) {
     cancelAnimationFrame(_fltIndRaf1);
     _fltIndRaf1 = 0;
@@ -844,20 +985,13 @@ function ensureTabsInd(tb = $('#tabs')) {
   return ind;
 }
 
-function syncTabsInd(animate = true) {
-  const tb = $('#tabs');
-  if (!tb) return;
-  const ind = ensureTabsInd(tb);
+function applyTabsIndGeom(ind, w, x, animate) {
   if (!ind) return;
-  cancelTabsIndRafs();
-  const active = tb.querySelector('button.on');
-  const w = active ? active.offsetWidth : 0;
-  if (tb.hidden || tb.style.display === 'none' || !active || w === 0) {
+  if (!w) {
     ind.style.opacity = '0';
     delete ind.dataset.ready;
     return;
   }
-  const x = active.offsetLeft;
   const shouldAnim = animate && !RM() && ind.dataset.ready === '1';
   ind.dataset.ready = '1';
   if (!shouldAnim) {
@@ -880,24 +1014,13 @@ function syncTabsInd(animate = true) {
   }
 }
 
-function syncFilterInd(flt = $('#sheet > .pl-flt'), animate = true) {
-  if (!flt || !flt.isConnected) return;
-  let ind = flt.querySelector(':scope > .pl-flt-ind');
-  if (!ind) {
-    ind = document.createElement('span');
-    ind.className = 'pl-flt-ind';
-    ind.setAttribute('aria-hidden', 'true');
-    flt.appendChild(ind);
-  }
-  cancelFilterIndRafs();
-  const active = flt.querySelector('.pl-fchip.on');
-  const w = active ? active.offsetWidth : 0;
-  if (flt.hidden || !active || w === 0) {
+function applyFilterIndGeom(ind, w, x, animate) {
+  if (!ind) return;
+  if (!w) {
     ind.style.opacity = '0';
     delete ind.dataset.ready;
     return;
   }
-  const x = active.offsetLeft;
   const shouldAnim = animate && !RM() && ind.dataset.ready === '1';
   ind.dataset.ready = '1';
   if (!shouldAnim) {
@@ -918,18 +1041,87 @@ function syncFilterInd(flt = $('#sheet > .pl-flt'), animate = true) {
   }
 }
 
+function syncTabsInd(animate = true) {
+  const tb = $('#tabs');
+  if (!tb) return;
+  const ind = ensureTabsInd(tb);
+  if (!ind) return;
+  cancelTabsIndRafs();
+  const active = tb.hidden || tb.style.display === 'none' ? null : tb.querySelector('button.on');
+  const w = active ? active.offsetWidth : 0;
+  const x = w ? active.offsetLeft : 0;
+  applyTabsIndGeom(ind, w, x, animate);
+}
+
+function syncFilterInd(flt = $('#sheet > .pl-flt'), animate = true) {
+  if (!flt || !flt.isConnected) return;
+  let ind = flt.querySelector(':scope > .pl-flt-ind');
+  if (!ind) {
+    ind = document.createElement('span');
+    ind.className = 'pl-flt-ind';
+    ind.setAttribute('aria-hidden', 'true');
+    flt.appendChild(ind);
+  }
+  cancelFilterIndRafs();
+  const active = flt.hidden ? null : flt.querySelector('.pl-fchip.on');
+  const w = active ? active.offsetWidth : 0;
+  const x = w ? active.offsetLeft : 0;
+  applyFilterIndGeom(ind, w, x, animate);
+}
+
+function syncSheetIndicators({ tabsAnim = false, filterAnim = false, scrollWalletActive = false } = {}) {
+  const tb = $('#tabs');
+  const tabsInd = tb ? ensureTabsInd(tb) : null;
+  const flt = $('#sheet > .pl-flt');
+  let fltInd = flt && flt.isConnected ? flt.querySelector(':scope > .pl-flt-ind') : null;
+  if (flt && flt.isConnected && !fltInd) {
+    fltInd = document.createElement('span');
+    fltInd.className = 'pl-flt-ind';
+    fltInd.setAttribute('aria-hidden', 'true');
+    flt.appendChild(fltInd);
+  }
+
+  // Batch reads first (single layout pass for both #tabs and .pl-flt)
+  const tabsActive = tb && !tb.hidden && tb.style.display !== 'none' ? tb.querySelector('button.on') : null;
+  const tw = tabsActive ? tabsActive.offsetWidth : 0;
+  const tx = tw ? tabsActive.offsetLeft : 0;
+
+  const fltActive = flt && flt.isConnected && !flt.hidden ? flt.querySelector('.pl-fchip.on') : null;
+  const fw = fltActive ? fltActive.offsetWidth : 0;
+  const fx = fw ? fltActive.offsetLeft : 0;
+  const needWalletScroll = Boolean(
+    scrollWalletActive && fltActive && flt && flt.scrollWidth > flt.clientWidth + 1
+  );
+
+  // Batch writes second (zero layout reads after style writes)
+  if (tabsInd) {
+    cancelTabsIndRafs();
+    applyTabsIndGeom(tabsInd, tw, tx, tabsAnim);
+  }
+  if (fltInd) {
+    cancelFilterIndRafs();
+    applyFilterIndGeom(fltInd, fw, fx, filterAnim);
+  }
+  if (needWalletScroll && typeof fltActive.scrollIntoView === 'function') {
+    fltActive.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'auto' });
+  }
+}
+
 function setSheetTabs(mode) {
   const tb = $('#tabs');
   if (!tb) return;
   if (mode === 'guide') {
     tb.style.display = '';
-    tb.innerHTML =
-      '<span class="tabs-ind" aria-hidden="true"></span><button data-g="chk">Чеклист</button><button data-g="ref">Справочник</button><button data-g="bk">Брони</button>';
-  } else {
+    if (tb.dataset.mode !== 'guide') {
+      tb.dataset.mode = 'guide';
+      tb.innerHTML =
+        '<span class="tabs-ind" aria-hidden="true"></span><button data-g="chk">Чеклист</button><button data-g="ref">Справочник</button><button data-g="bk">Брони</button>';
+    }
+  } else if (tb.dataset.mode !== 'base') {
+    tb.dataset.mode = 'base';
     tb.innerHTML =
       '<span class="tabs-ind" aria-hidden="true"></span><button data-t="pl">Места</button><button data-t="days">Расписание</button><button data-t="home">Жильё</button>';
   }
-  syncTabsInd(false);
 }
 
 function animateSheetBody() {
@@ -937,42 +1129,85 @@ function animateSheetBody() {
   if (!sbd) return;
   [...sbd.children]
     .filter(c => !c.hidden && !c.classList.contains('pl-flt'))
-    .slice(0, 16)
+    .slice(0, 8)
     .forEach((c, i) => animateEl(c, i * 18));
 }
 
 const WA_CTX_RE = /\b(?:whatsapp|wa)\s*[:(]?\s*$/i;
 
-export const lnk = s =>
-  String(s || '')
-    .replace(/\+\d[\d ]{7,}\d/g, (p, off, str) => {
+export const lnk = s => {
+  const str = String(s || '');
+  if (!str) return '';
+  let out = str;
+  if (out.includes('+')) {
+    out = out.replace(/\+\d[\d ]{7,}\d/g, (p, off, full) => {
       const digits = p.replace(/[^\d]/g, '');
-      const prev = str.slice(Math.max(0, off - 14), off);
+      const prev = full.slice(Math.max(0, off - 14), off);
       if (WA_CTX_RE.test(prev)) {
         return `<a class="wa" href="https://wa.me/${digits}" target="_blank" rel="noopener" aria-label="WhatsApp ${p}">${WAI}${p}</a>`;
       }
       return `<a class="vw-inline-tel" href="tel:+${digits}" aria-label="Позвонить ${p}">${p}</a>`;
-    })
-    .replace(/[\w.-]+@[\w.-]+\.[a-z]{2,}/gi, m => `<a href="mailto:${m}">${m}</a>`)
-    .replace(
+    });
+  }
+  if (out.includes('@')) {
+    out = out.replace(/[\w.-]+@[\w.-]+\.[a-z]{2,}/gi, m => `<a href="mailto:${m}">${m}</a>`);
+  }
+  if (out.includes('.')) {
+    out = out.replace(
       /\b((?:https?:\/\/)?(?:[a-z0-9-]+\.)+(?:com\.tr|gov\.tr|org\.tr|net\.tr|fr|de|ch|at|it|hu|li|tr|ist|istanbul|az|ru|com|eu|org|net|info|swiss|wien|tirol|coffee)(?:\/[\w./-]+)?)\b/gi,
-      (m, u, off, str) => {
-        const prev = str[off - 1];
+      (m, u, off, full) => {
+        const prev = full[off - 1];
         if (prev === '@' || prev === '"' || prev === "'" || prev === '/') return m;
         const href = /^https?:\/\//i.test(u) ? u : `https://${u}`;
         const label = u.replace(/^https?:\/\//i, '');
         return `<a href="${href}" target="_blank" rel="noopener">${label}</a>`;
       }
     );
+  }
+  return out;
+};
 
 const nD = k => String(k).replace(/^0/, '');
 
-function bkBlock(ds) {
+function bkRowsForDays(ds) {
   const ns = ds.map(nD);
-  const r = (D.BK || []).filter(x => ns.includes(nD(x[0])));
+  return (D.BK || []).filter(x => ns.includes(nD(x[0])));
+}
+
+function bkBlock(ds) {
+  const r = bkRowsForDays(ds);
   return r.length
     ? `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Брони и слоты</h4><small>⏳ забронировать заранее</small></div></div><div class="sd-bd"><div class="ref-tbl">${r.map(x => `<div class="ref-row"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`).join('')}</div></div></div>`
     : '';
+}
+
+function createBkRowStreamer(ds, batchSize = 2) {
+  const rows = bkRowsForDays(ds);
+  let idx = 0;
+  let tblEl = null;
+  return {
+    hasAny: rows.length > 0,
+    step(sbd, allAtOnce = false) {
+      if (!rows.length || idx >= rows.length || !sbd.isConnected) return false;
+      const end = allAtOnce ? rows.length : Math.min(rows.length, idx + batchSize);
+      let chunk = '';
+      for (let i = idx; i < end; i++) {
+        chunk += `<div class="ref-row"><b>${rows[i][0]}</b><span>${lnk(rows[i][1])}</span></div>`;
+      }
+      idx = end;
+      if (!tblEl) {
+        sbd.insertAdjacentHTML(
+          'beforeend',
+          `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Брони и слоты</h4><small>⏳ забронировать заранее</small></div></div><div class="sd-bd"><div class="ref-tbl">${chunk}</div></div></div>`
+        );
+        const lastSd = sbd.lastElementChild;
+        tblEl = lastSd ? lastSd.querySelector('.ref-tbl') : null;
+      } else if (chunk && tblEl.isConnected) {
+        tblEl.insertAdjacentHTML('beforeend', chunk);
+      }
+      return idx < rows.length;
+    }
+  };
 }
 
 function pidx() {
@@ -982,7 +1217,16 @@ function pidx() {
     b.all.forEach((s, j) => {
       const v = new Set([s[0], nm(s[0])]);
       v.forEach(x => {
-        if (x && x.length >= 5) _PIDX.push([x, bi, j]);
+        if (x && x.length >= 5) {
+          _PIDX.push([
+            x,
+            bi,
+            j,
+            WORD_CHAR_RE.test(x[0]),
+            WORD_CHAR_RE.test(x[x.length - 1]),
+            `${bi}:${j}`
+          ]);
+        }
       });
     })
   );
@@ -991,14 +1235,27 @@ function pidx() {
 }
 
 function pidxForBase(bi) {
-  let list = _PIDX_BY_BASE.get(bi);
-  if (!list) {
-    list = pidx()
+  let idxObj = _PIDX_BY_BASE.get(bi);
+  if (!idxObj) {
+    const list = pidx()
       .slice()
       .sort((a, c) => c[0].length - a[0].length || (c[1] === bi) - (a[1] === bi));
-    _PIDX_BY_BASE.set(bi, list);
+    const byPair = new Map();
+    for (let rank = 0; rank < list.length; rank++) {
+      const entry = list[rank];
+      const v = entry[0];
+      const key = (v.charCodeAt(0) << 16) | v.charCodeAt(1);
+      let bucket = byPair.get(key);
+      if (!bucket) {
+        bucket = [];
+        byPair.set(key, bucket);
+      }
+      bucket.push({ entry, rank });
+    }
+    idxObj = { list, byPair };
+    _PIDX_BY_BASE.set(bi, idxObj);
   }
-  return list;
+  return idxObj;
 }
 
 const WORD_CHAR_RE = /[\p{L}\p{N}]/u;
@@ -1006,12 +1263,11 @@ const VIEW_OF_PREFIX_RE = /(?:^|[^а-яёa-z])вид(?:ом|а|ы|е|ов)?\s+н
 
 function hasWord(hay, needle, skipViewPrefix = false) {
   if (!hay || !needle) return false;
+  let k = hay.indexOf(needle);
+  if (k < 0) return false;
   const startsWord = WORD_CHAR_RE.test(needle[0]);
   const endsWord = WORD_CHAR_RE.test(needle[needle.length - 1]);
-  let from = 0;
-  while (from < hay.length) {
-    const k = hay.indexOf(needle, from);
-    if (k < 0) return false;
+  while (k >= 0) {
     const e = k + needle.length;
     if (
       (!startsWord || k === 0 || !WORD_CHAR_RE.test(hay[k - 1])) &&
@@ -1021,39 +1277,56 @@ function hasWord(hay, needle, skipViewPrefix = false) {
         return true;
       }
     }
-    from = k + 1;
+    k = hay.indexOf(needle, k + 1);
   }
   return false;
 }
 
 function chipifyWithHits(tx, bi, seenChips = null, skipSpans = null) {
+  if (!tx || tx.length < 5) {
+    return { html: lnk(tx), matched: [], rest: tx || '' };
+  }
+  const { byPair } = pidxForBase(bi);
+  const cands = [];
+  const maxStart = tx.length - 5;
+  for (let i = 0; i <= maxStart; i++) {
+    const bucket = byPair.get((tx.charCodeAt(i) << 16) | tx.charCodeAt(i + 1));
+    if (!bucket) continue;
+    for (let bi2 = 0; bi2 < bucket.length; bi2++) {
+      const item = bucket[bi2];
+      const entry = item.entry;
+      const v = entry[0];
+      const e = i + v.length;
+      if (e > tx.length) continue;
+      if (seenChips && seenChips.has(entry[5])) continue;
+      if (!tx.startsWith(v, i)) continue;
+      if (
+        (entry[3] && i > 0 && WORD_CHAR_RE.test(tx[i - 1])) ||
+        (entry[4] && e < tx.length && WORD_CHAR_RE.test(tx[e]))
+      ) {
+        continue;
+      }
+      cands.push({ rank: item.rank, k: i, e, b: entry[1], j: entry[2], hitKey: entry[5] });
+    }
+  }
+  if (!cands.length) {
+    return { html: lnk(tx), matched: [], rest: tx };
+  }
+  if (cands.length > 1) {
+    cands.sort((a, c) => a.rank - c.rank || a.k - c.k);
+  }
   const used = [];
   const hits = [];
-  const list = pidxForBase(bi);
-  for (const [v, b, j] of list) {
-    const hitKey = `${b}:${j}`;
-    if (seenChips && seenChips.has(hitKey)) continue;
-    const startsWord = WORD_CHAR_RE.test(v[0]);
-    const endsWord = WORD_CHAR_RE.test(v[v.length - 1]);
-    let from = 0;
-    while (from < tx.length) {
-      const k = tx.indexOf(v, from);
-      if (k < 0) break;
-      const e = k + v.length;
-      if ((startsWord && k > 0 && WORD_CHAR_RE.test(tx[k - 1])) || (endsWord && e < tx.length && WORD_CHAR_RE.test(tx[e]))) {
-        from = k + 1;
-        continue;
-      }
-      if (used.some(u => k < u[1] && e > u[0])) {
-        from = k + 1;
-        continue;
-      }
-      if (hits.some(h => h.b === b && h.j === j)) break;
-      used.push([k, e]);
-      hits.push({ k, e, b, j });
-      if (seenChips) seenChips.add(hitKey);
-      break;
-    }
+  const seenLocal = new Set();
+  for (let idx = 0; idx < cands.length; idx++) {
+    const c = cands[idx];
+    if (seenLocal.has(c.hitKey)) continue;
+    if (seenChips && seenChips.has(c.hitKey)) continue;
+    if (used.some(u => c.k < u[1] && c.e > u[0])) continue;
+    used.push([c.k, c.e]);
+    hits.push(c);
+    seenLocal.add(c.hitKey);
+    if (seenChips) seenChips.add(c.hitKey);
   }
   hits.sort((a, c) => a.k - c.k);
   let o = '';
@@ -1120,9 +1393,70 @@ const HOTEL_BASE_RE =
 const AIRPORT_ROW_RE =
   /(?:^|[^а-яёa-z])(?:прил[её]т\w*|вылет\w*|регистраци\w*\s*(?:\(|и\s+досмотр)|паспортн\w*\s+контрол\w*|cdg|bud|ist)(?=$|[^а-яёa-z])/i;
 
-function mentionsHotelName(plainLow, bObj) {
-  const hn = bObj && bObj.h && bObj.h.n ? String(bObj.h.n).split(/[(:·]/)[0].trim().toLowerCase() : '';
-  return hn.length >= 5 && plainLow.includes(hn);
+function buildDayMatchCtx(bi, dayKey) {
+  const curObj = D.B[bi] || null;
+  const prevObj = bi > 0 ? D.B[bi - 1] || null : null;
+  const curBase = curObj && shortN(curObj.n);
+  const prevBase = prevObj && shortN(prevObj.n);
+  const curBaseLow = curBase ? curBase.toLowerCase() : '';
+  const prevBaseLow = prevBase ? prevBase.toLowerCase() : '';
+  const baseCityLows = new Set([curBaseLow, prevBaseLow].filter(Boolean));
+  const curHotelRaw =
+    curObj && curObj.h && curObj.h.n ? String(curObj.h.n).split(/[(:·]/)[0].trim().toLowerCase() : '';
+  const prevHotelRaw =
+    prevObj && prevObj.h && prevObj.h.n ? String(prevObj.h.n).split(/[(:·]/)[0].trim().toLowerCase() : '';
+  const stops = [];
+  const xfers = [];
+  const vps = [];
+  if (dayKey) {
+    for (const st of stopsOf(dayKey)) {
+      if (st.base != null) continue;
+      const baseN = st.n || '';
+      const dispN = nm(baseN);
+      const coreN = dispN.split(/\s*[(:·]/)[0].trim();
+      const coreLow = coreN.toLowerCase();
+      stops.push({
+        baseN,
+        dispN,
+        baseLow: baseN.length >= 4 ? baseN.toLowerCase() : '',
+        dispLow: dispN.length >= 4 ? dispN.toLowerCase() : '',
+        coreLow: coreN.length >= 4 && !baseCityLows.has(coreLow) ? coreLow : '',
+        isPln: Boolean(st.s && st.s[3] === 'pln')
+      });
+    }
+    for (const x of D.XFER[dayKey] || []) {
+      const xn = String(x.n || '').trim();
+      const xCore = xn.split(/\s*[(:·]/)[0].trim();
+      const xCoreLow = xCore.toLowerCase();
+      xfers.push({
+        xn,
+        xnLow: xn.length >= 4 ? xn.toLowerCase() : '',
+        xCoreLow: xCore.length >= 5 && !baseCityLows.has(xCoreLow) ? xCoreLow : ''
+      });
+    }
+    for (const v of D.VIEWPOINTS[dayKey] || []) {
+      const vn = String(v.n || '').trim();
+      const vCore = vn.split(/\s*[(:·]/)[0].trim();
+      const vCoreLow = vCore.toLowerCase();
+      vps.push({
+        vn,
+        vnLow: vn.length >= 4 ? vn.toLowerCase() : '',
+        vCoreLow: vCore.length >= 4 && !baseCityLows.has(vCoreLow) ? vCoreLow : ''
+      });
+    }
+  }
+  return {
+    curObj,
+    prevObj,
+    curBaseLow,
+    prevBaseLow,
+    curHotelLow: curHotelRaw.length >= 5 ? curHotelRaw : '',
+    prevHotelLow: prevHotelRaw.length >= 5 ? prevHotelRaw : '',
+    isMvd: Boolean(dayKey && D.MVD && D.MVD.has(dayKey) && bi > 0),
+    stops,
+    xfers,
+    vps
+  };
 }
 
 function addBasePlaceTargets(placeSet, baseIdx) {
@@ -1131,7 +1465,7 @@ function addBasePlaceTargets(placeSet, baseIdx) {
   }
 }
 
-function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0) {
+function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0, dayCtx = null) {
   const raw = String(r[1] || '');
   const lines = raw
     .split('\n')
@@ -1175,65 +1509,50 @@ function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0) {
   const restLow = `${headRestClean} ${noteRestClean}`.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
   const headLow = (plainLines[0] || '').toLowerCase();
   const schKm = parseNonSpeedKm(durTag) ?? (r[2] ? parseNonSpeedKm(plain) : null);
-  const dayStops = dayKey ? stopsOf(dayKey) : [];
-  const curObj = D.B[bi] || null;
-  const prevObj = bi > 0 ? D.B[bi - 1] || null : null;
-  const curBase = curObj && shortN(curObj.n);
-  const prevBase = prevObj && shortN(prevObj.n);
-  const baseCityLows = new Set([curBase, prevBase].filter(Boolean).map(s => s.toLowerCase()));
+  const ctx = dayCtx || buildDayMatchCtx(bi, dayKey);
   if (dayKey) {
     const wantAirport = AIRPORT_ROW_RE.test(headLow);
-    for (const st of dayStops) {
-      if (st.base != null) continue;
-      const baseN = st.n || '';
-      const dispN = nm(baseN);
-      const coreN = dispN.split(/\s*[(:·]/)[0].trim();
+    for (let i = 0; i < ctx.stops.length; i++) {
+      const st = ctx.stops[i];
       if (
-        (baseN.length >= 4 && hasWord(restLow, baseN.toLowerCase())) ||
-        (dispN.length >= 4 && hasWord(restLow, dispN.toLowerCase())) ||
-        (coreN.length >= 4 && !baseCityLows.has(coreN.toLowerCase()) && hasWord(restLow, coreN.toLowerCase())) ||
-        (wantAirport && st.s && st.s[3] === 'pln')
+        (st.baseLow && hasWord(restLow, st.baseLow)) ||
+        (st.dispLow && hasWord(restLow, st.dispLow)) ||
+        (st.coreLow && hasWord(restLow, st.coreLow)) ||
+        (wantAirport && st.isPln)
       ) {
-        placeSet.add(baseN);
-        if (dispN && dispN !== baseN) placeSet.add(dispN);
+        placeSet.add(st.baseN);
+        if (st.dispN && st.dispN !== st.baseN) placeSet.add(st.dispN);
       }
     }
-    for (const x of D.XFER[dayKey] || []) {
-      const xn = String(x.n || '').trim();
-      const xCore = xn.split(/\s*[(:·]/)[0].trim();
-      if (
-        (xn.length >= 4 && hasWord(plainLow, xn.toLowerCase())) ||
-        (xCore.length >= 5 && !baseCityLows.has(xCore.toLowerCase()) && hasWord(restLow, xCore.toLowerCase()))
-      ) {
-        placeSet.add(xn);
+    for (let i = 0; i < ctx.xfers.length; i++) {
+      const x = ctx.xfers[i];
+      if ((x.xnLow && hasWord(plainLow, x.xnLow)) || (x.xCoreLow && hasWord(restLow, x.xCoreLow))) {
+        placeSet.add(x.xn);
       }
     }
-    for (const v of D.VIEWPOINTS[dayKey] || []) {
-      const vn = String(v.n || '').trim();
-      const vCore = vn.split(/\s*[(:·]/)[0].trim();
-      if (
-        (vn.length >= 4 && hasWord(restLow, vn.toLowerCase(), true)) ||
-        (vCore.length >= 4 && !baseCityLows.has(vCore.toLowerCase()) && hasWord(restLow, vCore.toLowerCase(), true))
-      ) {
-        placeSet.add(vn);
+    for (let i = 0; i < ctx.vps.length; i++) {
+      const v = ctx.vps[i];
+      if ((v.vnLow && hasWord(restLow, v.vnLow, true)) || (v.vCoreLow && hasWord(restLow, v.vCoreLow, true))) {
+        placeSet.add(v.vn);
       }
     }
   }
-  const isMvd = Boolean(dayKey && D.MVD && D.MVD.has(dayKey) && bi > 0);
-  if (isMvd) {
+  const hasCurHotel = Boolean(ctx.curHotelLow && plainLow.includes(ctx.curHotelLow));
+  const hasPrevHotel = Boolean(ctx.prevHotelLow && plainLow.includes(ctx.prevHotelLow));
+  if (ctx.isMvd) {
     if (
-      prevObj &&
-      ((prevBase && restLow.includes(prevBase.toLowerCase())) ||
-        mentionsHotelName(plainLow, prevObj) ||
+      ctx.prevObj &&
+      ((ctx.prevBaseLow && restLow.includes(ctx.prevBaseLow)) ||
+        hasPrevHotel ||
         HOTEL_CHECKOUT_RE.test(plainLow) ||
         (rowIdx === 0 && HOTEL_LEAVE_RE.test(plainLow) && !HOTEL_CHECKIN_RE.test(plainLow)))
     ) {
       addBasePlaceTargets(placeSet, bi - 1);
     }
     if (
-      curObj &&
-      ((curBase && restLow.includes(curBase.toLowerCase())) ||
-        mentionsHotelName(plainLow, curObj) ||
+      ctx.curObj &&
+      ((ctx.curBaseLow && restLow.includes(ctx.curBaseLow)) ||
+        hasCurHotel ||
         HOTEL_CHECKIN_RE.test(plainLow) ||
         ((rowIdx < 0 || rowIdx >= 2) && HOTEL_BASE_RE.test(plainLow) && !HOTEL_CHECKOUT_RE.test(plainLow)))
     ) {
@@ -1241,15 +1560,15 @@ function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0) {
     }
   } else {
     if (
-      curObj &&
-      ((curBase && restLow.includes(curBase.toLowerCase())) ||
-        mentionsHotelName(plainLow, curObj) ||
+      ctx.curObj &&
+      ((ctx.curBaseLow && restLow.includes(ctx.curBaseLow)) ||
+        hasCurHotel ||
         HOTEL_BASE_RE.test(plainLow) ||
         (rowIdx === 0 && !placeSet.size && HOTEL_LEAVE_RE.test(plainLow)))
     ) {
       addBasePlaceTargets(placeSet, bi);
     }
-    if (prevObj && ((prevBase && restLow.includes(prevBase.toLowerCase())) || mentionsHotelName(plainLow, prevObj))) {
+    if (ctx.prevObj && ((ctx.prevBaseLow && restLow.includes(ctx.prevBaseLow)) || hasPrevHotel)) {
       addBasePlaceTargets(placeSet, bi - 1);
     }
   }
@@ -1371,7 +1690,13 @@ function dayLogisticsMeta(k) {
   return trnTxt ? { ico: 'trn', text: trnTxt } : null;
 }
 
-function sDay(bi, d, { hideHead = false } = {}) {
+function buildDayShellMeta(bi, d, { hideHead = false } = {}) {
+  const wxStamp = S.WX ? String(S.WX.t || 1) : '0';
+  const nowIdx = nowRow(d.d);
+  const cacheKey = `${(S.TRIP && S.TRIP.id) || ''}|${bi}|${d.d}|${hideHead ? 1 : 0}|${isVaultUnlocked() ? 1 : 0}|${wxStamp}|${TODAY || ''}|${nowIdx}|${D.viewpointsLoaded ? 1 : 0}|${D.guideLoaded ? 1 : 0}`;
+  const cached = _sDayPartsCache.get(cacheKey);
+  if (cached !== undefined) return { cacheKey, cached };
+
   const mv = d.mv;
   const ttl = d.t;
   const b = D.B[bi];
@@ -1467,20 +1792,178 @@ function sDay(bi, d, { hideHead = false } = {}) {
       cnBySlot.get(slot).push(cn);
     }
   }
-  const stlParts = [];
-  const preCn = cnBySlot.get(-1);
-  if (preCn) preCn.forEach(cn => stlParts.push(sConn(cn)));
-  d.r.forEach((r, ri) => {
-    stlParts.push(sRow(r, bi, ri === nowRow(d.d), d.d, ri, d.r.length));
-    const postCn = cnBySlot.get(ri);
-    if (postCn) postCn.forEach(cn => stlParts.push(sConn(cn)));
-  });
   const amHtml = am.length
     ? `<div class="tmr am">${svgI('srise', '')}<div><b>Утром</b>${am.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>`
     : '';
   const infoInner = hideHead ? amHtml : amHtml + wxNoteHtml;
   const infoHtml = infoInner ? `<div class="sd-info">${infoInner}</div>` : '';
-  return `<div class="sd${d.d === TODAY ? ' today' : ''}" data-d="${d.d}">${hdHtml}<div class="sd-bd">${infoHtml}<div class="stl">${stlParts.join('')}</div>${d.n ? `<div class="sn"><b>Важно</b><span>${lnk(d.n)}</span></div>` : ''}${D.MVD.has(d.d) ? chkIn(b, bi) : ''}${d.tm ? `<div class="tmr">${svgI('moon', '')}<div><b>На завтра</b>${d.tm.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>` : ''}</div></div>`;
+  const openHtml = `<div class="sd${d.d === TODAY ? ' today' : ''}" data-d="${d.d}">${hdHtml}<div class="sd-bd">${infoHtml}<div class="stl">`;
+  const tailHtml = `${d.n ? `<div class="sn"><b>Важно</b><span>${lnk(d.n)}</span></div>` : ''}${D.MVD.has(d.d) ? chkIn(b, bi) : ''}${d.tm ? `<div class="tmr">${svgI('moon', '')}<div><b>На завтра</b>${d.tm.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>` : ''}`;
+  return { cacheKey, cached: null, bi, d, nowIdx, cnBySlot, openHtml, tailHtml };
+}
+
+function getDayParts(bi, d, opts = {}) {
+  const meta = buildDayShellMeta(bi, d, opts);
+  if (meta.cached) return meta.cached;
+  const dayCtx = buildDayMatchCtx(bi, d.d);
+  const stlParts = [];
+  const preCn = meta.cnBySlot.get(-1);
+  if (preCn) preCn.forEach(cn => stlParts.push(sConn(cn)));
+  d.r.forEach((r, ri) => {
+    stlParts.push(sRow(r, bi, ri === meta.nowIdx, d.d, ri, d.r.length, dayCtx));
+    const postCn = meta.cnBySlot.get(ri);
+    if (postCn) postCn.forEach(cn => stlParts.push(sConn(cn)));
+  });
+  const fullHtml = `${meta.openHtml}${stlParts.join('')}</div>${meta.tailHtml}</div></div>`;
+  const parts = { d: d.d, openHtml: meta.openHtml, stlParts, tailHtml: meta.tailHtml, fullHtml };
+  _sDayPartsCache.set(meta.cacheKey, parts);
+  return parts;
+}
+
+function createDayRowStreamer(bi, d, opts = {}, batchSize = 3) {
+  let state = null;
+  const init = () => {
+    if (state) return state;
+    const meta = buildDayShellMeta(bi, d, opts);
+    if (meta.cached) {
+      state = {
+        done: false,
+        opened: false,
+        tailDone: false,
+        d: d.d,
+        cached: meta.cached,
+        partIdx: 0
+      };
+      return state;
+    }
+    state = {
+      done: false,
+      opened: false,
+      tailDone: false,
+      d: d.d,
+      meta,
+      dayCtx: buildDayMatchCtx(bi, d.d),
+      rowIdx: 0,
+      builtParts: []
+    };
+    return state;
+  };
+
+  return {
+    step(sbd, allAtOnce = false) {
+      const st = init();
+      if (st.done || !sbd.isConnected) return false;
+      if (st.cached) {
+        const cp = st.cached;
+        if (allAtOnce) {
+          if (!st.opened) {
+            sbd.insertAdjacentHTML('beforeend', cp.fullHtml);
+          } else {
+            const rem = cp.stlParts.slice(st.partIdx).join('');
+            if (rem) {
+              const stl = sbd.querySelector(`.sd[data-d="${cp.d}"] .stl`);
+              if (stl) stl.insertAdjacentHTML('beforeend', rem);
+            }
+            if (!st.tailDone && cp.tailHtml) {
+              const bd = sbd.querySelector(`.sd[data-d="${cp.d}"] .sd-bd`);
+              if (bd) bd.insertAdjacentHTML('beforeend', cp.tailHtml);
+            }
+          }
+          st.done = true;
+          return false;
+        }
+        const end = Math.min(cp.stlParts.length, st.partIdx + batchSize);
+        const sliceHtml = cp.stlParts.slice(st.partIdx, end).join('');
+        st.partIdx = end;
+        const finishedRows = st.partIdx >= cp.stlParts.length;
+        if (!st.opened) {
+          st.opened = true;
+          const tailNow = finishedRows ? cp.tailHtml : '';
+          if (finishedRows) st.tailDone = true;
+          sbd.insertAdjacentHTML('beforeend', `${cp.openHtml}${sliceHtml}</div>${tailNow}</div></div>`);
+        } else {
+          if (sliceHtml) {
+            const stl = sbd.querySelector(`.sd[data-d="${cp.d}"] .stl`);
+            if (stl) stl.insertAdjacentHTML('beforeend', sliceHtml);
+          }
+          if (finishedRows && !st.tailDone) {
+            st.tailDone = true;
+            if (cp.tailHtml) {
+              const bd = sbd.querySelector(`.sd[data-d="${cp.d}"] .sd-bd`);
+              if (bd) bd.insertAdjacentHTML('beforeend', cp.tailHtml);
+            }
+          }
+        }
+        if (finishedRows) st.done = true;
+        return !st.done;
+      }
+
+      const { meta, dayCtx } = st;
+      const rows = d.r || [];
+      let chunkParts = [];
+      if (!st.opened) {
+        const preCn = meta.cnBySlot.get(-1);
+        if (preCn) {
+          for (let k = 0; k < preCn.length; k++) {
+            const ch = sConn(preCn[k]);
+            chunkParts.push(ch);
+            st.builtParts.push(ch);
+          }
+        }
+      }
+      const end = allAtOnce ? rows.length : Math.min(rows.length, st.rowIdx + batchSize);
+      for (let ri = st.rowIdx; ri < end; ri++) {
+        const rh = sRow(rows[ri], bi, ri === meta.nowIdx, d.d, ri, rows.length, dayCtx);
+        chunkParts.push(rh);
+        st.builtParts.push(rh);
+        const postCn = meta.cnBySlot.get(ri);
+        if (postCn) {
+          for (let k = 0; k < postCn.length; k++) {
+            const ch = sConn(postCn[k]);
+            chunkParts.push(ch);
+            st.builtParts.push(ch);
+          }
+        }
+      }
+      st.rowIdx = end;
+      const finishedRows = st.rowIdx >= rows.length;
+      const chunkHtml = chunkParts.join('');
+      if (!st.opened) {
+        st.opened = true;
+        const tailNow = finishedRows ? meta.tailHtml : '';
+        if (finishedRows) st.tailDone = true;
+        sbd.insertAdjacentHTML('beforeend', `${meta.openHtml}${chunkHtml}</div>${tailNow}</div></div>`);
+      } else {
+        if (chunkHtml) {
+          const stl = sbd.querySelector(`.sd[data-d="${d.d}"] .stl`);
+          if (stl) stl.insertAdjacentHTML('beforeend', chunkHtml);
+        }
+        if (finishedRows && !st.tailDone) {
+          st.tailDone = true;
+          if (meta.tailHtml) {
+            const bd = sbd.querySelector(`.sd[data-d="${d.d}"] .sd-bd`);
+            if (bd) bd.insertAdjacentHTML('beforeend', meta.tailHtml);
+          }
+        }
+      }
+      if (finishedRows) {
+        st.done = true;
+        const fullHtml = `${meta.openHtml}${st.builtParts.join('')}</div>${meta.tailHtml}</div></div>`;
+        _sDayPartsCache.set(meta.cacheKey, {
+          d: d.d,
+          openHtml: meta.openHtml,
+          stlParts: st.builtParts,
+          tailHtml: meta.tailHtml,
+          fullHtml
+        });
+      }
+      return !st.done;
+    }
+  };
+}
+
+function sDay(bi, d, opts = {}) {
+  return getDayParts(bi, d, opts).fullHtml;
 }
 
 const isFreeVal = p => {
@@ -1583,7 +2066,7 @@ function clearPlacesFilterBar() {
   document.querySelectorAll('#sheet > .pl-flt').forEach(el => el.remove());
 }
 
-function mountWalletFilterBar(sbd, publicBkHtml, { animate = true } = {}) {
+function mountWalletFilterBar(sbd, publicBkHtml, { animate = true, syncIndNow = true } = {}) {
   if (!sbd || !S.SGUIDE || S.GTAB !== 'bk' || !isVaultUnlocked()) {
     clearPlacesFilterBar();
     return;
@@ -1607,23 +2090,23 @@ function mountWalletFilterBar(sbd, publicBkHtml, { animate = true } = {}) {
     'beforebegin',
     `<div class="pl-flt vw-flt${animate ? ' is-in' : ''}" data-sig="${escAttr(sig)}" role="toolbar" aria-label="Фильтр броней">${chipsHtml}<span class="pl-flt-ind" aria-hidden="true"></span></div>`
   );
-  _openFltRaf = requestAnimationFrame(() => {
-    _openFltRaf = 0;
+  if (syncIndNow) {
     const flt = $('#sheet > .pl-flt.vw-flt');
-    if (!flt || !flt.isConnected) return;
-    syncFilterInd(flt, false);
-    const activeChip = flt.querySelector('.pl-fchip.on');
-    if (activeChip && flt.scrollWidth > flt.clientWidth + 1 && typeof activeChip.scrollIntoView === 'function') {
-      activeChip.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'auto' });
+    if (flt && flt.isConnected) {
+      syncFilterInd(flt, false);
+      const activeChip = flt.querySelector('.pl-fchip.on');
+      if (activeChip && flt.scrollWidth > flt.clientWidth + 1 && typeof activeChip.scrollIntoView === 'function') {
+        activeChip.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'auto' });
+      }
     }
-  });
+  }
 }
 
-function applyPlacesFilter(sbd, cat, { animateInd = true } = {}) {
+function applyPlacesFilter(sbd, cat, { animateInd = true, cards = null, skipInd = false } = {}) {
   if (!sbd) return;
-  const cards = [...sbd.querySelectorAll('.pl[data-fcat]')];
+  const list = cards || [...sbd.querySelectorAll('.pl[data-fcat]')];
   let next = cat || 'all';
-  if (next !== 'all' && !cards.some(el => el.dataset.fcat === next)) {
+  if (next !== 'all' && !list.some(el => el.dataset.fcat === next)) {
     next = 'all';
   }
   _plFilter = next;
@@ -1635,10 +2118,10 @@ function applyPlacesFilter(sbd, cat, { animateInd = true } = {}) {
       btn.classList.toggle('on', isOn);
       btn.setAttribute('aria-pressed', isOn ? 'true' : 'false');
     });
-    syncFilterInd(flt, animateInd);
+    if (!skipInd) syncFilterInd(flt, animateInd);
   }
 
-  for (const el of cards) {
+  for (const el of list) {
     el.hidden = next !== 'all' && el.dataset.fcat !== next;
   }
 
@@ -1693,17 +2176,26 @@ function applyPlacesFilter(sbd, cat, { animateInd = true } = {}) {
   }
 }
 
-function mountPlacesFilterBar(sbd, { animate = true } = {}) {
+function mountPlacesFilterBar(
+  sbd,
+  { animate = true, syncIndNow = true, counts: preCounts = null, total: preTotal = null } = {}
+) {
   if (!sbd || S.SGUIDE || S.stab !== 'pl') {
     clearPlacesFilterBar();
     _plFilter = 'all';
     return;
   }
-  const cards = sbd.querySelectorAll('.pl[data-fcat]');
-  const counts = { loc: 0, food: 0, cof: 0, vp: 0 };
-  for (const el of cards) {
-    const c = el.dataset.fcat;
-    if (Object.prototype.hasOwnProperty.call(counts, c)) counts[c]++;
+  let cards = null;
+  let counts = preCounts;
+  let total = preTotal;
+  if (!counts || total == null) {
+    cards = [...sbd.querySelectorAll('.pl[data-fcat]')];
+    counts = { loc: 0, food: 0, cof: 0, vp: 0 };
+    for (const el of cards) {
+      const c = el.dataset.fcat;
+      if (Object.prototype.hasOwnProperty.call(counts, c)) counts[c]++;
+    }
+    total = cards.length;
   }
   const nonEmpty = PL_FILTER_CATS.filter(([id]) => counts[id] > 0);
   if (nonEmpty.length < 2) {
@@ -1714,35 +2206,60 @@ function mountPlacesFilterBar(sbd, { animate = true } = {}) {
   if (_plFilter !== 'all' && !counts[_plFilter]) {
     _plFilter = 'all';
   }
-  const total = cards.length;
   const sig = `${total}|${nonEmpty.map(([id]) => `${id}:${counts[id]}`).join(',')}`;
   const existing = $('#sheet > .pl-flt');
-  if (existing && !animate && existing.dataset.sig === sig) {
-    applyPlacesFilter(sbd, _plFilter, { animateInd: false });
+  if (existing && !animate && existing.dataset.sig === sig && existing.querySelector('.pl-fchip')) {
+    if (_plFilter === 'all') {
+      for (const child of sbd.children) {
+        if (!child.hidden) {
+          child.classList.add('pl-first');
+          break;
+        }
+      }
+      if (syncIndNow) syncFilterInd(existing, false);
+    } else {
+      applyPlacesFilter(sbd, _plFilter, { animateInd: false, cards, skipInd: !syncIndNow });
+    }
     return;
   }
-  clearPlacesFilterBar();
   const items = [
     ['all', 'Все', '', total, ''],
     ...nonEmpty.map(([id, label, ico, ariaTitle]) => [id, label, ico, counts[id], ariaTitle || ''])
   ];
-  const chipsHtml = items
-    .map(([id, label, ico, cnt, ariaTitle], idx) => {
-      const active = _plFilter === id;
-      const icoHtml = ico ? svgI(ico, '') : '';
-      const extra = ariaTitle ? ` aria-label="${escAttr(ariaTitle)}" title="${escAttr(ariaTitle)}"` : '';
-      return `<button type="button" class="pl-fchip${active ? ' on' : ''}" data-pflt="${id}" style="--fd:${idx * 38}ms" aria-pressed="${active ? 'true' : 'false'}"${extra}>${icoHtml}<span>${label}</span><i class="pl-fcnt">${cnt}</i></button>`;
-    })
-    .join('');
-  sbd.insertAdjacentHTML(
-    'beforebegin',
-    `<div class="pl-flt${animate ? ' is-in' : ''}" data-sig="${escAttr(sig)}" role="toolbar" aria-label="Фильтр мест">${chipsHtml}<span class="pl-flt-ind" aria-hidden="true"></span></div>`
-  );
-  applyPlacesFilter(sbd, _plFilter, { animateInd: false });
-  _openFltRaf = requestAnimationFrame(() => {
-    _openFltRaf = 0;
+  const chipsInner =
+    items
+      .map(([id, label, ico, cnt, ariaTitle], idx) => {
+        const active = _plFilter === id;
+        const icoHtml = ico ? svgI(ico, '') : '';
+        const extra = ariaTitle ? ` aria-label="${escAttr(ariaTitle)}" title="${escAttr(ariaTitle)}"` : '';
+        return `<button type="button" class="pl-fchip${active ? ' on' : ''}" data-pflt="${id}" style="--fd:${idx * 38}ms" aria-pressed="${active ? 'true' : 'false'}"${extra}>${icoHtml}<span>${label}</span><i class="pl-fcnt">${cnt}</i></button>`;
+      })
+      .join('') + '<span class="pl-flt-ind" aria-hidden="true"></span>';
+
+  if (existing && !animate && !existing.dataset.sig) {
+    cancelFilterIndRafs();
+    existing.dataset.sig = sig;
+    existing.innerHTML = chipsInner;
+  } else {
+    clearPlacesFilterBar();
+    sbd.insertAdjacentHTML(
+      'beforebegin',
+      `<div class="pl-flt${animate ? ' is-in' : ''}" data-sig="${escAttr(sig)}" role="toolbar" aria-label="Фильтр мест">${chipsInner}</div>`
+    );
+  }
+  if (_plFilter === 'all') {
+    for (const child of sbd.children) {
+      if (!child.hidden) {
+        child.classList.add('pl-first');
+        break;
+      }
+    }
+  } else {
+    applyPlacesFilter(sbd, _plFilter, { animateInd: false, cards, skipInd: true });
+  }
+  if (syncIndNow) {
     syncFilterInd($('#sheet > .pl-flt'), false);
-  });
+  }
 }
 
 export function plRow(s, j, bi, opts = {}) {
@@ -1847,19 +2364,24 @@ export function plRow(s, j, bi, opts = {}) {
   return `<div class="pl${isFood ? ' is-food' : ''}" data-fcat="${placeFilterCat(s[3])}" data-j="${j}"${bi != null ? ` data-b="${bi}"` : ''}><div class="pl-top"><div class="pic">${svgI(s[3], '')}</div><div class="pl-hd-t"><h4>${escH(nm(s[0]))}</h4>${subHtml}</div>${dockHtml}</div>${bodyHtml}</div>`;
 }
 
-function withKinds(rows, i, opts = {}) {
+function pushWithKindsEntries(entries, rows, baseIdx, opts = {}) {
   let pk = null;
-  return rows
-    .map(r => {
-      const k = kindOf(r.s[0], i);
-      const lab = k !== pk ? `<div class="kd kd-${k}">${kLabel(k, i)}</div>` : '';
+  for (let idx = 0; idx < rows.length; idx++) {
+    const r = rows[idx];
+    const k = kindOf(r.s[0], baseIdx);
+    if (k !== pk) {
+      entries.push({ kind: 'hdr', html: `<div class="kd kd-${k}">${kLabel(k, baseIdx)}</div>` });
       pk = k;
-      return lab + plRow(r.s, r.j, r.bi, opts);
-    })
-    .join('');
+    }
+    entries.push({
+      kind: 'pl',
+      fcat: placeFilterCat(r.s[3]),
+      render: () => plRow(r.s, r.j, r.bi, opts)
+    });
+  }
 }
 
-function baseList(i) {
+function pushBaseListEntries(entries, i) {
   const b = D.B[i];
   const seen = new Set();
   const rows = [];
@@ -1869,7 +2391,6 @@ function baseList(i) {
     rows.push({ s, j, bi: i, c: chron(s) });
   });
   rows.sort((a, c) => a.c[0] - c.c[0] || a.c[1] - c.c[1]);
-  let h = '';
   let d = null;
   let g = [];
   const fl = () => {
@@ -1880,7 +2401,8 @@ function baseList(i) {
       const x = D.B[D.DAYPLAN[k].b].days.find(y => y.d === k);
       t = k + (x ? ' ' + x.wd + ' · ' + x.t : '');
     }
-    h += `<div class="grp">${t}</div>` + withKinds(g, i, { hideDate: Boolean(k) });
+    entries.push({ kind: 'hdr', html: `<div class="grp">${t}</div>` });
+    pushWithKindsEntries(entries, g, i, { hideDate: Boolean(k) });
     g = [];
   };
   rows.forEach(r => {
@@ -1891,7 +2413,102 @@ function baseList(i) {
     g.push(r);
   });
   fl();
-  return h;
+}
+
+function pushVpEntries(entries, dayKeys) {
+  const all = [];
+  (dayKeys || []).forEach(d => (D.VIEWPOINTS[d] || []).forEach(v => all.push({ v, d })));
+  if (!all.length) return;
+  const showDay = (dayKeys || []).length > 1;
+  const q = all.filter(x => x.v.t === 'quick');
+  const o = all.filter(x => x.v.t === 'opt');
+  entries.push({ kind: 'hdr', html: '<div class="grp vp-grp">Фототочки по дороге</div>' });
+  if (q.length) {
+    entries.push({
+      kind: 'hdr',
+      html: `<div class="kd vp-kd">${svgI('cam')}Короткие фототочки по пути · 5–15 мин</div>`
+    });
+    for (let i = 0; i < q.length; i++) {
+      const x = q[i];
+      entries.push({ kind: 'vp', fcat: 'vp', render: () => vpRow(x.v, x.d, showDay) });
+    }
+  }
+  if (o.length) {
+    entries.push({
+      kind: 'hdr',
+      html: `<div class="kd kd-base vp-kd">${svgI('eye')}Дольше / в запас — по возможности</div>`
+    });
+    for (let i = 0; i < o.length; i++) {
+      const x = o[i];
+      entries.push({ kind: 'vp', fcat: 'vp', render: () => vpRow(x.v, x.d, showDay) });
+    }
+  }
+}
+
+function buildPlacesEntries(b) {
+  const entries = [];
+  if (S.SDAY) {
+    const seen = new Set();
+    const st = stopsOf(S.SDAY).filter(s => s.s && !seen.has(s.n) && seen.add(s.n));
+    if (st.length) {
+      pushWithKindsEntries(
+        entries,
+        st.map(s => ({ s: s.s, j: s.si, bi: s.bi })),
+        D.DAYPLAN[S.SDAY].b,
+        { hideDate: true }
+      );
+    } else {
+      entries.push({ kind: 'hdr', html: '<div class="grp">В этот день мест нет</div>' });
+    }
+    pushVpEntries(entries, [S.SDAY]);
+  } else if (S.SLEG === 1) {
+    if (b.en.length) {
+      const sorted = b.en.map((s, j) => [s, j]).sort((x, y) => byC(x[0], y[0]));
+      for (let i = 0; i < sorted.length; i++) {
+        const [s, j] = sorted[i];
+        entries.push({
+          kind: 'pl',
+          fcat: placeFilterCat(s[3]),
+          render: () => plRow(s, j, null, { hideDate: true })
+        });
+      }
+    } else {
+      entries.push({ kind: 'hdr', html: '<div class="grp">Остановок по пути нет</div>' });
+    }
+    pushVpEntries(entries, [b.days[0].d]);
+  } else {
+    pushBaseListEntries(entries, S.sb);
+    pushVpEntries(entries, b.days.map(d => d.d));
+  }
+  const counts = { loc: 0, food: 0, cof: 0, vp: 0 };
+  let total = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    if (e.kind === 'pl' || e.kind === 'vp') {
+      total++;
+      if (Object.prototype.hasOwnProperty.call(counts, e.fcat)) counts[e.fcat]++;
+    }
+  }
+  return { entries, counts, total };
+}
+
+function renderEntriesChunk(entries, startIdx, maxCards = 0) {
+  let html = '';
+  let i = startIdx;
+  let cards = 0;
+  while (i < entries.length) {
+    const e = entries[i];
+    if (e.kind === 'pl' || e.kind === 'vp') {
+      html += e.render();
+      cards++;
+      i++;
+      if (maxCards > 0 && cards >= maxCards) break;
+    } else {
+      html += e.html;
+      i++;
+    }
+  }
+  return { html, nextIdx: i };
 }
 
 export function vpRow(v, d, showDay) {
@@ -2020,6 +2637,7 @@ export function refreshChecklistView() {
     updateChecklistSyncPill();
     return;
   }
+  cancelPendingSheetFlush();
   const card = sbd.querySelector('.ck-card');
   const prevScroll = sbd.scrollTop;
   if (card) card.innerHTML = renderChecklistInnerHtml();
@@ -2027,24 +2645,48 @@ export function refreshChecklistView() {
   sbd.scrollTop = prevScroll;
 }
 
-function renderChecklistInnerHtml() {
+function chkRowHtml(x, isDone) {
+  return `<label class="ckr${isDone ? ' ck-dn' : ''}" data-ck="${escAttr(x[0])}"><input type="checkbox"${isDone ? ' checked' : ''}><span class="ckb">${svgI('ok', '')}</span><span class="ckt"><span class="ckp">${escH(x[1])}</span><span class="ck-tx">${lnk(x[2])}</span></span></label>`;
+}
+
+function renderChecklistDoneRowsHtml() {
+  const st = chkState();
+  const list = D.CHECKLIST || [];
+  let out = '';
+  for (let i = 0; i < list.length; i++) {
+    if (isChkDone(list[i], st)) out += chkRowHtml(list[i], true);
+  }
+  return out;
+}
+
+function buildChecklistInner({ limitTodo = 0 } = {}) {
   const st = chkState();
   const list = D.CHECKLIST || [];
   const todo = [];
   const done = [];
-  for (const row of list) {
+  for (let i = 0; i < list.length; i++) {
+    const row = list[i];
     if (isChkDone(row, st)) done.push(row);
     else todo.push(row);
   }
   const pct = list.length ? Math.round((done.length / list.length) * 100) : 0;
-  const rowHtml = (x, isDone) =>
-    `<label class="ckr${isDone ? ' ck-dn' : ''}" data-ck="${escAttr(x[0])}"><input type="checkbox"${isDone ? ' checked' : ''}><span class="ckb">${svgI('ok', '')}</span><span class="ckt"><span class="ckp">${escH(x[1])}</span><span class="ck-tx">${lnk(x[2])}</span></span></label>`;
-  const todoHtml = todo.length ? `<div class="hm-tbl ck-grp">${todo.map(x => rowHtml(x, false)).join('')}</div>` : '';
+  const split = limitTodo > 0 && todo.length > limitTodo;
+  const headTodo = split ? todo.slice(0, limitTodo) : todo;
+  const restTodo = split ? todo.slice(limitTodo) : null;
+  const todoHtml = todo.length
+    ? `<div class="hm-tbl ck-grp">${headTodo.map(x => chkRowHtml(x, false)).join('')}</div>`
+    : '';
+  const doneRowsHtml = _ckDoneOpen ? done.map(x => chkRowHtml(x, true)).join('') : '';
   const doneHtml = done.length
-    ? `<div class="hm-tbl ck-done-box"><button type="button" class="ck-acc-btn" data-ck-done-tog="1" aria-expanded="${_ckDoneOpen ? 'true' : 'false'}">${svgI('ok', '')}<span class="ck-acc-lbl">Выполнено · ${done.length}</span>${CHEV_DOWN_SVG}</button><div class="ck-acc-body${_ckDoneOpen ? ' on' : ''}"><div class="ck-acc-clip">${done.map(x => rowHtml(x, true)).join('')}</div></div></div>`
+    ? `<div class="hm-tbl ck-done-box"><button type="button" class="ck-acc-btn" data-ck-done-tog="1" aria-expanded="${_ckDoneOpen ? 'true' : 'false'}">${svgI('ok', '')}<span class="ck-acc-lbl">Выполнено · ${done.length}</span>${CHEV_DOWN_SVG}</button><div class="ck-acc-body${_ckDoneOpen ? ' on' : ''}"><div class="ck-acc-clip">${doneRowsHtml}</div></div></div>`
     : '';
   const syncPill = renderSyncPillHtml();
-  return `<div class="sdh ck-hero"><div class="ck-htop"><div class="sdd">${svgI('chk', '')}</div><div class="sdt"><h4>Список дел перед поездкой</h4><small class="ck-sub">Осталось ${todo.length} · выполнено ${done.length} из ${list.length}</small></div><span class="ckbar-r">${syncPill}</span></div><div class="ck-pbar"><i style="width:${pct}%"></i></div></div><div class="sd-bd">${todoHtml}${doneHtml}</div>`;
+  const html = `<div class="sdh ck-hero"><div class="ck-htop"><div class="sdd">${svgI('chk', '')}</div><div class="sdt"><h4>Список дел перед поездкой</h4><small class="ck-sub">Осталось ${todo.length} · выполнено ${done.length} из ${list.length}</small></div><span class="ckbar-r">${syncPill}</span></div><div class="ck-pbar"><i style="width:${pct}%"></i></div></div><div class="sd-bd">${todoHtml}${doneHtml}</div>`;
+  return { html, restTodo };
+}
+
+function renderChecklistInnerHtml() {
+  return buildChecklistInner().html;
 }
 
 function renderChecklistHtml() {
@@ -2053,22 +2695,122 @@ function renderChecklistHtml() {
 
 export function renderGuide(opts = {}) {
   cancelChecklistAnims();
+  cancelPendingSheetFlush();
+  const fromOpen = Boolean(opts && opts.fromOpen);
   const hadWalletFlt = Boolean($('#sheet > .pl-flt.vw-flt'));
   clearPlacesFilterBar();
   const sheet = $('#sheet');
   if (sheet) sheet.dataset.stab = 'guide';
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.g === S.GTAB));
-  const wantAnim = opts.animateInd !== undefined ? Boolean(opts.animateInd) : Boolean(sheet && sheet.classList.contains('on'));
-  syncTabsInd(wantAnim);
+  const wantAnim =
+    opts.animateInd !== undefined
+      ? Boolean(opts.animateInd)
+      : !fromOpen && Boolean(sheet && sheet.classList.contains('on'));
+  const sbd = $('#sbody');
+  if (!sbd) {
+    syncTabsInd(wantAnim);
+    return;
+  }
+
+  if (fromOpen && !RM()) {
+    mountSheetSkeleton(sbd, 'card');
+    if (S.GTAB === 'chk') {
+      let built = null;
+      let cursor = 0;
+      let mounted = false;
+      const runStep = () => {
+        if (!sbd.isConnected) return false;
+        if (!mounted) {
+          mounted = true;
+          clearSheetSkeleton(sbd);
+          built = buildChecklistInner({ limitTodo: 3 });
+          sbd.innerHTML = `<div class="sd ck-card">${built.html}</div>`;
+          return Boolean(built.restTodo && built.restTodo.length);
+        }
+        const rest = built && built.restTodo;
+        if (!rest || cursor >= rest.length) return false;
+        const grp = sbd.querySelector('.ck-grp');
+        if (!grp || !grp.isConnected) return false;
+        const end = Math.min(rest.length, cursor + 4);
+        let chunk = '';
+        for (let i = cursor; i < end; i++) chunk += chkRowHtml(rest[i], false);
+        cursor = end;
+        if (chunk) grp.insertAdjacentHTML('beforeend', chunk);
+        return cursor < rest.length;
+      };
+      const flushAll = () => {
+        if (!sbd.isConnected) return;
+        if (!mounted) {
+          mounted = true;
+          sbd.innerHTML = renderChecklistHtml();
+          return;
+        }
+        const rest = built && built.restTodo;
+        if (!rest || cursor >= rest.length) return;
+        const grp = sbd.querySelector('.ck-grp');
+        if (!grp || !grp.isConnected) return;
+        let chunk = '';
+        for (let i = cursor; i < rest.length; i++) chunk += chkRowHtml(rest[i], false);
+        cursor = rest.length;
+        if (chunk) grp.insertAdjacentHTML('beforeend', chunk);
+      };
+      _pendingSheetFlush = {
+        seq: _sheetSeq,
+        tripSeq: getTripSeq(),
+        rafId: 0,
+        landed: false,
+        runStep,
+        flushAll
+      };
+      if (!fromOpen || RM()) {
+        syncSheetIndicators({ tabsAnim: wantAnim, filterAnim: false });
+        sbd.scrollTop = 0;
+      }
+      return;
+    }
+    if (S.GTAB === 'ref') {
+      const secs = D.GUIDE_SECS || [];
+      const renderRefSec = g =>
+        `<div class="sd"><div class="sdh"><div class="sdd">${svgI(g.ic, '')}</div><div class="sdt"><h4>${g.t}</h4></div></div><div class="sd-bd"><div class="ref-tbl">${g.rows.map(r => `<div class="ref-row"><b>${r[0]}</b><span>${lnk(r[1])}</span></div>`).join('')}</div></div></div>`;
+      let cursor = 0;
+      _pendingSheetFlush = {
+        seq: _sheetSeq,
+        tripSeq: getTripSeq(),
+        rafId: 0,
+        landed: false,
+        runStep: () => {
+          if (!sbd.isConnected || cursor >= secs.length) return false;
+          if (cursor === 0) clearSheetSkeleton(sbd);
+          sbd.insertAdjacentHTML('beforeend', renderRefSec(secs[cursor++]));
+          return cursor < secs.length;
+        },
+        flushAll: () => {
+          if (!sbd.isConnected || cursor >= secs.length) return;
+          if (cursor === 0) clearSheetSkeleton(sbd);
+          let rest = '';
+          while (cursor < secs.length) rest += renderRefSec(secs[cursor++]);
+          if (rest) sbd.insertAdjacentHTML('beforeend', rest);
+        }
+      };
+      if (!fromOpen || RM()) {
+        syncSheetIndicators({ tabsAnim: wantAnim, filterAnim: false });
+        sbd.scrollTop = 0;
+      }
+      return;
+    }
+  }
+
   let h = '';
   let walletPublicBk = null;
   if (S.GTAB === 'chk') {
     h = renderChecklistHtml();
   } else if (S.GTAB === 'ref') {
-    h = D.GUIDE_SECS.map(
-      g =>
-        `<div class="sd"><div class="sdh"><div class="sdd">${svgI(g.ic, '')}</div><div class="sdt"><h4>${g.t}</h4></div></div><div class="sd-bd"><div class="ref-tbl">${g.rows.map(r => `<div class="ref-row"><b>${r[0]}</b><span>${lnk(r[1])}</span></div>`).join('')}</div></div></div>`
-    ).join('');
+    h = (D.GUIDE_SECS || [])
+      .map(
+        g =>
+          `<div class="sd"><div class="sdh"><div class="sdd">${svgI(g.ic, '')}</div><div class="sdt"><h4>${g.t}</h4></div></div><div class="sd-bd"><div class="ref-tbl">${g.rows.map(r => `<div class="ref-row"><b>${r[0]}</b><span>${lnk(r[1])}</span></div>`).join('')}</div></div></div>`
+      )
+      .join('');
   } else {
     const isEuro = !S.TRIP || S.TRIP.id === 'eurotour';
     const bkSub = isEuro ? '⏳ включая рестораны и виньетки' : '⏳ рестораны и билеты';
@@ -2082,23 +2824,32 @@ export function renderGuide(opts = {}) {
       h = publicBkHtml;
     }
   }
-  const sbd = $('#sbody');
-  if (sbd) {
-    sbd.innerHTML = h;
-    if (walletPublicBk !== null) {
-      bindWalletEvents(sbd, { pendingBkHtml: walletPublicBk, externalFilters: true });
-      mountWalletFilterBar(sbd, walletPublicBk, { animate: !hadWalletFlt });
-    }
-    sbd.scrollTop = 0;
-    animateSheetBody();
+  sbd.innerHTML = h;
+  if (walletPublicBk !== null) {
+    bindWalletEvents(sbd, { pendingBkHtml: walletPublicBk, externalFilters: true });
+    mountWalletFilterBar(sbd, walletPublicBk, { animate: !fromOpen && !hadWalletFlt, syncIndNow: false });
   }
+  if (!fromOpen || RM()) {
+    syncSheetIndicators({
+      tabsAnim: wantAnim,
+      filterAnim: false,
+      scrollWalletActive: walletPublicBk !== null
+    });
+    sbd.scrollTop = 0;
+  }
+  if (!fromOpen) animateSheetBody();
 }
 
 export async function openGuide(t = 'chk', opts = {}) {
   void opts;
   const sheet = $('#sheet');
   if (!sheet) return;
+  const wasOpen = sheet.classList.contains('on');
+  const sbdInit = $('#sbody');
+  if (!wasOpen && sbdInit && sbdInit.scrollTop) sbdInit.scrollTop = 0;
+  cancelDeclutter();
   cancelSheetFoldAnim();
+  cancelPendingSheetFlush();
   cancelChecklistAnims();
   clearPlacesFilterBar();
   resetSheetFilters();
@@ -2124,18 +2875,38 @@ export async function openGuide(t = 'chk', opts = {}) {
   $('#shd').innerHTML = `<div class="num">${svgI('chk', '')}</div><div><div class="nm">Подготовка и справочник</div><div class="sub">${gSub}</div></div><button class="x" id="shx" aria-label="Закрыть">${svgI('x', '')}</button>`;
   $('#shx').onclick = () => closeSheet();
 
-  sheet.classList.add('on');
-  document.body.classList.add('sheet-open');
-  sheet.setAttribute('aria-hidden', 'false');
-  syncTabsInd(false);
-  _openTabsRaf = requestAnimationFrame(() => {
-    _openTabsRaf = 0;
-    syncTabsInd(false);
-  });
+  const triggerOpen = () => {
+    if (wasOpen) {
+      sheet.classList.add('on');
+      document.body.classList.add('sheet-open');
+      sheet.setAttribute('aria-hidden', 'false');
+      return;
+    }
+    startSheetSlideAnim(sheet, 380, () => onSheetOpenLanded(seq, tripSeq, sheet));
+    sheet.classList.add('on');
+    document.body.classList.add('sheet-open');
+    sheet.setAttribute('aria-hidden', 'false');
+    if (!RM()) {
+      cancelSheetOpenRaf();
+      _sheetOpenRaf = requestAnimationFrame(() => {
+        _sheetOpenRaf = requestAnimationFrame(() => {
+          _sheetOpenRaf = 0;
+          if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet.classList.contains('on')) return;
+          syncSheetIndicators({
+            tabsAnim: false,
+            filterAnim: false,
+            scrollWalletActive: S.SGUIDE && S.GTAB === 'bk' && isVaultUnlocked()
+          });
+        });
+      });
+    }
+  };
 
   if (!D.guideLoaded) {
     const sbd = $('#sbody');
     if (sbd) sbd.innerHTML = '<div class="grp">Загрузка справочника…</div>';
+    if (wasOpen || RM()) syncSheetIndicators({ tabsAnim: false, filterAnim: false });
+    triggerOpen();
     try {
       await ensureGuide(S.TRIP);
     } catch (e) {
@@ -2145,17 +2916,32 @@ export async function openGuide(t = 'chk', opts = {}) {
       return;
     }
     if (seq !== _sheetSeq || tripSeq !== getTripSeq()) return;
-    renderGuide({ animateInd: false });
+    const duringSlide = !sheet.classList.contains('on') || sheet.classList.contains('sheet-anim');
+    renderGuide({ animateInd: false, fromOpen: duringSlide });
+    if (duringSlide && !RM()) {
+      requestAnimationFrame(() => {
+        if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet.classList.contains('on')) return;
+        syncSheetIndicators({
+          tabsAnim: false,
+          filterAnim: false,
+          scrollWalletActive: S.SGUIDE && S.GTAB === 'bk' && isVaultUnlocked()
+        });
+      });
+    }
     if (S.GTAB === 'chk') pullChecklistSync();
     return;
   }
-  renderGuide({ animateInd: false });
+  renderGuide({ animateInd: false, fromOpen: !wasOpen });
+  triggerOpen();
   if (S.GTAB === 'chk') pullChecklistSync();
 }
 
 export function renderTab(opts = {}) {
   const b = D.B[S.sb];
   if (!b) return;
+  cancelPendingSheetFlush();
+  const fromOpen = Boolean(opts && opts.fromOpen);
+  const restoreScroll = opts && Number.isFinite(opts.scrollTop) ? opts.scrollTop : null;
   const plCtx = `${(S.TRIP && S.TRIP.id) || ''}|${S.sb}|${S.SDAY || ''}|${S.SLEG || 0}`;
   const ctxChanged = plCtx !== _plFilterCtx;
   if (ctxChanged) {
@@ -2165,43 +2951,224 @@ export function renderTab(opts = {}) {
   const sheet = $('#sheet');
   if (sheet) sheet.dataset.stab = S.SGUIDE ? 'guide' : S.stab;
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x.dataset.t === S.stab));
-  const wantAnim = opts.animateInd !== undefined ? Boolean(opts.animateInd) : Boolean(sheet && sheet.classList.contains('on'));
-  syncTabsInd(wantAnim);
-  let h = '';
-  if (S.SDAY) {
-    const dd = b.days.find(x => x.d === S.SDAY);
-    if (S.stab === 'pl') {
-      const seen = new Set();
-      const st = stopsOf(S.SDAY).filter(s => s.s && !seen.has(s.n) && seen.add(s.n));
-      h =
-        (st.length
-          ? withKinds(
-              st.map(s => ({ s: s.s, j: s.si, bi: s.bi })),
-              D.DAYPLAN[S.SDAY].b,
-              { hideDate: true }
-            )
-          : '<div class="grp">В этот день мест нет</div>') + vpSection([S.SDAY]);
-    } else if (S.stab === 'days' && dd) {
-      h = sDay(S.sb, dd, { hideHead: true });
-    }
+  const wantAnim =
+    opts.animateInd !== undefined
+      ? Boolean(opts.animateInd)
+      : !fromOpen && Boolean(sheet && sheet.classList.contains('on'));
+  const sbd = $('#sbody');
+  if (!sbd) {
+    syncTabsInd(wantAnim);
+    return;
   }
-  if (S.SDAY && S.stab !== 'home') {
-    // already rendered above
-  } else if (S.stab === 'pl') {
-    if (S.SLEG === 1) {
-      h =
-        (b.en.length
-          ? b.en
-              .map((s, j) => [s, j])
-              .sort((x, y) => byC(x[0], y[0]))
-              .map(([s, j]) => plRow(s, j, null, { hideDate: true }))
-              .join('')
-          : '<div class="grp">Остановок по пути нет</div>') + vpSection([b.days[0].d]);
+
+  let h = '';
+  let plMeta = null;
+  let deferredSetup = null;
+  let skelKind = '';
+  const canStream = fromOpen && !RM() && restoreScroll == null;
+
+  if (S.stab === 'pl') {
+    if (canStream && _plFilter === 'all') {
+      skelKind = 'pl';
+      let plMetaLazy = null;
+      let cursor = 0;
+      let markedFirst = false;
+      let fltMounted = false;
+      deferredSetup = () => {
+        const ensureBuilt = () => {
+          if (plMetaLazy) return plMetaLazy;
+          plMetaLazy = buildPlacesEntries(b);
+          return plMetaLazy;
+        };
+        const ensureFltMounted = () => {
+          if (fltMounted) return;
+          fltMounted = true;
+          const meta = ensureBuilt();
+          mountPlacesFilterBar(sbd, {
+            animate: false,
+            syncIndNow: true,
+            counts: meta.counts,
+            total: meta.total
+          });
+        };
+        const appendBatch = maxCards => {
+          const meta = ensureBuilt();
+          if (!sbd.isConnected) {
+            cursor = meta.entries.length;
+            return false;
+          }
+          if (cursor === 0) clearSheetSkeleton(sbd);
+          const res = renderEntriesChunk(meta.entries, cursor, maxCards);
+          cursor = res.nextIdx;
+          if (res.html) {
+            sbd.insertAdjacentHTML('beforeend', res.html);
+            if (!markedFirst) {
+              markedFirst = true;
+              for (const child of sbd.children) {
+                if (!child.hidden) {
+                  child.classList.add('pl-first');
+                  break;
+                }
+              }
+            }
+          }
+          return cursor < meta.entries.length;
+        };
+        _pendingSheetFlush = {
+          seq: _sheetSeq,
+          tripSeq: getTripSeq(),
+          rafId: 0,
+          landed: false,
+          runStep: () => {
+            if (!fltMounted) {
+              ensureFltMounted();
+              return true;
+            }
+            return appendBatch(3);
+          },
+          flushAll: () => {
+            ensureFltMounted();
+            appendBatch(0);
+          }
+        };
+      };
     } else {
-      h += baseList(S.sb) + vpSection(b.days.map(d => d.d));
+      plMeta = buildPlacesEntries(b);
+      h = renderEntriesChunk(plMeta.entries, 0, 0).html;
     }
   } else if (S.stab === 'days') {
-    h = b.days.map(d => sDay(S.sb, d)).join('');
+    const bi = S.sb;
+    if (S.SDAY) {
+      const dd = b.days.find(x => x.d === S.SDAY);
+      if (dd && canStream) {
+        skelKind = 'card';
+        const dk = S.SDAY;
+        const streamer = createDayRowStreamer(bi, dd, { hideHead: true }, 2);
+        const bkStreamer = createBkRowStreamer([dk], 1);
+        let started = false;
+        let dayDone = false;
+        deferredSetup = () => {
+          const syncSchAfter = () => {
+            if (WIDE() && !S.SGUIDE && S.stab === 'days' && sbd.isConnected) {
+              _schRows = [...sbd.querySelectorAll('.sd[data-d] .sr.sr-i, .sd[data-d] .sr-conn.sr-i')];
+            }
+          };
+          _pendingSheetFlush = {
+            seq: _sheetSeq,
+            tripSeq: getTripSeq(),
+            rafId: 0,
+            landed: false,
+            runStep: () => {
+              if (!sbd.isConnected) return false;
+              if (!started) {
+                started = true;
+                clearSheetSkeleton(sbd);
+              }
+              if (!dayDone) {
+                const more = streamer.step(sbd, false);
+                syncSchAfter();
+                if (!more) dayDone = true;
+                return !dayDone || bkStreamer.hasAny;
+              }
+              const moreBk = bkStreamer.step(sbd, false);
+              if (!moreBk) syncSchAfter();
+              return moreBk;
+            },
+            flushAll: () => {
+              if (!sbd.isConnected) return;
+              if (!started) {
+                started = true;
+                clearSheetSkeleton(sbd);
+              }
+              if (!dayDone) {
+                streamer.step(sbd, true);
+                dayDone = true;
+              }
+              bkStreamer.step(sbd, true);
+              syncSchAfter();
+            }
+          };
+        };
+      } else {
+        if (dd) h = sDay(bi, dd, { hideHead: true });
+        h += bkBlock([S.SDAY]);
+      }
+    } else {
+      const days = b.days;
+      const todayIdx = days.findIndex(d => d.d === TODAY);
+      if (canStream && todayIdx <= 0 && days.length > 0) {
+        skelKind = 'card';
+        const streamers = days.map(d => createDayRowStreamer(bi, d, {}, 2));
+        const bkStreamer = createBkRowStreamer(
+          days.map(d => d.d),
+          1
+        );
+        let started = false;
+        let dayIdx = 0;
+        let bkDone = !bkStreamer.hasAny;
+        let srcDone = false;
+        deferredSetup = () => {
+          const syncSchAfter = () => {
+            if (WIDE() && !S.SGUIDE && S.stab === 'days' && sbd.isConnected) {
+              _schRows = [...sbd.querySelectorAll('.sd[data-d] .sr.sr-i, .sd[data-d] .sr-conn.sr-i')];
+            }
+          };
+          _pendingSheetFlush = {
+            seq: _sheetSeq,
+            tripSeq: getTripSeq(),
+            rafId: 0,
+            landed: false,
+            runStep: () => {
+              if (!sbd.isConnected) return false;
+              if (!started) {
+                started = true;
+                clearSheetSkeleton(sbd);
+              }
+              while (dayIdx < streamers.length) {
+                const more = streamers[dayIdx].step(sbd, false);
+                syncSchAfter();
+                if (!more) dayIdx++;
+                return dayIdx < streamers.length || !bkDone || !srcDone;
+              }
+              if (!bkDone) {
+                const moreBk = bkStreamer.step(sbd, false);
+                if (!moreBk) bkDone = true;
+                return !bkDone || !srcDone;
+              }
+              if (!srcDone) {
+                srcDone = true;
+                const src = srcLinks(bi);
+                if (src) sbd.insertAdjacentHTML('beforeend', src);
+                syncSchAfter();
+              }
+              return false;
+            },
+            flushAll: () => {
+              if (!sbd.isConnected) return;
+              if (!started) {
+                started = true;
+                clearSheetSkeleton(sbd);
+              }
+              while (dayIdx < streamers.length) {
+                streamers[dayIdx++].step(sbd, true);
+              }
+              if (!bkDone) {
+                bkStreamer.step(sbd, true);
+                bkDone = true;
+              }
+              if (!srcDone) {
+                srcDone = true;
+                const src = srcLinks(bi);
+                if (src) sbd.insertAdjacentHTML('beforeend', src);
+              }
+              syncSchAfter();
+            }
+          };
+        };
+      } else {
+        h = days.map(d => sDay(bi, d)).join('') + bkBlock(days.map(d => d.d)) + srcLinks(bi);
+      }
+    }
   } else {
     const o = b.h || {};
     const io = String(o.io || '').split(' / ');
@@ -2309,32 +3276,41 @@ export function renderTab(opts = {}) {
     const hNote = !o.booked && D.HNOTE[S.sb] ? D.HNOTE[S.sb] : '';
     h = `<div class="sd sd-home"><div class="sdh sdh-home"><div class="sdh-top"><div class="sdd">${svgI('bed', '')}</div><div class="sdt"><h4>${escH(o.n || b.n)}</h4>${o.w ? `<small>${escH(o.w)}</small>` : ''}</div></div><div class="sdh-meta"><span class="hm-pill${isBooked ? ' is-ok' : ''}">${isBooked ? '✓ Забронировано' : '⏳ Выбор жилья'}</span>${hmDockHtml}</div></div><div class="sd-bd">${ioHtml}${tblHtml}${notesHtml}${hNote ? `<div class="sn nt"><b>На что смотреть</b><span>${lnk(hNote)}</span></div>` : ''}</div></div>`;
   }
-  if (S.stab === 'days') h += bkBlock(S.SDAY ? [S.SDAY] : b.days.map(d => d.d));
-  if (S.stab === 'days' && !S.SDAY) h += srcLinks(S.sb);
-
-  const sbd = $('#sbody');
-  if (sbd) {
-    const hadFlt = Boolean($('#sheet > .pl-flt'));
-    sbd.innerHTML = h;
-    if (!S.SGUIDE && S.stab === 'pl') {
-      mountPlacesFilterBar(sbd, { animate: !hadFlt || ctxChanged });
-    } else {
+  const hadFlt = Boolean($('#sheet > .pl-flt'));
+  if (h) sbd.innerHTML = h;
+  else if (skelKind) mountSheetSkeleton(sbd, skelKind);
+  else sbd.textContent = '';
+  if (!S.SGUIDE && S.stab === 'pl') {
+    if (deferredSetup) {
       clearPlacesFilterBar();
-    }
-    const restoreScroll = opts && Number.isFinite(opts.scrollTop) ? opts.scrollTop : null;
-    if (restoreScroll != null) {
-      sbd.scrollTop = restoreScroll;
-      requestAnimationFrame(() => {
-        if (sbd && sbd.isConnected) sbd.scrollTop = restoreScroll;
-      });
+      sbd.insertAdjacentHTML('beforebegin', '<div class="pl-flt" role="toolbar" aria-label="Фильтр мест"></div>');
     } else {
-      sbd.scrollTop = 0;
-      const t = $('#sbody .today');
-      if (t) sbd.scrollTop = Math.max(0, t.offsetTop);
+      mountPlacesFilterBar(sbd, {
+        animate: !fromOpen && (!hadFlt || ctxChanged),
+        syncIndNow: false,
+        counts: plMeta ? plMeta.counts : null,
+        total: plMeta ? plMeta.total : null
+      });
     }
-    animateSheetBody();
-    initScheduleSyncForBody(sbd);
+  } else {
+    clearPlacesFilterBar();
   }
+  if (deferredSetup) deferredSetup();
+  const todayEl = restoreScroll == null && S.stab === 'days' && h ? sbd.querySelector('.today') : null;
+  const todayTop = todayEl ? todayEl.offsetTop : -1;
+  if (!fromOpen || RM()) {
+    syncSheetIndicators({ tabsAnim: wantAnim, filterAnim: false });
+  }
+  if (restoreScroll != null) {
+    sbd.scrollTop = restoreScroll;
+    requestAnimationFrame(() => {
+      if (sbd && sbd.isConnected) sbd.scrollTop = restoreScroll;
+    });
+  } else if (!fromOpen || RM() || todayTop >= 0) {
+    sbd.scrollTop = todayTop >= 0 ? Math.max(0, todayTop) : 0;
+  }
+  if (!fromOpen) animateSheetBody();
+  initScheduleSyncForBody(sbd);
 }
 
 function applyBaseStripHighlight(bi) {
@@ -2386,8 +3362,13 @@ export async function openSheet(i, tab, dk, opts = {}) {
   const sheet = $('#sheet');
   const b = D.B[i];
   if (!b || !sheet) return;
+  const wasOpen = sheet.classList.contains('on');
   const keepFilter = Boolean(opts && opts.keepFilter);
+  const sbdInit = $('#sbody');
+  if (!wasOpen && sbdInit && sbdInit.scrollTop) sbdInit.scrollTop = 0;
+  cancelDeclutter();
   cancelSheetFoldAnim();
+  cancelPendingSheetFlush();
   cancelChecklistAnims();
   clearPlacesFilterBar();
   clearTimeout(_sheetPopTimer);
@@ -2412,8 +3393,11 @@ export async function openSheet(i, tab, dk, opts = {}) {
   const cc = ctB(i);
   setCtry(cc);
   sheet.dataset.ctry = cc;
-  if (!dk) applyBaseStripHighlight(i);
-  else restoreSheetStrip();
+  if (!dk) {
+    if (wasOpen || WIDE() || RM()) applyBaseStripHighlight(i);
+  } else {
+    restoreSheetStrip();
+  }
   if (S.SLEG === 1) S.stab = 'pl';
   $('#tabs').style.display = S.SLEG === 1 ? 'none' : '';
   const homeBtn = $('#tabs [data-t=home]');
@@ -2450,18 +3434,34 @@ export async function openSheet(i, tab, dk, opts = {}) {
     `<button class="x" id="shx" aria-label="Закрыть">${svgI('x', '')}</button>`;
   $('#shx').onclick = () => closeSheet();
 
-  sheet.classList.add('on');
-  document.body.classList.add('sheet-open');
-  sheet.setAttribute('aria-hidden', 'false');
-  syncTabsInd(false);
-  _openTabsRaf = requestAnimationFrame(() => {
-    _openTabsRaf = 0;
-    syncTabsInd(false);
-  });
+  const triggerOpen = () => {
+    if (wasOpen) {
+      sheet.classList.add('on');
+      document.body.classList.add('sheet-open');
+      sheet.setAttribute('aria-hidden', 'false');
+      return;
+    }
+    startSheetSlideAnim(sheet, 380, () => onSheetOpenLanded(seq, tripSeq, sheet));
+    sheet.classList.add('on');
+    document.body.classList.add('sheet-open');
+    sheet.setAttribute('aria-hidden', 'false');
+    if (!RM()) {
+      cancelSheetOpenRaf();
+      _sheetOpenRaf = requestAnimationFrame(() => {
+        _sheetOpenRaf = requestAnimationFrame(() => {
+          _sheetOpenRaf = 0;
+          if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet.classList.contains('on')) return;
+          syncSheetIndicators({ tabsAnim: false, filterAnim: false });
+        });
+      });
+    }
+  };
 
   if (!D.placesExtraLoaded || !D.guideLoaded || !D.viewpointsLoaded) {
     const sbd = $('#sbody');
     if (sbd) sbd.innerHTML = '<div class="grp">Загрузка…</div>';
+    if (wasOpen || RM()) syncSheetIndicators({ tabsAnim: false, filterAnim: false });
+    triggerOpen();
     const results = await Promise.allSettled([
       ensurePlacesExtra(S.TRIP),
       ensureGuide(S.TRIP),
@@ -2471,10 +3471,20 @@ export async function openSheet(i, tab, dk, opts = {}) {
     if (results.every(r => r.status === 'rejected')) {
       showToast('Часть данных не загрузилась — проверьте сеть', 3500);
     }
-    renderTab({ ...opts, animateInd: false });
+    const duringSlide = !sheet.classList.contains('on') || sheet.classList.contains('sheet-anim');
+    renderTab({ ...opts, animateInd: false, fromOpen: duringSlide });
+    if (duringSlide && !RM()) {
+      cancelSheetOpenRaf();
+      _sheetOpenRaf = requestAnimationFrame(() => {
+        _sheetOpenRaf = 0;
+        if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet.classList.contains('on')) return;
+        syncSheetIndicators({ tabsAnim: false, filterAnim: false });
+      });
+    }
     return;
   }
-  renderTab({ ...opts, animateInd: false });
+  renderTab({ ...opts, animateInd: false, fromOpen: !wasOpen });
+  triggerOpen();
 }
 
 export function closeSheet(opts = {}) {
@@ -2484,8 +3494,11 @@ export function closeSheet(opts = {}) {
   const fromFold = Boolean(opts && opts._fromFold);
   const sheet = $('#sheet');
 
+  cancelSheetOpenRaf();
+  cancelPendingSheetFlush();
   const foldAnim = fromFold ? _sheetFoldAnim : null;
   if (fromFold) {
+    clearSheetSlideAnim();
     if (_sheetFoldPillTimer) {
       clearTimeout(_sheetFoldPillTimer);
       _sheetFoldPillTimer = null;
@@ -2506,7 +3519,8 @@ export function closeSheet(opts = {}) {
     resetSheetFilters();
     _plFilterCtx = '';
   }
-  restoreSheetStrip();
+  const willAnimClose = Boolean(sheet && !instant && sheet.classList.contains('on') && !RM());
+  if (!willAnimClose) restoreSheetStrip();
   if (!keepSchedule) {
     hideMobileSchedulePill();
     _mobileSchReturn = null;
@@ -2526,10 +3540,14 @@ export function closeSheet(opts = {}) {
 
   document.body.classList.remove('sheet-open');
   S.SGUIDE = false;
-  clearPlacesFilterBar();
-  if (!sheet) return;
-  delete sheet.dataset.stab;
+  if (!sheet) {
+    clearPlacesFilterBar();
+    return;
+  }
   if (instant) {
+    delete sheet.dataset.stab;
+    clearPlacesFilterBar();
+    clearSheetSlideAnim();
     sheet.style.transition = 'none';
     sheet.classList.remove('on');
     sheet.setAttribute('aria-hidden', 'true');
@@ -2558,8 +3576,27 @@ export function closeSheet(opts = {}) {
     return;
   }
 
-  sheet.style.transition = '';
+  const wasOn = sheet.classList.contains('on');
+  if (sheet.style.transition) sheet.style.transition = '';
   clearSheetFoldStyles(sheet);
+  if (wasOn) {
+    startSheetSlideAnim(sheet, 320, () => {
+      if (!sheet.classList.contains('on')) {
+        restoreSheetStrip();
+        delete sheet.dataset.stab;
+        clearPlacesFilterBar();
+        const sbdEl = $('#sbody');
+        if (sbdEl) sbdEl.textContent = '';
+      }
+    });
+  } else {
+    clearSheetSlideAnim();
+    restoreSheetStrip();
+    delete sheet.dataset.stab;
+    clearPlacesFilterBar();
+    const sbdEl = $('#sbody');
+    if (sbdEl) sbdEl.textContent = '';
+  }
   sheet.classList.remove('on');
   sheet.setAttribute('aria-hidden', 'true');
 }
@@ -2588,8 +3625,7 @@ export function initSheetEvents() {
       () => {
         const sh = $('#sheet');
         if (!sh || !sh.classList.contains('on')) return;
-        syncTabsInd(false);
-        syncFilterInd($('#sheet > .pl-flt'), false);
+        syncSheetIndicators({ tabsAnim: false, filterAnim: false });
       },
       { passive: true }
     );
@@ -2597,10 +3633,51 @@ export function initSheetEvents() {
       document.fonts.ready.then(() => {
         const sh = $('#sheet');
         if (!sh || !sh.classList.contains('on')) return;
-        syncTabsInd(false);
-        syncFilterInd($('#sheet > .pl-flt'), false);
+        syncSheetIndicators({ tabsAnim: false, filterAnim: false });
       });
     }
+    setTimeout(() => {
+      try {
+        if (document.fonts && typeof document.fonts.load === 'function') {
+          document.fonts.load('400 13px Onest', 'őş₺').catch(() => {});
+        }
+      } catch (e) {}
+      if (D.B && D.B.length) pidxForBase(0);
+      const sh = $('#sheet');
+      const tb = $('#tabs');
+      if (sh && !sh.classList.contains('on') && !RM()) {
+        if (tb && !tb.dataset.mode) setSheetTabs('base');
+        const sbdW = $('#sbody');
+        const injectedSkel = Boolean(sbdW && !sbdW.childElementCount);
+        if (injectedSkel) mountSheetSkeleton(sbdW, 'card');
+        // 2-frame invisible on-viewport warmup (0.005 alpha = ~1/255, imperceptible)
+        // compiles ANGLE/Skia shaders for #sheet + shadow once on idle so first open is 120fps
+        sh.style.transition = 'none';
+        sh.style.visibility = 'visible';
+        sh.style.opacity = '0.005';
+        sh.style.pointerEvents = 'none';
+        sh.style.boxShadow = 'var(--lg-sh)';
+        sh.style.backgroundColor = 'var(--lg-moving)';
+        sh.style.transform = 'translate3d(0, 0, 0)';
+        sh.style.willChange = 'transform';
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            if (!sh.isConnected || sh.classList.contains('on')) return;
+            if (injectedSkel && sbdW && sbdW.querySelector(':scope > .sh-skel')) sbdW.textContent = '';
+            sh.style.visibility = '';
+            sh.style.opacity = '';
+            sh.style.pointerEvents = '';
+            sh.style.boxShadow = '';
+            sh.style.backgroundColor = '';
+            sh.style.transform = '';
+            if (!sh.classList.contains('sheet-anim')) sh.style.willChange = '';
+            requestAnimationFrame(() => {
+              if (sh.isConnected && !sh.classList.contains('on')) sh.style.transition = '';
+            });
+          });
+        });
+      }
+    }, 1200);
     const backGo = $('#schBackGo');
     const backX = $('#schBackX');
     if (backGo) {
@@ -2767,22 +3844,42 @@ export function initSheetEvents() {
           }
         }
         dyv = Math.max(0, t.clientY - sy);
-        sheet.style.transform = `translateY(${dyv}px)`;
+        if (dyv > 0 && !RM()) sheet.classList.add('sheet-anim');
+        sheet.style.transform = `translate3d(0, ${dyv}px, 0)`;
         if (drag === 3 && e.cancelable) e.preventDefault();
       },
       { passive: false }
     );
+    const finishSheetDrag = () => {
+      if (drag !== 1 && drag !== 3) {
+        drag = 0;
+        return;
+      }
+      const dist = dyv;
+      drag = 0;
+      dyv = 0;
+      sheet.style.transition = '';
+      if (dist > 90) {
+        closeSheet();
+      } else {
+        if (dist > 0) startSheetSlideAnim(sheet, 320);
+        else clearSheetSlideAnim();
+        sheet.style.transform = '';
+      }
+    };
+    sheet.addEventListener('touchend', finishSheetDrag, { passive: true });
     sheet.addEventListener(
-      'touchend',
+      'touchcancel',
       () => {
         if (drag !== 1 && drag !== 3) {
           drag = 0;
           return;
         }
         drag = 0;
+        dyv = 0;
         sheet.style.transition = '';
-        if (dyv > 90) closeSheet();
-        else sheet.style.transform = '';
+        sheet.style.transform = '';
+        clearSheetSlideAnim();
       },
       { passive: true }
     );
@@ -2805,6 +3902,7 @@ export function initSheetEvents() {
       const fltBtn = e.target.closest('.pl-fchip[data-pflt]');
       if (fltBtn) {
         e.stopPropagation();
+        flushPendingSheetContent({ sync: true });
         applyPlacesFilter(sbd, fltBtn.dataset.pflt, { animateInd: true });
         if (sbd.scrollTop > 0) sbd.scrollTop = 0;
         return;
@@ -2880,6 +3978,12 @@ export function initSheetEvents() {
         doneTog.setAttribute('aria-expanded', _ckDoneOpen ? 'true' : 'false');
         const box = doneTog.closest('.ck-done-box');
         const accBody = box && box.querySelector('.ck-acc-body');
+        if (_ckDoneOpen && accBody) {
+          const clip = accBody.querySelector('.ck-acc-clip');
+          if (clip && !clip.childElementCount) {
+            clip.innerHTML = renderChecklistDoneRowsHtml();
+          }
+        }
         if (accBody) accBody.classList.toggle('on', _ckDoneOpen);
         return;
       }
@@ -2895,6 +3999,7 @@ export function initSheetEvents() {
         setChk(id, on, defaultDone);
         const card = ck.closest('.ck-card');
         if (RM()) {
+          cancelPendingSheetFlush();
           const prevScroll = sbd.scrollTop;
           if (card) card.innerHTML = renderChecklistInnerHtml();
           else sbd.innerHTML = renderChecklistHtml();
@@ -2938,6 +4043,7 @@ export function initSheetEvents() {
           if (_ckPending.size > 0) return;
           const sh = $('#sheet');
           if (!sh || !sh.classList.contains('on') || !S.SGUIDE || S.GTAB !== 'chk') return;
+          cancelPendingSheetFlush();
           const curCard = sbd.querySelector('.ck-card');
           const prevScroll = sbd.scrollTop;
           if (curCard) curCard.innerHTML = renderChecklistInnerHtml();
@@ -3125,6 +4231,7 @@ export function initSheetEvents() {
     sbd.addEventListener(
       'scroll',
       () => {
+        if (_pendingSheetFlush) flushPendingSheetContent({ sync: true });
         if (!WIDE() || S.SGUIDE || S.stab !== 'days' || !_schRows.length || _schPinnedEl || _schRaf) return;
         _schJustUnpinnedEl = null;
         _schRaf = requestAnimationFrame(() => {

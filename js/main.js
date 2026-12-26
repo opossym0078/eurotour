@@ -16,6 +16,7 @@ import {
 import {
   D,
   isSingleBase,
+  ctB,
   getTripSeq,
   bumpTripSeq,
   loadTripsRegistry,
@@ -299,7 +300,8 @@ export async function switchTrip(tripId, opts = {}) {
     dayKey = null,
     slideDir = 0,
     fromRail = false,
-    skipRender = false
+    skipRender = false,
+    targetC = null
   } = opts;
 
   const trip = S.TRIPS.find(t => t.id === tripId);
@@ -348,21 +350,35 @@ export async function switchTrip(tripId, opts = {}) {
 
   S.SEQ = D.DKEYS.map(k => ({ d: k }));
   initStrip();
+  const landC =
+    typeof targetC === 'number' && Number.isFinite(targetC)
+      ? Math.max(0, Math.min(targetC, D.B.length))
+      : 0;
 
   if (fromRail || inRailOverview) {
+    S.cur = landC;
+    if (landC > 0) {
+      setCtry(ctB(Math.min(landC - 1, Math.max(0, D.B.length - 1))));
+    }
     syncActiveOffId();
     updOff();
     paintWx();
     syncVpBtn(false);
     syncInlineBar();
-    document.querySelectorAll('#strip .sg').forEach(el => el.classList.add('on'));
+    if (isSingleBase()) {
+      document.querySelectorAll('#strip .sg').forEach(el => el.classList.add('on'));
+    } else {
+      document.querySelectorAll('#strip .sg').forEach((el, j) => el.classList.toggle('on', landC === 0 || j === landC - 1));
+    }
 
     if (inRailOverview) {
-      const scrolled = scrollRailToTrip(trip.id, { smooth: anim && !RM() });
+      const scrolled = scrollRailToTrip(trip.id, { smooth: anim && !RM(), targetC: landC });
       if (!scrolled) {
         initCards();
-        scrollRailToTrip(trip.id, { smooth: false });
+        scrollRailToTrip(trip.id, { smooth: false, targetC: landC });
       }
+    } else {
+      S.actions.syncCardStack && S.actions.syncCardStack({ targetP: landC });
     }
 
     if (!skipRender) {
@@ -383,18 +399,19 @@ export async function switchTrip(tripId, opts = {}) {
       if (ti >= 0) focus(ti + 1, false);
       selectDay(targetDay, anim);
     } else if (tripChanged && anim) {
-      scrollRailToTrip(trip.id, { smooth: false });
+      S.cur = landC;
+      scrollRailToTrip(trip.id, { smooth: false, targetC: landC });
       document.querySelectorAll('#strip .sg').forEach(el => el.classList.add('on'));
       render(false);
       fitTripOverview(true, { cinematic: true });
     } else {
-      focus(0, anim, false);
-      scrollRailToTrip(trip.id, { smooth: false });
+      focus(landC, anim, false);
+      scrollRailToTrip(trip.id, { smooth: false, targetC: landC });
     }
     syncVpBtn(false);
     syncInlineBar();
   }
-  S.actions.syncCardStack && S.actions.syncCardStack();
+  S.actions.syncCardStack && S.actions.syncCardStack(S.DAY || S.LEGM ? {} : { targetP: landC });
 
   requestAnimationFrame(() => {
     if (seq !== getTripSeq()) return;
@@ -453,7 +470,12 @@ function initInlineBarEvents() {
       const ctrl = e.target.closest('[data-ib]');
       if (!ctrl) {
         e.stopPropagation();
-        scrollRailToTrip(barTripId, { smooth: !RM() });
+        const switched = !S.TRIP || S.TRIP.id !== barTripId;
+        if (switched) {
+          const ok = await switchTrip(barTripId, { fromRail: true, userInitiated: true, targetC: 0 });
+          if (!ok) return;
+        }
+        scrollRailToTrip(barTripId, { smooth: !switched && !RM(), targetC: 0 });
         return;
       }
       const act = ctrl.dataset.ib;
@@ -584,11 +606,15 @@ function initInteractions() {
         if (nextIdx !== idx) {
           const target = S.CARD[nextIdx];
           if (target.tripId && target.tripId !== curTid) {
-            switchTrip(target.tripId, { fromRail: true, skipRender: true, userInitiated: true }).then(ok => {
+            switchTrip(target.tripId, {
+              fromRail: true,
+              skipRender: true,
+              userInitiated: true,
+              targetC: target.c
+            }).then(ok => {
               if (!ok) return;
               focus(target.c, true, false);
-              if (WIDE() && target.c === 0) scrollRailToTrip(target.tripId, { smooth: true });
-              else toCard(target.c, true);
+              toCard(target.c, false);
             });
           } else {
             goCard(target.c);
@@ -652,9 +678,8 @@ function initResizeSync() {
       const pop = $('#pop');
       const popOpen = !!(pop && pop.classList.contains('on'));
       if (popOpen) {
-        if (!S.DAY && !S.LEGM && crossed) {
+        if (!S.DAY && !S.LEGM && crossed && nowWide) {
           toCard(S.cur, false);
-          requestAnimationFrame(() => toCard(S.cur, false));
         }
         refreshPopMetrics();
         placePop();

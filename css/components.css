@@ -1810,6 +1810,8 @@ html[data-theme=dark][data-ctry=hu] #pop:not([data-ctry]) a.pop-btn-p {
   gap: 10px;
   align-items: center;
   touch-action: none;
+  contain: layout style;
+  pointer-events: auto;
 }
 .shd > div {
   min-width: 0;
@@ -1824,6 +1826,8 @@ html[data-theme=dark][data-ctry=hu] #pop:not([data-ctry]) a.pop-btn-p {
   padding: 3px;
   gap: 2px;
   margin: 10px 16px 0;
+  contain: layout style;
+  pointer-events: auto;
 }
 .tabs-ind {
   position: absolute;
@@ -1877,6 +1881,41 @@ html[data-theme=dark] .tabs button.on {
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
+  contain: layout style;
+  pointer-events: auto;
+}
+@media (max-width: 759px) {
+  .sbody {
+    contain: strict;
+    transform: translateZ(0);
+  }
+}
+.sh-skel {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 8px;
+  pointer-events: none;
+  contain: layout style;
+}
+.sh-skel > i {
+  display: block;
+  height: 76px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, .48);
+}
+html[data-theme=dark] .sh-skel > i {
+  background: rgba(255, 255, 255, .048);
+  border-color: var(--lg-border);
+}
+.sh-skel.is-card > i:first-child {
+  height: 152px;
+  border-radius: 18px;
+}
+.sh-skel.is-card > i:nth-child(2) {
+  height: 120px;
+  border-radius: 18px;
 }
 .sbody::-webkit-scrollbar {
   display: none;
@@ -1903,6 +1942,7 @@ html[data-theme=dark] .pl a:not(.btn):not(.pl-dk) {
 /* Editorial underline category filter bar between #tabs and #sbody (.pl-flt / .pl-fchip) */
 .pl-flt {
   position: relative;
+  min-height: 28px;
   margin: 9px 16px 0;
   padding: 0;
   display: flex;
@@ -1917,6 +1957,8 @@ html[data-theme=dark] .pl a:not(.btn):not(.pl-dk) {
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-x;
+  contain: layout style;
+  pointer-events: auto;
 }
 .pl-flt.vw-flt {
   justify-content: flex-start;
@@ -2063,8 +2105,12 @@ html[data-theme=dark] .kd-base.vp-kd {
   border-radius: 14px;
   background: rgba(255, 255, 255, .62);
   overflow: hidden;
+  contain: layout style;
   cursor: pointer;
   transition: border-color .16s ease, background-color .16s ease;
+}
+.sbody > .pl[hidden] {
+  display: none;
 }
 .pl:hover {
   background: rgba(255, 255, 255, .80);
@@ -2390,6 +2436,7 @@ html[data-theme=dark] .vp-det {
   box-shadow: none;
   padding: 0;
   overflow: hidden;
+  contain: layout style;
 }
 html[data-theme=dark] .sd {
   background: rgba(255, 255, 255, .055);
@@ -4096,6 +4143,10 @@ html[data-theme=dark] #schBack .schb-x:hover {
   from { opacity: 0; clip-path: inset(0 0 100% 0); translate: 0 4px; }
   to { opacity: 1; clip-path: inset(0 0 0% 0); translate: 0 0; }
 }
+@keyframes pop-swap {
+  from { opacity: .32; translate: 0 6px; }
+  to { opacity: 1; translate: 0 0; }
+}
 
 @media (prefers-reduced-motion: no-preference) {
   @keyframes cin {
@@ -4132,6 +4183,7 @@ html[data-theme=dark] #schBack .schb-x:hover {
   #schBack.on { animation: schb-in .22s cubic-bezier(.22, 1, .36, 1) both; }
   .card2.an { animation: cin .34s cubic-bezier(.2, 0, 0, 1) both; }
   #pop.on.pop-anim > .pop-in { animation: lgpop .36s cubic-bezier(.22, 1, .36, 1) both; }
+  #pop.on.pop-swap > .pop-in { animation: pop-swap .20s cubic-bezier(.22, 1, .36, 1) both; }
   #pop.on.pop-anim .pic,
   #pop.on.pop-anim .pop-pill { animation: pop-line .22s ease-out .03s both; }
   #pop.on.pop-anim h3,
@@ -4268,6 +4320,7 @@ html[data-theme=dark] #schBack .schb-x:hover {
   #pop.on,
   #pop.on.pop-anim,
   #pop.on.pop-anim > .pop-in,
+  #pop.on.pop-swap > .pop-in,
   #pop.on.pop-anim .pic,
   #pop.on.pop-anim .pop-pill,
   #pop.on.pop-anim h3,
