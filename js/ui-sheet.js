@@ -63,7 +63,9 @@ import {
   findScheduleItems,
   openTicketViewer,
   renderWalletHtml,
-  bindWalletEvents
+  bindWalletEvents,
+  getWalletFilterItems,
+  applyWalletFilter
 } from './vault.js';
 import {
   normalizeEntry,
@@ -82,6 +84,21 @@ const PL_FILTER_CATS = [
   ['cof', 'Кофе', 'cof'],
   ['vp', 'Фото', 'cam', 'Фототочки']
 ];
+const EXTRA_ICO = {
+  clk: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  chv: '<path d="m6 9 6 6 6-6"/>'
+};
+const CHEV_DOWN_SVG =
+  '<svg class="ck-chv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+
+function fltIconSvg(k) {
+  if (!k) return '';
+  if (EXTRA_ICO[k]) {
+    return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${EXTRA_ICO[k]}</svg>`;
+  }
+  return svgI(k, '');
+}
 
 let _PIDX = null;
 const _PIDX_BY_BASE = new Map();
@@ -90,6 +107,16 @@ let _sheetPopTimer = null;
 let _sheetStripActive = false;
 let _plFilter = 'all';
 let _plFilterCtx = '';
+let _lastWalletPublicBk = '';
+let _ckDoneOpen = false;
+const _ckAnimTimers = new Set();
+const _ckPending = new Set();
+let _sheetFoldAnim = null;
+let _sheetFoldPillTimer = null;
+let _sheetFoldDoneTimer = null;
+let _sheetInstantRaf1 = 0;
+let _sheetInstantRaf2 = 0;
+let _sheetInstantTimer = null;
 let _tabsIndRaf1 = 0;
 let _tabsIndRaf2 = 0;
 let _openTabsRaf = 0;
@@ -103,6 +130,72 @@ let _schJustUnpinnedEl = null;
 let _schRaf = 0;
 let _mobileSchReturn = null;
 let _schEventsBound = false;
+
+function cancelSheetInstantRafs() {
+  if (_sheetInstantRaf1) {
+    cancelAnimationFrame(_sheetInstantRaf1);
+    _sheetInstantRaf1 = 0;
+  }
+  if (_sheetInstantRaf2) {
+    cancelAnimationFrame(_sheetInstantRaf2);
+    _sheetInstantRaf2 = 0;
+  }
+  if (_sheetInstantTimer) {
+    clearTimeout(_sheetInstantTimer);
+    _sheetInstantTimer = null;
+  }
+}
+
+function clearSheetFoldStyles(sheet) {
+  if (!sheet) return;
+  sheet.style.transformOrigin = '';
+  sheet.style.transform = '';
+  sheet.style.opacity = '';
+  sheet.style.borderRadius = '';
+  sheet.style.pointerEvents = '';
+  sheet.style.willChange = '';
+}
+
+function cancelSheetFoldAnim() {
+  if (_sheetFoldPillTimer) {
+    clearTimeout(_sheetFoldPillTimer);
+    _sheetFoldPillTimer = null;
+  }
+  if (_sheetFoldDoneTimer) {
+    clearTimeout(_sheetFoldDoneTimer);
+    _sheetFoldDoneTimer = null;
+  }
+  cancelSheetInstantRafs();
+  const anim = _sheetFoldAnim;
+  _sheetFoldAnim = null;
+  if (anim) {
+    try {
+      anim.onfinish = null;
+      anim.oncancel = null;
+      anim.cancel();
+    } catch (e) {}
+  }
+  const sheet = $('#sheet');
+  if (sheet) {
+    sheet.style.transition = '';
+    clearSheetFoldStyles(sheet);
+  }
+}
+
+function schedCkTimer(fn, ms) {
+  const id = setTimeout(() => {
+    _ckAnimTimers.delete(id);
+    fn();
+  }, ms);
+  _ckAnimTimers.add(id);
+  return id;
+}
+
+function cancelChecklistAnims() {
+  for (const id of _ckAnimTimers) clearTimeout(id);
+  _ckAnimTimers.clear();
+  _ckPending.clear();
+}
 
 function clearScheduleRowClasses() {
   if (_schPinnedEl) {
@@ -141,10 +234,81 @@ function showMobileSchedulePill(ctx) {
   document.body.classList.add('sch-back-on');
 }
 
+function collapseSheetToSchedulePill(ctx) {
+  const sheet = $('#sheet');
+  if (RM() || !sheet || typeof sheet.animate !== 'function' || WIDE()) {
+    closeSheet({ keepSchedule: true, instant: RM() });
+    showMobileSchedulePill(ctx);
+    return;
+  }
+  if (_sheetFoldAnim) return;
+  cancelSheetFoldAnim();
+  cancelChecklistAnims();
+  const topEl = $('#top');
+  const topRect = topEl ? topEl.getBoundingClientRect() : null;
+  const sheetRect = sheet.getBoundingClientRect();
+  const targetTop = topRect && topRect.height > 0 ? topRect.bottom + 8 : (S.topH || 90) + 8;
+  const dy = Math.round(targetTop - sheetRect.top);
+  document.body.classList.remove('sheet-open');
+  sheet.style.transformOrigin = '50% 0%';
+  sheet.style.pointerEvents = 'none';
+  sheet.style.willChange = 'transform, opacity';
+  let anim;
+  try {
+    anim = sheet.animate(
+      [
+        {
+          transform: 'translate3d(0, 0, 0) scale(1, 1)',
+          opacity: 1,
+          borderRadius: '28px 28px 0 0'
+        },
+        {
+          transform: `translate3d(0, ${dy}px, 0) scale(0.92, 0.08)`,
+          opacity: 0,
+          borderRadius: '24px'
+        }
+      ],
+      {
+        duration: 260,
+        easing: 'cubic-bezier(.32, .72, 0, 1)',
+        fill: 'forwards'
+      }
+    );
+  } catch (e) {
+    clearSheetFoldStyles(sheet);
+    closeSheet({ keepSchedule: true });
+    showMobileSchedulePill(ctx);
+    return;
+  }
+  _sheetFoldAnim = anim;
+  let pillShown = false;
+  const revealPill = () => {
+    if (pillShown) return;
+    pillShown = true;
+    if (_mobileSchReturn === ctx) showMobileSchedulePill(ctx);
+  };
+  _sheetFoldPillTimer = setTimeout(() => {
+    _sheetFoldPillTimer = null;
+    if (_sheetFoldAnim !== anim) return;
+    revealPill();
+  }, 110);
+  let finished = false;
+  const finishFold = () => {
+    if (finished || _sheetFoldAnim !== anim) return;
+    finished = true;
+    revealPill();
+    closeSheet({ keepSchedule: true, instant: true, _fromFold: true });
+  };
+  anim.onfinish = finishFold;
+  _sheetFoldDoneTimer = setTimeout(finishFold, 320);
+}
+
 function handleExternalScheduleCleared() {
+  const wasFolding = Boolean(_sheetFoldAnim);
   clearScheduleRowClasses();
   hideMobileSchedulePill();
   _mobileSchReturn = null;
+  if (wasFolding) closeSheet({ keepSchedule: false, instant: true });
 }
 
 export function hasMobileScheduleReturn() {
@@ -152,23 +316,27 @@ export function hasMobileScheduleReturn() {
 }
 
 export function clearMobileScheduleReturn({ restoreBounds = false } = {}) {
+  const wasFolding = Boolean(_sheetFoldAnim);
   const dayKey = (_mobileSchReturn && _mobileSchReturn.dayKey) || '';
   _mobileSchReturn = null;
   hideMobileSchedulePill();
   clearScheduleRowClasses();
   clearScheduleHighlight({ silent: true });
+  if (wasFolding) closeSheet({ keepSchedule: false, instant: true });
   if (restoreBounds && S.DAY && dayKey === S.DAY) restoreViewBounds(dayKey);
 }
 
 export function dismissScheduleFocus() {
+  const wasFolding = Boolean(_sheetFoldAnim);
   const hasMob = Boolean(_mobileSchReturn);
   const hasHl = typeof hasActiveScheduleHighlight === 'function' && hasActiveScheduleHighlight();
-  if (!hasMob && !hasHl) return false;
+  if (!hasMob && !hasHl && !wasFolding) return false;
   const dayKey = (_mobileSchReturn && _mobileSchReturn.dayKey) || S.DAY || '';
   _mobileSchReturn = null;
   hideMobileSchedulePill();
   clearScheduleRowClasses();
   clearScheduleHighlight({ silent: true });
+  if (wasFolding) closeSheet({ keepSchedule: false, instant: true });
   if (S.DAY && dayKey === S.DAY) restoreViewBounds(dayKey);
   return true;
 }
@@ -278,6 +446,9 @@ function initScheduleSyncForBody(sbd) {
 export function syncScheduleMode() {
   const sheet = $('#sheet');
   const sbd = $('#sbody');
+  if (_sheetFoldAnim) {
+    closeSheet({ keepSchedule: !WIDE(), instant: true });
+  }
   if (!WIDE()) {
     const sheetOpen = Boolean(sheet && sheet.classList.contains('on'));
     if (sheetOpen) {
@@ -773,7 +944,7 @@ function bkBlock(ds) {
   const ns = ds.map(nD);
   const r = (D.BK || []).filter(x => ns.includes(nD(x[0])));
   return r.length
-    ? `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Брони и слоты</h4><small>⏳ забронировать заранее</small></div></div><div class="sd-bd">${r.map(x => `<div class="sr"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`).join('')}</div></div>`
+    ? `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Брони и слоты</h4><small>⏳ забронировать заранее</small></div></div><div class="sd-bd"><div class="ref-tbl">${r.map(x => `<div class="ref-row"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`).join('')}</div></div></div>`
     : '';
 }
 
@@ -1304,7 +1475,44 @@ function placeFilterCat(ic) {
 
 function clearPlacesFilterBar() {
   cancelFilterIndRafs();
+  _lastWalletPublicBk = '';
   document.querySelectorAll('#sheet > .pl-flt').forEach(el => el.remove());
+}
+
+function mountWalletFilterBar(sbd, publicBkHtml, { animate = true } = {}) {
+  if (!sbd || !S.SGUIDE || S.GTAB !== 'bk' || !isVaultUnlocked()) {
+    clearPlacesFilterBar();
+    return;
+  }
+  const items = typeof getWalletFilterItems === 'function' ? getWalletFilterItems(publicBkHtml) : [];
+  if (!Array.isArray(items) || items.length < 2) {
+    clearPlacesFilterBar();
+    return;
+  }
+  const sig = items.map(it => `${it.id}:${it.count ?? ''}`).join(',');
+  clearPlacesFilterBar();
+  const chipsHtml = items
+    .map((it, idx) => {
+      const active = Boolean(it.active);
+      const icoHtml = it.icon ? fltIconSvg(it.icon) : '';
+      const cntHtml = it.count != null && it.count !== '' ? `<i class="pl-fcnt">${escH(String(it.count))}</i>` : '';
+      return `<button type="button" class="pl-fchip${active ? ' on' : ''}" data-wflt="${escAttr(it.id)}" style="--fd:${idx * 34}ms" aria-pressed="${active ? 'true' : 'false'}">${icoHtml}<span>${escH(it.label)}</span>${cntHtml}</button>`;
+    })
+    .join('');
+  sbd.insertAdjacentHTML(
+    'beforebegin',
+    `<div class="pl-flt vw-flt${animate ? ' is-in' : ''}" data-sig="${escAttr(sig)}" role="toolbar" aria-label="Фильтр броней">${chipsHtml}<span class="pl-flt-ind" aria-hidden="true"></span></div>`
+  );
+  _openFltRaf = requestAnimationFrame(() => {
+    _openFltRaf = 0;
+    const flt = $('#sheet > .pl-flt.vw-flt');
+    if (!flt || !flt.isConnected) return;
+    syncFilterInd(flt, false);
+    const activeChip = flt.querySelector('.pl-fchip.on');
+    if (activeChip && flt.scrollWidth > flt.clientWidth + 1 && typeof activeChip.scrollIntoView === 'function') {
+      activeChip.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'auto' });
+    }
+  });
 }
 
 function applyPlacesFilter(sbd, cat, { animateInd = true } = {}) {
@@ -1704,6 +1912,10 @@ export function refreshChecklistView() {
   const sh = $('#sheet');
   const sbd = $('#sbody');
   if (!sh || !sbd || !sh.classList.contains('on') || !S.SGUIDE || S.GTAB !== 'chk') return;
+  if (_ckPending.size > 0) {
+    updateChecklistSyncPill();
+    return;
+  }
   const card = sbd.querySelector('.ck-card');
   const prevScroll = sbd.scrollTop;
   if (card) card.innerHTML = renderChecklistInnerHtml();
@@ -1720,14 +1932,15 @@ function renderChecklistInnerHtml() {
     if (isChkDone(row, st)) done.push(row);
     else todo.push(row);
   }
+  const pct = list.length ? Math.round((done.length / list.length) * 100) : 0;
   const rowHtml = (x, isDone) =>
-    `<label class="ckr${isDone ? ' ck-dn' : ''}" data-ck="${escAttr(x[0])}"><input type="checkbox"${isDone ? ' checked' : ''}><span class="ckb">${svgI('ok', '')}</span><span class="ckt"><span class="ckp">${escH(x[1])}</span><br>${lnk(x[2])}</span></label>`;
-  const todoHtml = todo.length ? `<div class="ck-grp">${todo.map(x => rowHtml(x, false)).join('')}</div>` : '';
+    `<label class="ckr${isDone ? ' ck-dn' : ''}" data-ck="${escAttr(x[0])}"><input type="checkbox"${isDone ? ' checked' : ''}><span class="ckb">${svgI('ok', '')}</span><span class="ckt"><span class="ckp">${escH(x[1])}</span><span class="ck-tx">${lnk(x[2])}</span></span></label>`;
+  const todoHtml = todo.length ? `<div class="hm-tbl ck-grp">${todo.map(x => rowHtml(x, false)).join('')}</div>` : '';
   const doneHtml = done.length
-    ? `<div class="ck-sep"><span>Выполнено · ${done.length}</span></div><div class="ck-grp">${done.map(x => rowHtml(x, true)).join('')}</div>`
+    ? `<div class="hm-tbl ck-done-box"><button type="button" class="ck-acc-btn" data-ck-done-tog="1" aria-expanded="${_ckDoneOpen ? 'true' : 'false'}">${svgI('ok', '')}<span class="ck-acc-lbl">Выполнено · ${done.length}</span>${CHEV_DOWN_SVG}</button><div class="ck-acc-body${_ckDoneOpen ? ' on' : ''}"><div class="ck-acc-clip">${done.map(x => rowHtml(x, true)).join('')}</div></div></div>`
     : '';
   const syncPill = renderSyncPillHtml();
-  return `<div class="ckbar"><span>Осталось: ${todo.length}</span><span class="ckbar-r">${syncPill}<b>${done.length} / ${list.length}</b></span></div>${todoHtml}${doneHtml}`;
+  return `<div class="sdh ck-hero"><div class="ck-htop"><div class="sdd">${svgI('chk', '')}</div><div class="sdt"><h4>Список дел перед поездкой</h4><small class="ck-sub">Осталось ${todo.length} · выполнено ${done.length} из ${list.length}</small></div><span class="ckbar-r">${syncPill}</span></div><div class="ck-pbar"><i style="width:${pct}%"></i></div></div><div class="sd-bd">${todoHtml}${doneHtml}</div>`;
 }
 
 function renderChecklistHtml() {
@@ -1735,6 +1948,8 @@ function renderChecklistHtml() {
 }
 
 export function renderGuide(opts = {}) {
+  cancelChecklistAnims();
+  const hadWalletFlt = Boolean($('#sheet > .pl-flt.vw-flt'));
   clearPlacesFilterBar();
   const sheet = $('#sheet');
   if (sheet) sheet.dataset.stab = 'guide';
@@ -1748,29 +1963,36 @@ export function renderGuide(opts = {}) {
   } else if (S.GTAB === 'ref') {
     h = D.GUIDE_SECS.map(
       g =>
-        `<div class="sd"><div class="sdh"><div class="sdd">${svgI(g.ic, '')}</div><div class="sdt"><h4>${g.t}</h4></div></div><div class="sd-bd">${g.rows.map(r => `<div class="sr"><b>${r[0]}</b><span>${lnk(r[1])}</span></div>`).join('')}</div></div>`
+        `<div class="sd"><div class="sdh"><div class="sdd">${svgI(g.ic, '')}</div><div class="sdt"><h4>${g.t}</h4></div></div><div class="sd-bd"><div class="ref-tbl">${g.rows.map(r => `<div class="ref-row"><b>${r[0]}</b><span>${lnk(r[1])}</span></div>`).join('')}</div></div></div>`
     ).join('');
   } else {
     const isEuro = !S.TRIP || S.TRIP.id === 'eurotour';
     const bkSub = isEuro ? '⏳ включая рестораны и виньетки' : '⏳ рестораны и билеты';
-    const publicBkHtml = `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Все брони и слоты</h4><small>${bkSub}</small></div></div><div class="sd-bd">${D.BK.map(x => `<div class="sr"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`).join('')}</div></div>`;
+    const publicBkHtml = `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Все брони и слоты</h4><small>${bkSub}</small></div></div><div class="sd-bd"><div class="ref-tbl">${D.BK.map(x => `<div class="ref-row"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`).join('')}</div></div></div>`;
     if (isVaultUnlocked()) {
       walletPublicBk = publicBkHtml;
-      h = renderWalletHtml(publicBkHtml);
+      _lastWalletPublicBk = publicBkHtml;
+      h = renderWalletHtml({ pendingBkHtml: publicBkHtml, externalFilters: true });
     } else {
+      _lastWalletPublicBk = '';
       h = publicBkHtml;
     }
   }
   const sbd = $('#sbody');
   if (sbd) {
     sbd.innerHTML = h;
-    if (walletPublicBk !== null) bindWalletEvents(sbd, walletPublicBk);
+    if (walletPublicBk !== null) {
+      bindWalletEvents(sbd, { pendingBkHtml: walletPublicBk, externalFilters: true });
+      mountWalletFilterBar(sbd, walletPublicBk, { animate: !hadWalletFlt });
+    }
     sbd.scrollTop = 0;
     animateSheetBody();
   }
 }
 
 export async function openGuide(t = 'chk') {
+  cancelSheetFoldAnim();
+  cancelChecklistAnims();
   clearPlacesFilterBar();
   restoreSheetStrip();
   hideMobileSchedulePill();
@@ -2049,6 +2271,8 @@ function restoreSheetStrip() {
 }
 
 export async function openSheet(i, tab, dk, opts = {}) {
+  cancelSheetFoldAnim();
+  cancelChecklistAnims();
   clearPlacesFilterBar();
   clearTimeout(_sheetPopTimer);
   _sheetPopTimer = null;
@@ -2134,6 +2358,24 @@ export async function openSheet(i, tab, dk, opts = {}) {
 
 export function closeSheet(opts = {}) {
   const keepSchedule = Boolean(opts && opts.keepSchedule);
+  const instant = Boolean(opts && opts.instant);
+  const fromFold = Boolean(opts && opts._fromFold);
+  const foldAnim = fromFold ? _sheetFoldAnim : null;
+  if (fromFold) {
+    if (_sheetFoldPillTimer) {
+      clearTimeout(_sheetFoldPillTimer);
+      _sheetFoldPillTimer = null;
+    }
+    if (_sheetFoldDoneTimer) {
+      clearTimeout(_sheetFoldDoneTimer);
+      _sheetFoldDoneTimer = null;
+    }
+    cancelSheetInstantRafs();
+    _sheetFoldAnim = null;
+  } else {
+    cancelSheetFoldAnim();
+  }
+  cancelChecklistAnims();
   cancelTabsIndRafs();
   clearPlacesFilterBar();
   restoreSheetStrip();
@@ -2156,10 +2398,38 @@ export function closeSheet(opts = {}) {
   S.SGUIDE = false;
   if (!sheet) return;
   delete sheet.dataset.stab;
-  sheet.style.transition = '';
-  sheet.style.transform = '';
-  sheet.classList.remove('on');
-  sheet.setAttribute('aria-hidden', 'true');
+  if (instant) {
+    sheet.style.transition = 'none';
+    sheet.classList.remove('on');
+    sheet.setAttribute('aria-hidden', 'true');
+    if (foldAnim) {
+      try {
+        foldAnim.onfinish = null;
+        foldAnim.oncancel = null;
+        foldAnim.cancel();
+      } catch (e) {}
+    }
+    clearSheetFoldStyles(sheet);
+    const clearInstantTrans = () => {
+      cancelSheetInstantRafs();
+      if (sheet.isConnected && !sheet.classList.contains('on')) {
+        sheet.style.transition = '';
+      }
+    };
+    _sheetInstantRaf1 = requestAnimationFrame(() => {
+      _sheetInstantRaf1 = 0;
+      _sheetInstantRaf2 = requestAnimationFrame(() => {
+        _sheetInstantRaf2 = 0;
+        clearInstantTrans();
+      });
+    });
+    _sheetInstantTimer = setTimeout(clearInstantTrans, 80);
+  } else {
+    sheet.style.transition = '';
+    clearSheetFoldStyles(sheet);
+    sheet.classList.remove('on');
+    sheet.setAttribute('aria-hidden', 'true');
+  }
 }
 
 export function initSheetEvents() {
@@ -2203,6 +2473,7 @@ export function initSheetEvents() {
     if (backGo) {
       backGo.onclick = () => {
         const ctx = _mobileSchReturn;
+        cancelSheetFoldAnim();
         hideMobileSchedulePill();
         _mobileSchReturn = null;
         if (!ctx) {
@@ -2301,7 +2572,7 @@ export function initSheetEvents() {
           return;
         }
         const fltEl = e.target && e.target.closest ? e.target.closest('.pl-flt') : null;
-        if (fltEl && fltEl.scrollWidth > fltEl.clientWidth + 1) {
+        if (fltEl) {
           drag = 0;
           return;
         }
@@ -2363,12 +2634,48 @@ export function initSheetEvents() {
       { passive: true }
     );
 
+    sheet.addEventListener(
+      'wheel',
+      e => {
+        if (e.ctrlKey) return;
+        const flt = e.target && e.target.closest ? e.target.closest('.pl-flt') : null;
+        if (!flt || flt.scrollWidth <= flt.clientWidth + 1) return;
+        if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+          e.preventDefault();
+          flt.scrollLeft += e.deltaY;
+        }
+      },
+      { passive: false }
+    );
+
     sheet.addEventListener('click', e => {
       const fltBtn = e.target.closest('.pl-fchip[data-pflt]');
-      if (!fltBtn) return;
-      e.stopPropagation();
-      applyPlacesFilter(sbd, fltBtn.dataset.pflt, { animateInd: true });
-      if (sbd.scrollTop > 0) sbd.scrollTop = 0;
+      if (fltBtn) {
+        e.stopPropagation();
+        applyPlacesFilter(sbd, fltBtn.dataset.pflt, { animateInd: true });
+        if (sbd.scrollTop > 0) sbd.scrollTop = 0;
+        return;
+      }
+      const wfltBtn = e.target.closest('.pl-fchip[data-wflt]');
+      if (wfltBtn) {
+        e.stopPropagation();
+        const flt = wfltBtn.closest('.pl-flt');
+        const nextId = wfltBtn.dataset.wflt;
+        const applied = applyWalletFilter(sbd, nextId, _lastWalletPublicBk);
+        const activeId = typeof applied === 'string' && applied ? applied : nextId;
+        if (flt) {
+          flt.querySelectorAll('.pl-fchip[data-wflt]').forEach(btn => {
+            const isOn = btn.dataset.wflt === activeId;
+            btn.classList.toggle('on', isOn);
+            btn.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+          });
+          syncFilterInd(flt, true);
+        }
+        if (typeof wfltBtn.scrollIntoView === 'function') {
+          wfltBtn.scrollIntoView({ inline: 'center', block: 'nearest', behavior: RM() ? 'auto' : 'smooth' });
+        }
+        if (sbd.scrollTop > 0) sbd.scrollTop = 0;
+      }
     });
 
     sbd.onclick = e => {
@@ -2413,20 +2720,77 @@ export function initSheetEvents() {
         triggerSyncNow();
         return;
       }
+      const doneTog = e.target.closest('[data-ck-done-tog]');
+      if (doneTog) {
+        e.stopPropagation();
+        _ckDoneOpen = !_ckDoneOpen;
+        doneTog.setAttribute('aria-expanded', _ckDoneOpen ? 'true' : 'false');
+        const box = doneTog.closest('.ck-done-box');
+        const accBody = box && box.querySelector('.ck-acc-body');
+        if (accBody) accBody.classList.toggle('on', _ckDoneOpen);
+        return;
+      }
       const ck = e.target.closest('[data-ck]');
       if (ck) {
         if (e.target.closest('a')) return;
         e.preventDefault();
         const id = ck.dataset.ck;
+        if (_ckPending.has(id)) return;
         const row = (D.CHECKLIST || []).find(x => x[0] === id);
         const defaultDone = Boolean(row && row[3]);
         const on = !ck.classList.contains('ck-dn');
         setChk(id, on, defaultDone);
-        const card = ck.closest('.sd');
-        const prevScroll = sbd.scrollTop;
-        if (card) card.innerHTML = renderChecklistInnerHtml();
-        else sbd.innerHTML = renderChecklistHtml();
-        sbd.scrollTop = prevScroll;
+        const card = ck.closest('.ck-card');
+        if (RM()) {
+          const prevScroll = sbd.scrollTop;
+          if (card) card.innerHTML = renderChecklistInnerHtml();
+          else sbd.innerHTML = renderChecklistHtml();
+          sbd.scrollTop = prevScroll;
+          return;
+        }
+        _ckPending.add(id);
+        ck.style.pointerEvents = 'none';
+        ck.classList.toggle('ck-dn', on);
+        ck.classList.add('ck-pop');
+        const inp = ck.querySelector('input');
+        if (inp) inp.checked = on;
+        const stNow = chkState();
+        const list = D.CHECKLIST || [];
+        let doneCnt = 0;
+        for (const r of list) if (isChkDone(r, stNow)) doneCnt++;
+        const todoCnt = list.length - doneCnt;
+        const pct = list.length ? Math.round((doneCnt / list.length) * 100) : 0;
+        if (card) {
+          const subEl = card.querySelector('.ck-sub');
+          if (subEl) subEl.textContent = `Осталось ${todoCnt} · выполнено ${doneCnt} из ${list.length}`;
+          const barFill = card.querySelector('.ck-pbar > i');
+          if (barFill) barFill.style.width = `${pct}%`;
+          const accLbl = card.querySelector('.ck-acc-lbl');
+          if (accLbl) accLbl.textContent = `Выполнено · ${doneCnt}`;
+        }
+        schedCkTimer(() => {
+          if (!ck.isConnected) return;
+          const h = ck.offsetHeight;
+          ck.style.height = `${h}px`;
+          ck.style.overflow = 'hidden';
+          ck.classList.add('ck-out');
+        }, 280);
+        schedCkTimer(() => {
+          if (!ck.isConnected) return;
+          ck.classList.add('ck-collapse');
+          ck.style.height = '0px';
+        }, 460);
+        schedCkTimer(() => {
+          _ckPending.delete(id);
+          if (_ckPending.size > 0) return;
+          const sh = $('#sheet');
+          if (!sh || !sh.classList.contains('on') || !S.SGUIDE || S.GTAB !== 'chk') return;
+          const curCard = sbd.querySelector('.ck-card');
+          const prevScroll = sbd.scrollTop;
+          if (curCard) curCard.innerHTML = renderChecklistInnerHtml();
+          else sbd.innerHTML = renderChecklistHtml();
+          sbd.scrollTop = prevScroll;
+        }, 680);
         return;
       }
       const cp = e.target.closest('[data-cpy]');
@@ -2540,8 +2904,7 @@ export function initSheetEvents() {
             cc
           };
           _mobileSchReturn = ctx;
-          closeSheet({ keepSchedule: true });
-          showMobileSchedulePill(ctx);
+          collapseSheetToSchedulePill(ctx);
         }
       }
     };

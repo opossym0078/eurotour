@@ -22,7 +22,9 @@ const VI = {
   paste: '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
   back: '<path d="m15 18-6-6 6-6"/>',
   bag: '<path d="M6 20h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2Z"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M8 20v2"/><path d="M16 20v2"/>',
-  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>'
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+  fit: '<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>',
+  min: '<path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/>'
 };
 
 function vIco(k, cls = 'ic') {
@@ -522,15 +524,17 @@ function ensureUnlockModal() {
     `<div class="vm-hdt"><h3 id="vmTitle">Брони и билеты</h3><p>Введите ключ доступа или вставьте ссылку</p></div>` +
     `<button type="button" class="x" id="vmClose" aria-label="Закрыть">${svgI('x', '')}</button>` +
     `</div>` +
+    `<div class="vm-bd">` +
     `<form class="vm-form" id="vmForm" novalidate>` +
     `<div class="vm-field">` +
     `<input id="vmInput" class="vm-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="XXXX-XXXX-... или ссылка #unlock=" aria-label="Ключ доступа">` +
     `<button type="button" class="vm-paste" id="vmPaste">${vIco('paste', '')}<span>Вставить</span></button>` +
     `</div>` +
     `<div class="vm-err" id="vmErr" role="alert" aria-live="polite"></div>` +
-    `<button type="submit" class="btn btn-primary vm-submit" id="vmSubmit">${vIco('unlock', '')}<span>Открыть</span></button>` +
+    `<button type="submit" class="btn btn-primary vm-submit" id="vmSubmit">${vIco('unlock', '')}<span>Открыть брони</span></button>` +
     `</form>` +
     `<div class="vm-foot">Ключ сохраняется локально — после ввода замок останется открытым</div>` +
+    `</div>` +
     `</div>`;
 
   document.body.appendChild(el);
@@ -546,6 +550,16 @@ function ensureUnlockModal() {
   const setErr = msg => {
     errEl.textContent = msg || '';
     errEl.classList.toggle('on', Boolean(msg));
+  };
+
+  const applyPastedText = raw => {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return false;
+    input.value = extractKey(trimmed) || trimmed;
+    setErr('');
+    submitBtn.focus();
+    showToast('Ключ вставлен', 2000);
+    return true;
   };
 
   const triggerShake = () => {
@@ -565,6 +579,18 @@ function ensureUnlockModal() {
     if (errEl.classList.contains('on')) setErr('');
   });
 
+  input.addEventListener('paste', e => {
+    const cd = e.clipboardData || window.clipboardData;
+    const raw = cd && typeof cd.getData === 'function' ? cd.getData('text') : '';
+    if (!raw || !raw.trim()) return;
+    const cleaned = extractKey(raw);
+    if (cleaned && cleaned !== raw) {
+      e.preventDefault();
+      input.value = cleaned;
+      setErr('');
+    }
+  });
+
   input.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -575,25 +601,55 @@ function ensureUnlockModal() {
 
   pasteBtn.addEventListener('click', async () => {
     setErr('');
-    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
-      input.focus();
-      showToast('Нажмите на поле и выберите «Вставить»', 2600);
+    let txt = '';
+    try {
+      if (window.EurotourApp && typeof window.EurotourApp.readClipboard === 'function') {
+        txt = String(window.EurotourApp.readClipboard() || '').trim();
+      }
+    } catch (e) {}
+
+    if (!txt && navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+      try {
+        txt = String((await navigator.clipboard.readText()) || '').trim();
+      } catch (e) {}
+    }
+
+    if (txt) {
+      applyPastedText(txt);
       return;
     }
-    try {
-      const txt = await navigator.clipboard.readText();
-      if (txt && txt.trim()) {
-        const cleaned = extractKey(txt);
-        input.value = cleaned || txt.trim();
-        input.focus();
-      } else {
-        input.focus();
-        showToast('Буфер обмена пуст', 2200);
+
+    let pasteEvtText = '';
+    const onPasteCapture = ev => {
+      const cd = ev.clipboardData || window.clipboardData;
+      if (cd && typeof cd.getData === 'function') {
+        pasteEvtText = String(cd.getData('text') || '').trim();
       }
-    } catch (e) {
-      input.focus();
-      showToast('Разрешите доступ к буферу или вставьте вручную', 2800);
+    };
+    input.addEventListener('paste', onPasteCapture, { capture: true, once: true });
+    const prevVal = String(input.value || '').trim();
+    input.focus();
+    input.select();
+    let pasted = '';
+    try {
+      const ok = document.execCommand('paste');
+      if (pasteEvtText) {
+        pasted = pasteEvtText;
+      } else if (ok) {
+        const curVal = String(input.value || '').trim();
+        if (curVal && curVal !== prevVal) pasted = curVal;
+      }
+    } catch (e) {}
+    input.removeEventListener('paste', onPasteCapture, { capture: true });
+
+    if (pasted) {
+      applyPastedText(pasted);
+      return;
     }
+
+    input.focus();
+    if (input.value) input.select();
+    showToast('Нажмите «Вставить» на клавиатуре', 2600);
   });
 
   form.addEventListener('submit', async e => {
@@ -627,7 +683,7 @@ function ensureUnlockModal() {
       input.select();
     } finally {
       submitBtn.disabled = false;
-      if (lbl) lbl.textContent = 'Открыть';
+      if (lbl) lbl.textContent = 'Открыть брони';
     }
   });
 
@@ -665,28 +721,75 @@ export function openUnlockModal() {
 // ─── Unified Wallet Renderer (inside #sheet) ──────────────────────────────────
 
 const WALLET_FILTERS = [
-  { id: 'all', label: 'Все' },
-  { id: 'flight', label: 'Перелёты' },
-  { id: 'transit', label: 'Поезда и авто' },
-  { id: 'stays', label: 'Жильё' },
-  { id: 'tickets', label: 'Билеты' },
-  { id: 'passports', label: 'Паспорта' },
-  { id: 'pending', label: 'План (⏳)' }
+  { id: 'all', label: 'Все', icon: '' },
+  { id: 'flight', label: 'Перелёты', icon: 'pln' },
+  { id: 'transit', label: 'Поезда и авто', icon: 'trn' },
+  { id: 'stays', label: 'Жильё', icon: 'bed' },
+  { id: 'tickets', label: 'Билеты', icon: 'tkt' },
+  { id: 'passports', label: 'Паспорта', icon: 'idc' },
+  { id: 'pending', label: 'План', icon: 'clk' }
 ];
+
+function extractPendingHtml(arg) {
+  if (typeof arg === 'string') return arg;
+  if (arg && typeof arg === 'object' && !Array.isArray(arg)) return String(arg.pendingBkHtml || '');
+  return '';
+}
+
+function countPendingRows(pendingBkHtml) {
+  const s = extractPendingHtml(pendingBkHtml).trim();
+  if (!s) return 0;
+  const m = s.match(/\bclass\s*=\s*["'][^"']*\b(?:ref-row|sr)\b[^"']*["']/g);
+  return m && m.length ? m.length : 1;
+}
 
 function normalizeWalletArgs(arg1, arg2) {
   if (arg1 && typeof arg1 === 'object' && !Array.isArray(arg1)) {
     return {
       pendingBkHtml: String(arg1.pendingBkHtml || ''),
       activeTab: typeof arg1.activeTab === 'string' ? arg1.activeTab : typeof arg2 === 'string' ? arg2 : null,
-      tripId: arg1.tripId || (S.TRIP && S.TRIP.id) || null
+      tripId: arg1.tripId || (S.TRIP && S.TRIP.id) || null,
+      externalFilters: arg1.externalFilters === true
     };
   }
   return {
     pendingBkHtml: String(arg1 || ''),
     activeTab: typeof arg2 === 'string' && arg2 ? arg2 : null,
-    tripId: (S.TRIP && S.TRIP.id) || null
+    tripId: (S.TRIP && S.TRIP.id) || null,
+    externalFilters: false
   };
+}
+
+export function getWalletFilterItems(pendingBkHtml = '') {
+  if (!_unlocked || !_data) return [];
+  const items = Array.isArray(_data.items) ? _data.items : [];
+  const stays = Array.isArray(_data.stays) ? _data.stays : [];
+  const passengers = Array.isArray(_data.passengers) ? _data.passengers : [];
+
+  const counts = {
+    all: items.length + stays.length,
+    flight: items.filter(it => it && it.cat === 'flight').length,
+    transit: items.filter(it => it && it.cat === 'train').length,
+    stays: stays.length,
+    tickets: items.filter(it => it && (it.cat === 'ticket' || it.cat === 'tour')).length,
+    passports: passengers.length,
+    pending: countPendingRows(pendingBkHtml)
+  };
+
+  const out = [];
+  for (const f of WALLET_FILTERS) {
+    const cnt = counts[f.id] || 0;
+    if (f.id !== 'all' && cnt <= 0) continue;
+    out.push({ id: f.id, label: f.label, icon: f.icon, count: cnt, active: false });
+  }
+
+  if (!out.some(x => x.id === _walletFilter)) {
+    _walletFilter = 'all';
+  }
+  for (const x of out) {
+    x.active = x.id === _walletFilter;
+  }
+  return out;
 }
 
 function getTodayIso() {
@@ -753,23 +856,33 @@ function renderNearestCard() {
     const it = nearest.obj;
     const hasQr = Array.isArray(it.qrs) && it.qrs.length > 0;
     const hasPages = Array.isArray(it.pages) && it.pages.length > 0;
+    const canOpen = hasViewerContent(it);
     const ctaLabel = hasQr ? 'QR и билет' : hasPages ? 'Открыть билет' : 'Открыть';
     const ctaIco = hasQr ? vIco('qr', '') : hasPages ? vIco('doc', '') : svgI('tkt', '');
     const dt = [it.date, it.time].filter(Boolean).join(' · ');
     const codeHtml = it.primaryCode ? renderCodeChip(it.primaryCode) : '';
-    const openBtn = hasViewerContent(it)
+    const openBtn = canOpen
       ? `<button type="button" class="btn btn-primary vw-next-btn" data-vault-open="${escAttr(it.id)}">${ctaIco}<span>${ctaLabel}</span></button>`
       : it.url
         ? `<a class="btn btn-primary vw-next-btn" href="${escAttr(it.url)}" target="_blank" rel="noopener">${svgI('lnk', '')}<span>Открыть</span></a>`
         : '';
+    const footHtml = codeHtml || openBtn ? `<div class="vw-bd vw-next-foot">${codeHtml}${openBtn}</div>` : '';
 
     return (
-      `<div class="vw-next">` +
-      `<div class="vw-next-top"><span class="vw-next-eyebrow">${vIco('clock', '')}Ближайшее событие</span>${dt ? `<span class="vw-next-dt">${escH(dt)}</span>` : ''}</div>` +
-      `<div class="vw-next-title">${escH(it.title)}</div>` +
-      (it.sub ? `<div class="vw-next-sub">${escH(it.sub)}</div>` : '') +
-      `<div class="vw-next-foot">${codeHtml}${openBtn}</div>` +
-      `</div>`
+      `<article class="vw-card vw-next${canOpen ? ' is-openable' : ''}"${canOpen ? ` data-vault-open-card="${escAttr(it.id)}"` : ''}>` +
+      `<div class="vw-hero">` +
+      `<div class="vw-htop vw-next-htop">` +
+      `<div class="vw-ico">${vIco('clock', '')}</div>` +
+      `<div class="vw-htxt">` +
+      `<div class="vw-next-eyebrow">Ближайшее событие</div>` +
+      `<h4>${escH(it.title)}</h4>` +
+      (it.sub ? `<small>${escH(it.sub)}</small>` : '') +
+      `</div>` +
+      (dt ? `<span class="vw-dt-pill">${escH(dt)}</span>` : '') +
+      `</div>` +
+      `</div>` +
+      footHtml +
+      `</article>`
     );
   }
 
@@ -779,13 +892,22 @@ function renderNearestCard() {
     ? `<a class="btn btn-primary vw-next-btn" href="${escAttr(st.url)}" target="_blank" rel="noopener">${svgI('lnk', '')}<span>${escH(prov)}</span></a>`
     : '';
   const codeHtml = st.code ? renderCodeChip({ label: st.codeLabel || 'Код', value: st.code }) : '';
+  const footHtml = codeHtml || urlBtn ? `<div class="vw-bd vw-next-foot">${codeHtml}${urlBtn}</div>` : '';
   return (
-    `<div class="vw-next">` +
-    `<div class="vw-next-top"><span class="vw-next-eyebrow">${vIco('clock', '')}Ближайшее событие</span><span class="vw-next-dt">${escH(st.dates || '')}</span></div>` +
-    `<div class="vw-next-title">${escH(st.name)}</div>` +
-    `<div class="vw-next-sub">${escH(st.city || '')}</div>` +
-    `<div class="vw-next-foot">${codeHtml}${urlBtn}</div>` +
-    `</div>`
+    `<article class="vw-card vw-next">` +
+    `<div class="vw-hero">` +
+    `<div class="vw-htop vw-next-htop">` +
+    `<div class="vw-ico">${vIco('clock', '')}</div>` +
+    `<div class="vw-htxt">` +
+    `<div class="vw-next-eyebrow">Ближайшее событие</div>` +
+    `<h4>${escH(st.name)}</h4>` +
+    (st.city ? `<small>${escH(st.city)}</small>` : '') +
+    `</div>` +
+    (st.dates ? `<span class="vw-dt-pill">${escH(st.dates)}</span>` : '') +
+    `</div>` +
+    `</div>` +
+    footHtml +
+    `</article>`
   );
 }
 
@@ -794,37 +916,61 @@ function renderItemCard(it) {
   const hasPages = Array.isArray(it.pages) && it.pages.length > 0;
   const canOpen = hasViewerContent(it);
   const dt = [it.date, it.time].filter(Boolean).join(' · ');
-  const badgeCls = /ожидается/i.test(it.badge || '') ? ' vw-badge-muted' : hasQr || hasPages ? ' vw-badge-ready' : '';
-  const badgeHtml = it.badge ? `<span class="vw-badge${badgeCls}">${escH(it.badge)}</span>` : '';
+
+  const badgeTxt = String(it.badge || '').trim();
+  const isMutedBadge = /ожидается|в плане|не\s+оплач/i.test(badgeTxt);
+  const isOkBadge = Boolean(
+    badgeTxt &&
+      !isMutedBadge &&
+      (hasQr || hasPages || /оплач|подтвержд|готов|билет|qr|pdf|ok|✓/i.test(badgeTxt))
+  );
+  const statusPillHtml = badgeTxt
+    ? `<span class="vw-pill-st${isOkBadge ? ' is-ok' : isMutedBadge ? ' is-muted' : ''}">${escH(badgeTxt)}</span>`
+    : '';
+
+  const dockBtns = [];
+  if (it.url) {
+    const extLbl = /tripster/i.test(it.url) ? 'Открыть на Tripster' : 'Открыть ссылку';
+    dockBtns.push(
+      `<a class="pl-dk${canOpen ? '' : ' is-pri'}" href="${escAttr(it.url)}" target="_blank" rel="noopener" title="${escAttr(extLbl)}" aria-label="${escAttr(extLbl)}">${svgI('lnk', '')}</a>`
+    );
+  }
+  if (canOpen) {
+    const openLbl = hasQr ? 'QR и билет' : hasPages ? 'Открыть билет' : 'Детали брони';
+    const openIco = hasQr ? vIco('qr', '') : hasPages ? vIco('doc', '') : svgI('tkt', '');
+    dockBtns.push(
+      `<button type="button" class="pl-dk is-pri" data-vault-open="${escAttr(it.id)}" title="${escAttr(openLbl)}" aria-label="${escAttr(openLbl)}">${openIco}</button>`
+    );
+  }
+  const dockHtml = dockBtns.length ? `<span class="pl-dock vw-dock">${dockBtns.join('')}</span>` : '';
+  const hmetaHtml = statusPillHtml || dockHtml ? `<div class="vw-hmeta">${statusPillHtml}${dockHtml}</div>` : '';
+
+  const subTrim = String(it.sub || '').trim();
+  const titleLow = String(it.title || '').trim().toLowerCase();
+  const subDistinct =
+    subTrim && subTrim.toLowerCase() !== titleLow && subTrim.toLowerCase() !== dt.toLowerCase();
+  const subHtml = subDistinct ? `<div class="vw-sub">${escH(subTrim)}</div>` : '';
+
   const warnTone = it.warnTone === 'warn' ? 'tone-warn' : 'tone-ok';
   const warnHtml = it.warn ? `<div class="vw-warn ${warnTone}">${escH(it.warn)}</div>` : '';
   const codes = Array.isArray(it.codes) && it.codes.length ? it.codes : it.primaryCode ? [it.primaryCode] : [];
   const codesHtml = codes.length ? `<div class="vw-codes">${codes.map(renderCodeChip).join('')}</div>` : '';
-
-  const openLbl = hasQr ? 'QR и билет' : hasPages ? 'Открыть билет' : 'Детали брони';
-  const openIco = hasQr ? vIco('qr', '') : hasPages ? vIco('doc', '') : svgI('tkt', '');
-  const openBtn = canOpen
-    ? `<button type="button" class="btn btn-primary vw-act-btn" data-vault-open="${escAttr(it.id)}">${openIco}<span>${openLbl}</span></button>`
-    : '';
-  const extLbl = it.url && /tripster/i.test(it.url) ? 'Tripster' : 'Открыть ссылку';
-  const extBtn = it.url
-    ? `<a class="btn ${openBtn ? 'btn-secondary' : 'btn-primary'} vw-act-btn" href="${escAttr(it.url)}" target="_blank" rel="noopener">${svgI('lnk', '')}<span>${extLbl}</span></a>`
-    : '';
-  const actsHtml = openBtn || extBtn ? `<div class="vw-acts">${openBtn}${extBtn}</div>` : '';
+  const bdInner = subHtml + warnHtml + codesHtml;
+  const bdHtml = bdInner ? `<div class="vw-bd">${bdInner}</div>` : '';
 
   return (
-    `<article class="vw-card" data-item-id="${escAttr(it.id)}">` +
-    `<div class="vw-card-hd">` +
+    `<article class="vw-card${canOpen ? ' is-openable' : ''}" data-item-id="${escAttr(it.id)}"${canOpen ? ` data-vault-open-card="${escAttr(it.id)}"` : ''}>` +
+    `<div class="vw-hero">` +
+    `<div class="vw-htop">` +
     `<div class="vw-ico">${svgI(itemIconKey(it), '')}</div>` +
-    `<div class="vw-card-meta">` +
-    `<div class="vw-dt-row"><span class="vw-dt">${escH(dt)}</span>${badgeHtml}</div>` +
+    `<div class="vw-htxt">` +
     `<h4>${escH(it.title)}</h4>` +
+    (dt ? `<small>${escH(dt)}</small>` : '') +
     `</div>` +
     `</div>` +
-    (it.sub ? `<div class="vw-sub">${escH(it.sub)}</div>` : '') +
-    warnHtml +
-    codesHtml +
-    actsHtml +
+    hmetaHtml +
+    `</div>` +
+    bdHtml +
     `</article>`
   );
 }
@@ -845,13 +991,35 @@ function renderStayCard(st) {
     : /booking/i.test(prov)
       ? 'Открыть на Booking'
       : `Открыть (${prov})`;
+  const staySub = [st.city, st.dates ? `${st.dates}${nightsStr}` : ''].filter(Boolean).join(' · ');
+
+  const dockBtns = [];
+  if (st.phone) {
+    dockBtns.push(
+      `<a class="pl-dk" href="tel:${escAttr(st.phone)}" title="Позвонить" aria-label="Позвонить">${vIco('phone', '')}</a>`
+    );
+  }
+  if (st.url) {
+    dockBtns.push(
+      `<a class="pl-dk is-pri" href="${escAttr(st.url)}" target="_blank" rel="noopener" title="${escAttr(provBtnLabel)}" aria-label="${escAttr(provBtnLabel)}">${svgI('lnk', '')}</a>`
+    );
+  }
+  const dockHtml = dockBtns.length ? `<span class="pl-dock vw-dock">${dockBtns.join('')}</span>` : '';
 
   const rows = [];
+  if (st.code) {
+    rows.push(
+      `<div class="vw-tbl-row">` +
+        `<span class="vw-tbl-lbl">${escH(st.codeLabel || 'Код')}</span>` +
+        `<div class="vw-tbl-val">${renderCodeChip({ value: st.code })}</div>` +
+        `</div>`
+    );
+  }
   if (st.address) {
     rows.push(
-      `<div class="vw-stay-row">` +
-        `<span class="vw-stay-lbl">Адрес</span>` +
-        `<div class="vw-stay-val">` +
+      `<div class="vw-tbl-row">` +
+        `<span class="vw-tbl-lbl">Адрес</span>` +
+        `<div class="vw-tbl-val">` +
         `<button type="button" class="vw-copy-inline" data-vault-copy="${escAttr(st.address)}" aria-label="Скопировать адрес">` +
         `<span>${escH(st.address)}</span>` +
         `<span class="vw-cp-ic">${vIco('copy', '')}</span><span class="vw-cp-ok">${svgI('ok', '')}</span>` +
@@ -861,39 +1029,39 @@ function renderStayCard(st) {
     );
   }
   if (st.checkin) {
-    rows.push(`<div class="vw-stay-row"><span class="vw-stay-lbl">Заезд</span><div class="vw-stay-val">${escH(st.checkin)}</div></div>`);
+    rows.push(
+      `<div class="vw-tbl-row"><span class="vw-tbl-lbl">Заезд</span><div class="vw-tbl-val">${escH(st.checkin)}</div></div>`
+    );
   }
   if (st.checkout) {
-    rows.push(`<div class="vw-stay-row"><span class="vw-stay-lbl">Выезд</span><div class="vw-stay-val">${escH(st.checkout)}</div></div>`);
+    rows.push(
+      `<div class="vw-tbl-row"><span class="vw-tbl-lbl">Выезд</span><div class="vw-tbl-val">${escH(st.checkout)}</div></div>`
+    );
   }
   if (st.host) {
-    rows.push(`<div class="vw-stay-row"><span class="vw-stay-lbl">Контакты</span><div class="vw-stay-val">${linkifySafe(st.host)}</div></div>`);
+    rows.push(
+      `<div class="vw-tbl-row"><span class="vw-tbl-lbl">Контакты</span><div class="vw-tbl-val">${linkifySafe(st.host)}</div></div>`
+    );
   }
 
-  const codeHtml = st.code ? `<div class="vw-codes">${renderCodeChip({ label: st.codeLabel || 'Код', value: st.code })}</div>` : '';
+  const tblHtml = rows.length ? `<div class="vw-tbl">${rows.join('')}</div>` : '';
   const noteHtml = st.note ? `<div class="vw-note">${escH(st.note)}</div>` : '';
-
-  const openBtn = st.url
-    ? `<a class="btn btn-primary vw-act-btn" href="${escAttr(st.url)}" target="_blank" rel="noopener">${svgI('lnk', '')}<span>${escH(provBtnLabel)}</span></a>`
-    : '';
-  const telBtn = st.phone
-    ? `<a class="btn btn-secondary vw-act-btn vw-tel-btn" href="tel:${escAttr(st.phone)}">${vIco('phone', '')}<span>Позвонить</span></a>`
-    : '';
-  const actsHtml = openBtn || telBtn ? `<div class="vw-acts">${openBtn}${telBtn}</div>` : '';
+  const bdInner = tblHtml + noteHtml;
+  const bdHtml = bdInner ? `<div class="vw-bd">${bdInner}</div>` : '';
 
   return (
     `<article class="vw-card vw-stay" data-stay-id="${escAttr(st.id || '')}">` +
-    `<div class="vw-card-hd">` +
+    `<div class="vw-hero">` +
+    `<div class="vw-htop">` +
     `<div class="vw-ico">${svgI('bed', '')}</div>` +
-    `<div class="vw-card-meta">` +
-    `<div class="vw-dt-row"><span class="vw-dt">${escH(st.city || '')} · ${escH(st.dates || '')}${escH(nightsStr)}</span><span class="vw-badge vw-badge-ready">${escH(prov)}</span></div>` +
+    `<div class="vw-htxt">` +
     `<h4>${escH(st.name || '')}</h4>` +
+    (staySub ? `<small>${escH(staySub)}</small>` : '') +
     `</div>` +
     `</div>` +
-    codeHtml +
-    (rows.length ? `<div class="vw-stay-rows">${rows.join('')}</div>` : '') +
-    noteHtml +
-    actsHtml +
+    `<div class="vw-hmeta"><span class="vw-pill-st is-ok">${escH(prov)}</span>${dockHtml}</div>` +
+    `</div>` +
+    bdHtml +
     `</article>`
   );
 }
@@ -920,11 +1088,13 @@ function renderPassportsView() {
         }
       }
 
+      const isOdd = chips.length % 2 === 1;
       const chipsHtml = chips
-        .map(c => {
+        .map((c, idx) => {
           const disp = c.display || c.value;
+          const spanCls = isOdd && idx === chips.length - 1 ? ' vw-pass-span' : '';
           return (
-            `<button type="button" class="vw-pass-field" data-vault-copy="${escAttr(c.value)}" aria-label="Скопировать ${escAttr(c.label)}">` +
+            `<button type="button" class="vw-pass-field${spanCls}" data-vault-copy="${escAttr(c.value)}" aria-label="Скопировать ${escAttr(c.label)}">` +
             `<span class="vw-pf-lbl">${escH(c.label)}</span>` +
             `<span class="vw-pf-val"><code>${escH(disp)}</code><span class="vw-cp-ic">${vIco('copy', '')}</span><span class="vw-cp-ok">${svgI('ok', '')}</span></span>` +
             `</button>`
@@ -934,15 +1104,19 @@ function renderPassportsView() {
 
       return (
         `<article class="vw-card vw-pass">` +
-        `<div class="vw-card-hd">` +
+        `<div class="vw-hero">` +
+        `<div class="vw-htop">` +
         `<div class="vw-ico">${svgI('idc', '')}</div>` +
-        `<div class="vw-card-meta">` +
-        `<div class="vw-dt-row"><span class="vw-dt">${escH(p.name || '')}</span></div>` +
+        `<div class="vw-htxt">` +
         `<h4>${escH(p.ru || p.name || '')}</h4>` +
+        (p.name && p.ru ? `<small>${escH(p.name)}</small>` : '') +
         `</div>` +
         `</div>` +
+        `</div>` +
+        `<div class="vw-bd">` +
         `<div class="vw-pass-grid">${chipsHtml}</div>` +
         (p.note ? `<div class="vw-note vw-bag-note">${vIco('bag', '')}<span>${escH(p.note)}</span></div>` : '') +
+        `</div>` +
         `</article>`
       );
     })
@@ -955,13 +1129,16 @@ function renderPassportsView() {
       const bagDetail = (fl.details || []).find(d => Array.isArray(d) && /багаж/i.test(d[0]));
       const txt = bagDetail ? bagDetail[1] : fl.warn || '';
       if (!txt) return '';
-      return `<div class="vw-stay-row"><span class="vw-stay-lbl">${escH(fl.chip || fl.title)}</span><div class="vw-stay-val">${escH(txt)}</div></div>`;
+      return `<div class="vw-tbl-row"><span class="vw-tbl-lbl">${escH(fl.chip || fl.title)}</span><div class="vw-tbl-val">${escH(txt)}</div></div>`;
     })
     .filter(Boolean)
     .join('');
 
   const bagCard = bagRows
-    ? `<article class="vw-card vw-bag-sum"><div class="vw-card-hd"><div class="vw-ico">${vIco('bag', '')}</div><div class="vw-card-meta"><h4>Сводка по багажу</h4></div></div><div class="vw-stay-rows">${bagRows}</div></article>`
+    ? `<article class="vw-card vw-bag-sum">` +
+      `<div class="vw-hero"><div class="vw-htop"><div class="vw-ico">${vIco('bag', '')}</div><div class="vw-htxt"><h4>Сводка по багажу</h4><small>Нормы провоза по перелётам</small></div></div></div>` +
+      `<div class="vw-bd"><div class="vw-tbl">${bagRows}</div></div>` +
+      `</article>`
     : '';
 
   return cards + bagCard;
@@ -1005,6 +1182,38 @@ function renderWalletBody(filter, pendingBkHtml) {
   return html;
 }
 
+export function applyWalletFilter(rootEl, filterId, pendingBkHtml = '') {
+  if (!_unlocked || !_data) return 'all';
+  const vw =
+    rootEl && rootEl.classList && rootEl.classList.contains('vw-root')
+      ? rootEl
+      : rootEl && typeof rootEl.querySelector === 'function'
+        ? rootEl.querySelector('.vw-root')
+        : null;
+  const bodyEl =
+    rootEl && rootEl.classList && rootEl.classList.contains('vw-body')
+      ? rootEl
+      : (vw && vw.querySelector('.vw-body')) ||
+        (rootEl && typeof rootEl.querySelector === 'function' ? rootEl.querySelector('.vw-body') : null);
+  const pendingStr = extractPendingHtml(pendingBkHtml) || (vw && vw._pendingBkHtml) || '';
+  const available = getWalletFilterItems(pendingStr);
+  const next = available.some(f => f.id === filterId) ? filterId : 'all';
+  _walletFilter = next;
+
+  const pillsEl = vw ? vw.querySelector('.vw-pills') : null;
+  if (pillsEl) {
+    pillsEl.querySelectorAll('[data-vw-filter]').forEach(btn => {
+      const on = btn.dataset.vwFilter === next;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  if (bodyEl) {
+    bodyEl.innerHTML = renderWalletBody(_walletFilter, pendingStr);
+  }
+  return _walletFilter;
+}
+
 export function renderWalletHtml(pendingBkHtmlOrOpts = '', initialFilter = null) {
   if (!_unlocked || !_data) {
     const args = normalizeWalletArgs(pendingBkHtmlOrOpts, initialFilter);
@@ -1015,14 +1224,19 @@ export function renderWalletHtml(pendingBkHtmlOrOpts = '', initialFilter = null)
     _walletFilter = args.activeTab;
   }
 
-  const pillsHtml = WALLET_FILTERS.map(
-    f =>
-      `<button type="button" class="vw-pill${f.id === _walletFilter ? ' on' : ''}" data-vw-filter="${f.id}" aria-pressed="${f.id === _walletFilter ? 'true' : 'false'}">${escH(f.label)}</button>`
-  ).join('');
+  const filterItems = getWalletFilterItems(args.pendingBkHtml);
+  const pillsHtml = args.externalFilters
+    ? ''
+    : `<div class="vw-pills" role="tablist" aria-label="Разделы кошелька">${filterItems
+        .map(
+          f =>
+            `<button type="button" class="vw-pill${f.active ? ' on' : ''}" data-vw-filter="${f.id}" aria-pressed="${f.active ? 'true' : 'false'}">${escH(f.label)}</button>`
+        )
+        .join('')}</div>`;
 
   return (
-    `<div class="vw-root">` +
-    `<div class="vw-pills" role="tablist" aria-label="Разделы кошелька">${pillsHtml}</div>` +
+    `<div class="vw-root${args.externalFilters ? ' vw-ext-flt' : ''}">` +
+    pillsHtml +
     `<div class="vw-body">${renderWalletBody(_walletFilter, args.pendingBkHtml)}</div>` +
     `</div>`
   );
@@ -1040,12 +1254,14 @@ function flashCopied(btn) {
 export function bindWalletEvents(rootEl, pendingBkHtmlOrOpts = '') {
   if (!rootEl || !_unlocked || !_data) return;
   const vw = rootEl.querySelector('.vw-root');
-  if (!vw || vw.dataset.vwBound === '1') return;
-  vw.dataset.vwBound = '1';
+  if (!vw) return;
 
   const args = normalizeWalletArgs(pendingBkHtmlOrOpts);
+  vw._pendingBkHtml = args.pendingBkHtml;
+  if (vw.dataset.vwBound === '1') return;
+  vw.dataset.vwBound = '1';
+
   const pillsEl = vw.querySelector('.vw-pills');
-  const bodyEl = vw.querySelector('.vw-body');
 
   // Keep horizontal scrolling on filter pills from triggering #sbody tab swipe
   if (pillsEl) {
@@ -1061,17 +1277,7 @@ export function bindWalletEvents(rootEl, pendingBkHtmlOrOpts = '') {
       e.stopPropagation();
       const next = filterBtn.dataset.vwFilter;
       if (!next || next === _walletFilter) return;
-      _walletFilter = next;
-      if (pillsEl) {
-        pillsEl.querySelectorAll('[data-vw-filter]').forEach(btn => {
-          const on = btn.dataset.vwFilter === next;
-          btn.classList.toggle('on', on);
-          btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-        });
-      }
-      if (bodyEl) {
-        bodyEl.innerHTML = renderWalletBody(_walletFilter, args.pendingBkHtml);
-      }
+      applyWalletFilter(vw, next, vw._pendingBkHtml);
       return;
     }
 
@@ -1090,6 +1296,15 @@ export function bindWalletEvents(rootEl, pendingBkHtmlOrOpts = '') {
         copyText(val);
         flashCopied(copyBtn);
       }
+      return;
+    }
+
+    if (!e.target.closest('a, button, [data-vault-copy]')) {
+      const card = e.target.closest('[data-vault-open-card]');
+      if (card && card.dataset.vaultOpenCard) {
+        e.stopPropagation();
+        openTicketViewer(card.dataset.vaultOpenCard);
+      }
     }
   });
 }
@@ -1100,6 +1315,21 @@ const ZOOM_LEVELS = [1, 1.5, 2.2];
 
 function syncBodyVaultOpen() {
   document.body.classList.toggle('vault-open', _viewerOpen || _modalOpen);
+}
+
+function setViewerFullscreen(on) {
+  const next = Boolean(on);
+  if (_viewerState) _viewerState.fs = next;
+  const el = $('#vaultViewer');
+  if (!el) return;
+  el.classList.toggle('vv-fs', next);
+  const fsBtn = el.querySelector('[data-vv-fs]');
+  if (fsBtn) {
+    fsBtn.setAttribute('aria-pressed', next ? 'true' : 'false');
+    fsBtn.setAttribute('aria-label', next ? 'Свернуть из полного экрана' : 'На весь экран');
+    fsBtn.setAttribute('title', next ? 'Свернуть' : 'На весь экран');
+    fsBtn.innerHTML = vIco(next ? 'min' : 'fit', '');
+  }
 }
 
 function ensureViewerEl() {
@@ -1114,26 +1344,47 @@ function ensureViewerEl() {
   el.setAttribute('aria-labelledby', 'vvTitle');
   el.setAttribute('aria-hidden', 'true');
   el.innerHTML =
+    `<div class="vv-panel">` +
     `<div class="vv-hd">` +
-    `<button type="button" class="vv-back" id="vvClose" aria-label="Закрыть">${vIco('back', '')}</button>` +
+    `<div class="pl-dock vv-hd-dock">` +
+    `<button type="button" class="pl-dk vv-back" id="vvClose" aria-label="Закрыть">` +
+    `<span class="vv-ic-mob">${vIco('back', '')}</span>` +
+    `<span class="vv-ic-desk">${svgI('x', '')}</span>` +
+    `</button>` +
+    `</div>` +
     `<div class="vv-hdt"><h3 id="vvTitle"></h3><div class="vv-sub" id="vvSub"></div></div>` +
-    `<a class="vv-ext" id="vvExt" target="_blank" rel="noopener" hidden aria-label="Открыть ссылку">${svgI('lnk', '')}</a>` +
+    `<div class="pl-dock vv-hd-dock" id="vvExtDock" hidden>` +
+    `<a class="pl-dk vv-ext" id="vvExt" target="_blank" rel="noopener" hidden title="Открыть ссылку" aria-label="Открыть ссылку">${svgI('lnk', '')}</a>` +
+    `</div>` +
     `</div>` +
     `<div class="vv-tabs" id="vvTabs" hidden></div>` +
-    `<div class="vv-body" id="vvBody"></div>`;
+    `<div class="vv-body" id="vvBody"></div>` +
+    `</div>`;
 
   document.body.appendChild(el);
 
   el.querySelector('#vvClose').addEventListener('click', () => closeTicketViewer());
 
   el.addEventListener('click', e => {
+    if (e.target === el) {
+      closeTicketViewer();
+      return;
+    }
+
     const tabBtn = e.target.closest('[data-vv-tab]');
     if (tabBtn && _viewerState) {
       const t = tabBtn.dataset.vvTab;
       if (t && t !== _viewerState.tab) {
+        if (t !== 'pages' && _viewerState.fs) setViewerFullscreen(false);
         _viewerState.tab = t;
         renderViewerContent();
       }
+      return;
+    }
+
+    const fsBtn = e.target.closest('[data-vv-fs]');
+    if (fsBtn && _viewerState) {
+      setViewerFullscreen(!_viewerState.fs);
       return;
     }
 
@@ -1455,10 +1706,16 @@ function renderPdfPagesPane(item, pageIdx, zoom, token) {
           .join('')}</div>`
       : '';
 
+  const isFs = Boolean(_viewerState && _viewerState.fs);
+  const fsBtn =
+    `<button type="button" class="vv-fs-btn" data-vv-fs="1" aria-pressed="${isFs ? 'true' : 'false'}" ` +
+    `aria-label="${isFs ? 'Свернуть из полного экрана' : 'На весь экран'}" ` +
+    `title="${isFs ? 'Свернуть' : 'На весь экран'}">${vIco(isFs ? 'min' : 'fit', '')}</button>`;
+
   const html =
     `<div class="vv-pdf-wrap">` +
     `<div class="vv-pdf-bar">` +
-    `<div class="vv-pdf-bar-row">${navHtml}<div class="vv-zoom-grp" role="group" aria-label="Масштаб">${zoomBtns}</div></div>` +
+    `<div class="vv-pdf-bar-row">${navHtml}<div class="vv-pdf-tools"><div class="vv-zoom-grp" role="group" aria-label="Масштаб">${zoomBtns}</div>${fsBtn}</div></div>` +
     quickPills +
     `</div>` +
     `<div class="vv-pdf-stage${zoom > 1 ? ' zoomed' : ''}" id="vvPdfStage">` +
@@ -1513,6 +1770,7 @@ function renderViewerContent() {
 
   const titleEl = el.querySelector('#vvTitle');
   const subEl = el.querySelector('#vvSub');
+  const extDockEl = el.querySelector('#vvExtDock');
   const extEl = el.querySelector('#vvExt');
   const tabsEl = el.querySelector('#vvTabs');
   const bodyEl = el.querySelector('#vvBody');
@@ -1523,8 +1781,10 @@ function renderViewerContent() {
     if (item.url) {
       extEl.href = item.url;
       extEl.hidden = false;
+      if (extDockEl) extDockEl.hidden = false;
     } else {
       extEl.hidden = true;
+      if (extDockEl) extDockEl.hidden = true;
     }
   }
 
@@ -1575,9 +1835,11 @@ export function openTicketViewer(itemId) {
     tab: !hasQrs && !hasDetails && hasPages ? 'pages' : 'details',
     qrIdx: 0,
     pageIdx: 0,
-    zoom: 1
+    zoom: 1,
+    fs: false
   };
   _viewerOpen = true;
+  el.classList.remove('vv-fs');
   el.classList.add('on');
   el.setAttribute('aria-hidden', 'false');
   syncBodyVaultOpen();
@@ -1590,14 +1852,20 @@ function closeTicketViewer() {
   _viewerOpen = false;
   _viewerState = null;
   ++_viewerToken;
-  el.classList.remove('on');
+  el.classList.remove('on', 'vv-fs');
   el.setAttribute('aria-hidden', 'true');
   syncBodyVaultOpen();
   return true;
 }
 
 export function closeVaultOverlay() {
-  if (_viewerOpen) return closeTicketViewer();
+  if (_viewerOpen) {
+    if (_viewerState && _viewerState.fs) {
+      setViewerFullscreen(false);
+      return true;
+    }
+    return closeTicketViewer();
+  }
   if (_modalOpen) return closeUnlockModal();
   return false;
 }

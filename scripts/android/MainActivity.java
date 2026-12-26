@@ -2,6 +2,8 @@ package eu.route.alps;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -45,6 +47,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
@@ -122,6 +126,32 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String loadPref(String k) {
             if (k == null) return "";
             return getSharedPreferences("eurotour_state", MODE_PRIVATE).getString(k, "");
+        }
+        @JavascriptInterface public String readClipboard() {
+            if (isFinishing() || isDestroyed()) return "";
+            final String[] result = { "" };
+            final CountDownLatch latch = new CountDownLatch(1);
+            try {
+                runOnUiThread(() -> {
+                    try {
+                        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        if (cm != null && cm.hasPrimaryClip()) {
+                            ClipData clip = cm.getPrimaryClip();
+                            if (clip != null && clip.getItemCount() > 0) {
+                                CharSequence txt = clip.getItemAt(0).coerceToText(MainActivity.this);
+                                if (txt != null) result[0] = txt.toString();
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        latch.countDown();
+                    }
+                });
+                latch.await(400L, TimeUnit.MILLISECONDS);
+            } catch (Throwable ignored) {
+                return "";
+            }
+            return result[0] != null ? result[0] : "";
         }
         @JavascriptInterface public String getPendingUpdate() {
             return buildPendingUpdateJson();
