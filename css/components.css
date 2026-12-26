@@ -2636,6 +2636,167 @@ html[data-theme=dark] .sd-logpill {
   display: block;
 }
 
+/* Multi-day base schedule sticky collapsed-days tray (.sd-passed-dock) */
+.sd-passed-dock {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  height: 0;
+  overflow: visible;
+  margin: 0;
+  padding: 0;
+  pointer-events: none;
+}
+.sd-passed-dock[hidden] {
+  display: none;
+}
+.sd-passed-dock + .sd {
+  margin-top: 0;
+}
+#sbody.has-day-dock .sd > .sdh {
+  top: var(--sd-dock-h, 0px);
+}
+#sbody.has-day-dock .sd.sd-passed > .sdh {
+  visibility: hidden;
+  pointer-events: none;
+}
+.sd-passed-dock-in {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 0 6px;
+  pointer-events: auto;
+  background: linear-gradient(
+    to bottom,
+    #f9f7f5 0%,
+    #f9f7f5 calc(100% - 6px),
+    rgba(249, 247, 245, 0) 100%
+  );
+  transition: opacity .18s ease, translate .18s ease;
+}
+html[data-theme=dark] .sd-passed-dock-in {
+  background: linear-gradient(
+    to bottom,
+    #1f1c1a 0%,
+    #1f1c1a calc(100% - 6px),
+    rgba(31, 28, 26, 0) 100%
+  );
+}
+.sd-passed-dock-in.is-leaving {
+  opacity: 0;
+  translate: 0 -4px;
+  pointer-events: none;
+}
+.sd-passed-hd {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background-color: #f6f3f1;
+  background-image: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-500) 17%, transparent) 0%, var(--lg-tint) 48%, transparent 100%);
+  box-shadow: 0 3px 10px rgba(32, 24, 20, .07), 0 1px 2px rgba(32, 24, 20, .04);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color .15s ease, transform .14s cubic-bezier(.2, 0, 0, 1);
+}
+html[data-theme=dark] .sd-passed-hd {
+  background-color: #272321;
+  background-image: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-500) 22%, transparent) 0%, var(--lg-tint) 48%, transparent 100%);
+  border-color: var(--lg-border);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .30);
+}
+.sd-passed-hd.is-today {
+  border-color: color-mix(in srgb, var(--color-accent-500) 42%, var(--line));
+}
+.sd-passed-hd:hover {
+  border-color: color-mix(in srgb, var(--color-accent-500) 42%, var(--line));
+}
+html[data-theme=dark] .sd-passed-hd:hover {
+  border-color: color-mix(in srgb, var(--color-accent-500) 48%, var(--lg-border));
+}
+.sd-passed-hd:active {
+  transform: scale(.988);
+}
+.sd-passed-hd .sdt small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sd-passed-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+.sd-passed-chips::-webkit-scrollbar {
+  display: none;
+}
+.sd-pchip {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--color-accent-500) 26%, var(--line));
+  background-color: #f6f3f1;
+  background-image: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-500) 14%, transparent) 0%, var(--lg-tint) 60%, transparent 100%);
+  color: var(--color-accent-700);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  font-family: var(--font-heading);
+  line-height: 1;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color .15s ease, background-color .15s ease, transform .14s cubic-bezier(.2, 0, 0, 1);
+}
+html[data-theme=dark] .sd-pchip {
+  background-color: #272321;
+  background-image: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-500) 20%, transparent) 0%, var(--lg-tint) 60%, transparent 100%);
+  border-color: color-mix(in srgb, var(--color-accent-500) 34%, var(--lg-border));
+  color: var(--btn-txt-dark);
+}
+.sd-pchip b {
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.sd-pchip small {
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  opacity: .78;
+}
+.sd-pchip:hover {
+  border-color: color-mix(in srgb, var(--color-accent-500) 48%, var(--line));
+}
+.sd-pchip:active {
+  transform: scale(.95);
+}
+.sd-pchip.is-today {
+  background-color: var(--color-accent-500);
+  background-image: none;
+  border-color: transparent;
+  color: #fff;
+}
+html[data-theme=dark][data-ctry=hu] .sd-pchip.is-today,
+html[data-theme=dark] [data-ctry=hu] .sd-pchip.is-today {
+  color: #141210;
+}
+
 /* Home / Accommodation H1 hero, IO tiles & details table */
 .sdh.sdh-home {
   display: flex;
@@ -4130,8 +4291,16 @@ html[data-theme=dark] #schBack .schb-x:hover {
     from { opacity: 0; translate: 0 10px; }
     to { opacity: 1; translate: 0 0; }
   }
-  @keyframes fltRowIn {
-    from { opacity: 0; translate: 0 14px; }
+  @keyframes sh-line-in {
+    from { opacity: 0; translate: 0 12px; }
+    to { opacity: 1; translate: 0 0; }
+  }
+  @keyframes sd-dock-in {
+    from { opacity: .72; translate: 0 -3px; }
+    to { opacity: 1; translate: 0 0; }
+  }
+  @keyframes sd-chips-in {
+    from { opacity: 0; translate: 0 -6px; }
     to { opacity: 1; translate: 0 0; }
   }
   @keyframes rip {
@@ -4157,8 +4326,14 @@ html[data-theme=dark] #schBack .schb-x:hover {
   .pl-flt.is-in .pl-fchip {
     animation: fltIn .30s cubic-bezier(.22, 1, .36, 1) var(--fd, 0ms) both;
   }
-  .flt-row-in {
-    animation: fltRowIn .36s cubic-bezier(.22, 1, .36, 1) var(--fd, 0ms) both;
+  .sh-stagger {
+    animation: sh-line-in .40s cubic-bezier(.22, 1, .36, 1) var(--sh-d, 0ms) both;
+  }
+  .sd-passed-hd.is-new {
+    animation: sd-dock-in .22s cubic-bezier(.22, 1, .36, 1) both;
+  }
+  .sd-passed-chips.is-new {
+    animation: sd-chips-in .22s cubic-bezier(.22, 1, .36, 1) both;
   }
   #schBack.on { animation: schb-in .30s cubic-bezier(.22, 1, .36, 1) both; }
   .card2.an { animation: cin .34s cubic-bezier(.2, 0, 0, 1) both; }
@@ -4321,9 +4496,11 @@ html[data-theme=dark] #schBack .schb-x:hover {
   #schBack.on,
   .ckr.ck-pop .ckb,
   .pl-flt.is-in .pl-fchip,
-  .flt-row-in,
+  .sh-stagger,
+  .sd-passed-hd.is-new,
+  .sd-passed-chips.is-new,
   .sbody > .an { animation: none; }
-  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .dtc, .act-dk, .elv-back, .elv-modes, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .tabs-ind, .pl-flt-ind, .pl-fchip, .pl, .pl-dk, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-cpill, .sr-cpill svg, .sr-t .pc, .chk[data-sp], #schBack .schb-go, #schBack .schb-x, .ck-sync, .ck-pbar > i, .ckr, .ckr.ck-out, .ckr.ck-collapse, .ckb, .ckb svg, .ckt, .ck-acc-btn, .ck-acc-btn .ck-chv, .ck-acc-body { transition: none; }
+  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .dtc, .act-dk, .elv-back, .elv-modes, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .tabs-ind, .pl-flt-ind, .pl-fchip, .pl, .pl-dk, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-cpill, .sr-cpill svg, .sr-t .pc, .chk[data-sp], #schBack .schb-go, #schBack .schb-x, .ck-sync, .ck-pbar > i, .ckr, .ckr.ck-out, .ckr.ck-collapse, .ckb, .ckb svg, .ckt, .ck-acc-btn, .ck-acc-btn .ck-chv, .ck-acc-body, .sd-passed-dock-in, .sd-passed-hd, .sd-pchip { transition: none; }
 }
 
 @media (prefers-reduced-transparency: reduce) {

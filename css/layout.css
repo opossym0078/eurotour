@@ -659,6 +659,8 @@ html[data-theme=dark] .ov-slot > .ov-star-num {
   align-items: center;
   gap: 10px;
   width: 100%;
+  flex: 0 0 auto;
+  box-sizing: border-box;
   overflow: hidden;
 }
 #cards > .card2.dm-card > .chd > .num,
@@ -733,6 +735,12 @@ html[data-theme=dark] #cards > .card2.dm-day-front {
 #cards > .card2.dm-day-front.on {
   opacity: 1;
   transform: translate3d(0, 0, 0) scale(1);
+}
+#cards > .card2.dm-day-front.dm-closing {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0) scale(.97);
+  transition: transform .20s cubic-bezier(.32, .72, 0, 1), opacity .19s ease;
+  pointer-events: none;
 }
 
 /* Smooth collapsible body wrapper for Day/Leg cards */
@@ -1301,6 +1309,9 @@ html[data-theme=dark] #a2hs button {
     transform-origin: 50% 0%;
     touch-action: pan-x;
   }
+  #cards > .card2.dm-card.ov-card > .ov-hd {
+    min-height: 52px;
+  }
   #cards > .card2.dm-day-front {
     top: 42px;
     bottom: auto;
@@ -1436,6 +1447,7 @@ html[data-theme=dark] #a2hs button {
   .cbd-wrap > .cbd,
   #cards > .card2,
   #cards > .card2.dm-day-front,
+  #cards > .card2.dm-day-front.dm-closing,
   #cards.dm-pop-glide > .card2.dm-card.dm-tab,
   #cards > .trip-bar-inline {
     transition: none;
