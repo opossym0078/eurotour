@@ -9,7 +9,7 @@ Static ES-module PWA & Android WebView map (Istanbul 4 nights + EuroTour 7 count
   2. **EuroTour (`20.01–08.02.2027`, 19 ночей, ровно 20 дней Шенгена, 7 стран, 8 баз):**
      - `20–23.01` Париж (3 ночи) → поезд `TGV Lyria 9203` (`23.01 07:20`) в Базель → аренда авто на 11 дней (`Sixt Lörrach` `23.01` → `Sixt Freilassing` `03.02`)
      - `23–25.01` Гриндельвальд (2 ночи) · `25–27.01` Ленгенфельд / Эцталь (2 ночи) · `27–29.01` Ортизеи / Доломиты (2 ночи) · `29–31.01` Доббьяко / Доломиты (2 ночи) · `31.01–03.02` Санкт-Гильген / Зальцкаммергут (3 ночи)
-     - `03–05.02` Вена (2 ночи, поезд от Зальцбурга) · `05–08.02` Будапешт (3 ночи, поезд из Вены) → вылет `W6-2365` (`08.02`, BUD → Баку GYD).
+     - `03–06.02` Вена (3 ночи, поезд от Зальцбурга) · `06–08.02` Будапешт (2 ночи, поезд `EC 147` из Вены) → вылет `W6-2365` (`08.02`, BUD → Баку GYD).
 - **Source of truth files (always check before answering route/booking questions):**
   - **Confirmed tickets & bookings (PRIVATE, `.gitignore`d):** `bookings/README.md` + original PDFs in `bookings/` (все авиабилеты, багажные лимиты, билеты на мероприятия и подтверждённые экскурсии — номера броней, паспорта и детали хранить только здесь).
   - **Live itinerary & guide data:** `data/trips.json`, `data/itinerary.json`, `data/guide.json`, `data/places-extra.json`, `data/viewpoints.json`, `data/routes.json` (EuroTour) and `data/istanbul/*.json` (Istanbul).

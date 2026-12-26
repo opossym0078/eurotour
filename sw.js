@@ -1,5 +1,5 @@
-// Eurotour · офлайн-режим (atomic shell v118 + strict cache-first tiles)
-const V = 'eurotour-shell-v118';
+// Eurotour · офлайн-режим (atomic shell v119 + strict cache-first tiles)
+const V = 'eurotour-shell-v119';
 const PRE = 'tiles-pre';
 const RT = 'tiles-rt';
 const MAX_RT = 1500;

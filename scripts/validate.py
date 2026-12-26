@@ -1471,7 +1471,7 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                 v.check(in_bbox(pll), f"C[{trip_id}]: Place {pname!r} ll out of bbox: {pll}")
 
     if is_eurotour:
-        v.check(len(all_places) == 168, f"C[{trip_id}]: Expected 168 unique places in B, got {len(all_places)}")
+        v.check(len(all_places) == 170, f"C[{trip_id}]: Expected 170 unique places in B, got {len(all_places)}")
     elif is_istanbul:
         v.check(len(all_places) == 36, f"C[{trip_id}]: Expected 36 unique places in B, got {len(all_places)}")
     else:
@@ -1553,7 +1553,7 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
     vps = vp_doc.get("VIEWPOINTS")
     if v.check(isinstance(vps, dict), f"C[{trip_id}]: viewpoints.json missing VIEWPOINTS object"):
         if is_eurotour:
-            v.check(len(vps) == 10, f"C[{trip_id}]: Expected 10 car days in VIEWPOINTS, got {len(vps)}")
+            v.check(len(vps) == 12, f"C[{trip_id}]: Expected 12 days in VIEWPOINTS (10 car + 2 Vienna), got {len(vps)}")
         elif is_istanbul:
             v.check(len(vps) == 5, f"C[{trip_id}]: Expected 5 days in VIEWPOINTS, got {len(vps)}")
         vp_total = 0
@@ -1574,7 +1574,7 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                     f"D[G6][{trip_id}]: VIEWPOINTS[{d}] ({vid}) must NOT contain drn/drn_t keys",
                 )
         if is_eurotour:
-            v.check(vp_total == 38, f"C[{trip_id}]: Expected 38 viewpoints total, got {vp_total}")
+            v.check(vp_total == 41, f"C[{trip_id}]: Expected 41 viewpoints total, got {vp_total}")
         elif is_istanbul:
             v.check(vp_total == 15, f"C[{trip_id}]: Expected 15 viewpoints total, got {vp_total}")
         else:
@@ -2731,13 +2731,13 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                         )
                     elif dk == "3.02" and ri_c == 6:
                         v.check(
-                            "Wien Hbf" not in place_targets,
-                            f"D[Click][eurotour]: 3.02 r[6] backup note must NOT bleed 'Wien Hbf' into data-sp ({sorted(place_targets)})",
+                            "Wien Hbf" not in place_targets and "Wien Hbf (прибытие)" not in place_targets,
+                            f"D[Click][eurotour]: 3.02 r[6] lunch row must NOT bleed 'Wien Hbf' into data-sp ({sorted(place_targets)})",
                         )
-                    elif dk == "5.02" and ri_c == 0:
+                    elif dk == "6.02" and ri_c == 0:
                         v.check(
-                            "Wien Hbf" not in place_targets,
-                            f"D[Click][eurotour]: 5.02 r[0] backup note must NOT bleed 'Wien Hbf' into data-sp ({sorted(place_targets)})",
+                            "Wien Hbf" not in place_targets and "Wien Hbf (прибытие)" not in place_targets,
+                            f"D[Click][eurotour]: 6.02 r[0] backup note must NOT bleed 'Wien Hbf' into data-sp ({sorted(place_targets)})",
                         )
 
                 has_rendered_marker = any(
@@ -3157,25 +3157,25 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                 f"D[G5]: 23.01 S6 (s[{si_s6}]) routes through Weil am Rhein ({d_weil:.1f} m — wrong S5 Gartenbahn line!)",
             )
 
-        # 5b. 5.02 M4 Budapest: must stay on real M4 corridor ending at Kálvin tér (<= 120 m), never continue to Deák
-        s5_m4 = [
+        # 5b. 6.02 M4 Budapest: must stay on real M4 corridor ending at Kálvin tér (<= 120 m), never continue to Deák
+        s6_m4 = [
             (si, seg, decoded_polys[seg["ref"]])
-            for si, seg in enumerate(dayr.get("5.02", {}).get("s", []))
+            for si, seg in enumerate(dayr.get("6.02", {}).get("s", []))
             if seg.get("ref") in decoded_polys
             and hv(decoded_polys[seg["ref"]][0], OSM_KELENFOLD) <= 300.0
             and poly_length_m(decoded_polys[seg["ref"]]) < 25000.0
         ]
-        if v.check(bool(s5_m4), "D[G5]: Missing 5.02 M4 metro segment starting at Budapest-Kelenföld"):
-            si_m4, seg_m4, pts_m4 = s5_m4[0]
+        if v.check(bool(s6_m4), "D[G5]: Missing 6.02 M4 metro segment starting at Budapest-Kelenföld"):
+            si_m4, seg_m4, pts_m4 = s6_m4[0]
             d_kalvin = hv(pts_m4[-1], OSM_KALVIN_TER)
             d_deak = hv(pts_m4[-1], OSM_DEAK_TER)
             v.check(
                 d_kalvin <= 120.0,
-                f"D[G5]: 5.02 M4 (s[{si_m4}]) ends {d_kalvin:.1f} m from Kálvin tér (limit <= 120 m)",
+                f"D[G5]: 6.02 M4 (s[{si_m4}]) ends {d_kalvin:.1f} m from Kálvin tér (limit <= 120 m)",
             )
             v.check(
                 d_deak > 400.0,
-                f"D[G5]: 5.02 M4 (s[{si_m4}]) erroneously continues to Deák Ferenc tér ({d_deak:.1f} m)",
+                f"D[G5]: 6.02 M4 (s[{si_m4}]) erroneously continues to Deák Ferenc tér ({d_deak:.1f} m)",
             )
 
         # 5c. 8.02 BUD Terminal 2 & AIR_OUT, 20.01 CDG Terminal 1 / CDGVAL / Roissypôle RER B & AIR_IN
