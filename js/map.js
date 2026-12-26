@@ -82,6 +82,9 @@ let _popAnimEndTimer = null;
 let _popMoreTimer = null;
 let _popMoreRaf = 0;
 let _popMoreRaf2 = 0;
+let _popCloseAnim = null;
+let _popCloseTimer = null;
+let _lastPopHVar = null;
 let _popHiddenTipEl = null;
 let _suppressFlyForPop = false;
 let _pendingPrev = null;
@@ -291,7 +294,7 @@ export function resetMapForTrip() {
   cancelTripFlight();
   stopMapAnim(S.map);
   cancelDeclutter();
-  hidePop();
+  hidePop({ instant: true });
   document.body.classList.remove('pop-open');
   hideBgRoutes(S.map);
   _bgRouteGrp = null;
@@ -1898,6 +1901,7 @@ export function initMap() {
   S.rdStatic = L.canvas({ padding: 0.25 });
   S.paintBase = paintBaseLayers;
   S.setBaseVis = setBaseVis;
+  S.actions.hidePopInstant = () => hidePop({ instant: true });
   paintBaseLayers();
 
   try {
@@ -2075,20 +2079,36 @@ export function eqH() {
   }
 }
 
-export function curCardH() {
+export function curCardH(opts = {}) {
   const c = $('#cards');
   if (!c) return 0;
+  if (!WIDE() && document.body.classList.contains('pop-open')) {
+    const pop = $('#pop');
+    if (pop && pop.classList.contains('on')) {
+      const ph = Math.round(pop.getBoundingClientRect().height || _popH || 0);
+      if (ph > 0) {
+        const overhang = S.DAY || S.LEGM ? 58 : 36;
+        return ph + overhang + 16;
+      }
+    }
+  }
   try {
     const el = S.DAY || S.LEGM ? c.firstElementChild : c.querySelector('.card2.cur') || c.firstElementChild;
     if (!el) return c.offsetHeight;
     const cs = getComputedStyle(c);
-    return el.offsetHeight + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+    const dock = !WIDE() ? $('#catDock') : null;
+    const dockH = dock && !dock.hidden ? Math.ceil(dock.getBoundingClientRect().height) + 4 : 0;
+    const cardH =
+      opts && opts.fromPopClose && S._frontCardH > 0
+        ? Math.max(el.offsetHeight, S._frontCardH)
+        : el.offsetHeight;
+    return cardH + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + dockH;
   } catch (e) {
     return c.offsetHeight;
   }
 }
 
-export function layout() {
+export function layout(opts = {}) {
   eqH();
   const w = WIDE();
   const topEl = $('#top');
@@ -2101,7 +2121,7 @@ export function layout() {
   S.SW = w ? swPx + 20 : 0;
   if (!oh) return;
   const th = oh + 10;
-  const cardsH = w ? 0 : curCardH();
+  const cardsH = w ? 0 : curCardH(opts);
   const mcRect = S.map ? S.map.getContainer().getBoundingClientRect() : null;
 
   S.topH = w ? 0 : th;
@@ -2115,6 +2135,9 @@ export function layout() {
   if (_lastCardsH !== cardsH) {
     _lastCardsH = cardsH;
     document.documentElement.style.setProperty('--cardsH', cardsH + 'px');
+  }
+  if (!opts || !opts.fromStack) {
+    S.actions.syncCardStack && S.actions.syncCardStack({ fromLayout: true });
   }
 }
 
@@ -4710,23 +4733,24 @@ function setDesktopPopPos(pop, x, y) {
 }
 
 function applyMobilePopPosition(pop) {
-  const cards = $('#cards');
   const W = innerWidth;
-  const H = innerHeight;
-  const c = (cards && (cards.querySelector('.card2.cur') || cards.children[0])) || null;
-  const r = c && c.getBoundingClientRect();
-  const cw = r ? r.width : W - 40;
-  const gap = r ? Math.max(8, H - r.bottom) : 12;
+  const cw = Math.min(460, Math.max(0, W - 32));
+  const side = Math.max(16, (W - cw) / 2);
   pop.style.transform = '';
   _lastPopX = null;
   _lastPopY = null;
-  pop.style.left = pop.style.right = (W - cw) / 2 + 'px';
+  pop.style.left = pop.style.right = side + 'px';
   pop.style.top = 'auto';
   pop.style.width = 'auto';
-  pop.style.bottom = (r ? H - r.top + gap : S.cardsH + 8) + 'px';
+  pop.style.bottom = 'calc(env(safe-area-inset-bottom, 0px) + 12px)';
   const pr = pop.getBoundingClientRect();
   _popW = pr.width;
   _popH = pr.height;
+  const popH = Math.round(pr.height);
+  if (popH > 0 && _lastPopHVar !== popH) {
+    _lastPopHVar = popH;
+    document.documentElement.style.setProperty('--popH', popH + 'px');
+  }
   return pr;
 }
 
@@ -4741,8 +4765,11 @@ export function refreshPopMetrics() {
     _popH = pop.offsetHeight;
     _lastPopX = null;
     _lastPopY = null;
+    S.actions.syncCardStack && S.actions.syncCardStack();
   } else {
     applyMobilePopPosition(pop);
+    S.actions.syncCardStack && S.actions.syncCardStack();
+    layout({ fromStack: true });
   }
 }
 
@@ -4802,6 +4829,31 @@ function clearPopMoreTimers() {
   if (_popMoreRaf2) {
     cancelAnimationFrame(_popMoreRaf2);
     _popMoreRaf2 = 0;
+  }
+}
+
+function cancelPopCloseAnim() {
+  if (_popCloseTimer) {
+    clearTimeout(_popCloseTimer);
+    _popCloseTimer = null;
+  }
+  const anim = _popCloseAnim;
+  _popCloseAnim = null;
+  if (anim) {
+    try {
+      anim.onfinish = null;
+      anim.oncancel = null;
+      anim.cancel();
+    } catch (e) {}
+  }
+  const pop = $('#pop');
+  if (pop) {
+    pop.style.pointerEvents = '';
+    const popIn = pop.querySelector('.pop-in');
+    if (popIn) {
+      popIn.style.opacity = '';
+      popIn.style.scale = '';
+    }
   }
 }
 
@@ -4880,6 +4932,12 @@ export async function showPop(bi, si, opts = {}) {
   const pop = $('#pop');
   const map = S.map;
   if (!pop || !map) return;
+
+  // Cancel any in-flight mobile close fade cleanly so rapid re-open starts fresh
+  if (_popCloseAnim || _popCloseTimer) {
+    cancelPopCloseAnim();
+    pop.classList.remove('on', 'pop-anim');
+  }
 
   // Capture open state BEFORE modifying classList so S.PREV is never overwritten when switching A -> B
   const wasOpen = pop.classList.contains('on');
@@ -5178,7 +5236,9 @@ export async function showPop(bi, si, opts = {}) {
   hidePopMarkerTip(ll);
 
   S.POPLL = ll;
-  document.body.classList.add('pop-open');
+  if (WIDE() || wasOpen) {
+    document.body.classList.add('pop-open');
+  }
   if (_popAnimRaf) {
     cancelAnimationFrame(_popAnimRaf);
     _popAnimRaf = 0;
@@ -5187,6 +5247,7 @@ export async function showPop(bi, si, opts = {}) {
   clearPopBloomState();
   pop.classList.remove('pop-anim');
   pop.style.visibility = 'hidden';
+  pop.style.pointerEvents = 'none';
   if (!wasOpen) pop.classList.add('on');
   const closeBtn = pop.querySelector('.px, .x');
   if (closeBtn) closeBtn.onclick = closePop;
@@ -5306,12 +5367,19 @@ export async function showPop(bi, si, opts = {}) {
     _lastPopX = null;
     _lastPopY = null;
     setDesktopPopPos(pop, tx, ty);
+    S.actions.syncCardStack && S.actions.syncCardStack();
   } else {
     const pr = applyMobilePopPosition(pop);
     tx = pr.left;
     ty = pr.top;
     cx = W / 2;
-    cy = (S.topH + pr.top) / 2;
+    const overhang = S.DAY || S.LEGM ? 58 : 36;
+    const topClear = S.topH + (document.body.classList.contains('sch-back-on') ? 48 : 0);
+    cy = (topClear + Math.max(topClear + 40, pr.top - overhang)) / 2;
+    if (wasOpen) {
+      S.actions.syncCardStack && S.actions.syncCardStack();
+      layout({ fromStack: true });
+    }
   }
 
   const setPopOrigin = (pinX, pinY, popL, popT, popW) => {
@@ -5342,7 +5410,13 @@ export async function showPop(bi, si, opts = {}) {
       setPopOrigin(cx, cy, tx, ty, _popW || 320);
     }
     if (RM()) {
+      if (!WIDE()) {
+        document.body.classList.add('pop-open');
+        S.actions.syncCardStack && S.actions.syncCardStack();
+        layout({ fromStack: true });
+      }
       pop.style.visibility = '';
+      pop.style.pointerEvents = '';
       return;
     }
     _popBlooming = true;
@@ -5351,7 +5425,13 @@ export async function showPop(bi, si, opts = {}) {
       _popAnimRaf = 0;
       if (seq !== _popSeq || !pop.classList.contains('on')) return;
       cancelDeclutter();
+      if (!WIDE()) {
+        document.body.classList.add('pop-open');
+        S.actions.syncCardStack && S.actions.syncCardStack();
+        layout({ fromStack: true });
+      }
       pop.style.visibility = '';
+      pop.style.pointerEvents = '';
       pop.classList.add('pop-anim');
       _popAnimEndTimer = setTimeout(() => {
         _popAnimEndTimer = null;
@@ -5420,7 +5500,8 @@ export async function showPop(bi, si, opts = {}) {
   }
 }
 
-export function hidePop() {
+export function hidePop(opts = {}) {
+  const instant = Boolean(opts && opts.instant);
   ++_popSeq;
   if (!_suppressFlyForPop) {
     ++_dotClickSeq;
@@ -5437,20 +5518,13 @@ export function hidePop() {
   }
   clearPopMoreTimers();
   clearPopBloomState();
+  cancelPopCloseAnim();
   const pop = $('#pop');
+  const popIn = pop && pop.querySelector('.pop-in');
+  const wasShown = Boolean(pop && pop.classList.contains('on') && pop.style.visibility !== 'hidden');
   document.body.classList.remove('pop-open');
   clearHiddenPopTip();
   selDn(null);
-  if (pop) {
-    delete pop.dataset.vp;
-    pop.classList.remove('on', 'pop-anim');
-    pop.style.visibility = '';
-    pop.style.transformOrigin = '';
-    pop.style.transform = '';
-    const popIn = pop.querySelector('.pop-in');
-    if (popIn) popIn.style.transformOrigin = '';
-    clearMobilePopInline(pop);
-  }
   S.POPLL = null;
   S.PREV = null;
   _popW = 0;
@@ -5462,8 +5536,66 @@ export function hidePop() {
     S.SELT = null;
     if (!_suppressFlyForPop) schedDeclutter(0);
   }
+  window.dispatchEvent(new CustomEvent('eurotour:pop-closed'));
+  const fromPopClose = wasShown && !WIDE();
+  S.actions.syncCardStack && S.actions.syncCardStack({ fromPopClose });
+  if (!WIDE()) layout({ fromStack: true, fromPopClose });
+
+  const finalizeHide = () => {
+    if (!pop || !pop.isConnected || S.POPLL) return;
+    delete pop.dataset.vp;
+    pop.classList.remove('on', 'pop-anim');
+    pop.style.visibility = '';
+    pop.style.pointerEvents = '';
+    pop.style.transformOrigin = '';
+    pop.style.transform = '';
+    if (popIn) {
+      popIn.style.transformOrigin = '';
+      popIn.style.opacity = '';
+      popIn.style.scale = '';
+    }
+    clearMobilePopInline(pop);
+  };
+
+  if (wasShown && !instant && !WIDE() && !RM() && popIn && typeof popIn.animate === 'function') {
+    pop.style.pointerEvents = 'none';
+    pop.classList.remove('pop-anim');
+    popIn.style.transformOrigin = '50% 50%';
+    let finished = false;
+    const anim = popIn.animate(
+      [
+        { opacity: 1, scale: '1' },
+        { opacity: 0, scale: '0.94' }
+      ],
+      { duration: 200, easing: 'cubic-bezier(.4, 0, .2, 1)', fill: 'forwards' }
+    );
+    const done = () => {
+      if (finished) return;
+      finished = true;
+      if (_popCloseTimer) {
+        clearTimeout(_popCloseTimer);
+        _popCloseTimer = null;
+      }
+      if (_popCloseAnim === anim) _popCloseAnim = null;
+      finalizeHide();
+      try {
+        anim.cancel();
+      } catch (e) {}
+    };
+    _popCloseAnim = anim;
+    anim.onfinish = done;
+    anim.oncancel = () => {
+      if (_popCloseAnim === anim) _popCloseAnim = null;
+    };
+    _popCloseTimer = setTimeout(done, 240);
+    return;
+  }
+
+  if (pop) finalizeHide();
 }
 
 export function closePop() {
   hidePop();
 }
+
+S.actions.hidePopInstant = () => hidePop({ instant: true });

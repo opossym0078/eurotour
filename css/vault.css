@@ -837,12 +837,15 @@ html[data-theme=dark] .vw-pass-field:hover {
   inset: 0;
   z-index: 19;
   display: flex;
-  background: var(--color-bg);
+  background: rgba(20, 16, 14, .44);
   color: var(--color-text);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
   transition: opacity .2s ease, visibility 0s linear .24s;
+}
+html[data-theme=dark] .vv-overlay {
+  background: rgba(0, 0, 0, .60);
 }
 .vv-overlay.on {
   opacity: 1;

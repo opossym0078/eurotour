@@ -34,6 +34,7 @@ import {
   coD,
   dayObj,
   stopsOf,
+  WALK_DAY_KM,
   chron,
   byC,
   ownB,
@@ -48,9 +49,10 @@ import {
   vpMapUrl,
   vpParkObj
 } from './data.js';
-import { dayWx, srcLinks, fmtD, WIc, normWxCode } from './weather.js';
+import { MT, srcLinks, fmtD, WIc, normWxCode } from './weather.js';
 import {
   showPop,
+  closePop,
   syncVpBtn,
   highlightScheduleTargets,
   clearScheduleHighlight,
@@ -65,7 +67,13 @@ import {
   renderWalletHtml,
   bindWalletEvents,
   getWalletFilterItems,
-  applyWalletFilter
+  applyWalletFilter,
+  resetWalletFilter,
+  snapshotOrigin,
+  cancelMorph,
+  morphOpenEl,
+  morphCloseEl,
+  isMorphClosing
 } from './vault.js';
 import {
   normalizeEntry,
@@ -130,6 +138,22 @@ let _schJustUnpinnedEl = null;
 let _schRaf = 0;
 let _mobileSchReturn = null;
 let _schEventsBound = false;
+let _sheetOriginEl = null;
+
+function resetSheetFilters() {
+  _plFilter = 'all';
+  resetWalletFilter();
+}
+
+function clearActivePlaceCard() {
+  const sbd = $('#sbody');
+  if (sbd) sbd.querySelectorAll('.pl.pl-act').forEach(el => el.classList.remove('pl-act'));
+}
+
+function setActivePlaceCard(el) {
+  clearActivePlaceCard();
+  if (el && el.classList) el.classList.add('pl-act');
+}
 
 function cancelSheetInstantRafs() {
   if (_sheetInstantRaf1) {
@@ -177,6 +201,7 @@ function cancelSheetFoldAnim() {
   }
   const sheet = $('#sheet');
   if (sheet) {
+    cancelMorph(sheet);
     sheet.style.transition = '';
     clearSheetFoldStyles(sheet);
   }
@@ -221,9 +246,11 @@ function hideMobileSchedulePill() {
 function showMobileSchedulePill(ctx) {
   const pill = $('#schBack');
   if (!pill || !ctx || WIDE()) return;
+  const lblEl = pill.querySelector('.schb-lbl');
   const txtEl = $('#schBackTxt');
   const sepEl = pill.querySelector('.schb-sep');
   const snippet = [ctx.time, ctx.title].filter(Boolean).join(' · ');
+  if (lblEl) lblEl.textContent = ctx.kindLabel || 'Расписание';
   if (txtEl) txtEl.textContent = snippet;
   if (sepEl) sepEl.hidden = !snippet;
   if (ctx.cc) pill.dataset.ctry = ctx.cc;
@@ -237,7 +264,7 @@ function showMobileSchedulePill(ctx) {
 function collapseSheetToSchedulePill(ctx) {
   const sheet = $('#sheet');
   if (RM() || !sheet || typeof sheet.animate !== 'function' || WIDE()) {
-    closeSheet({ keepSchedule: true, instant: RM() });
+    closeSheet({ keepSchedule: true, keepFilter: true, instant: RM(), _fromFold: true });
     showMobileSchedulePill(ctx);
     return;
   }
@@ -276,7 +303,7 @@ function collapseSheetToSchedulePill(ctx) {
     );
   } catch (e) {
     clearSheetFoldStyles(sheet);
-    closeSheet({ keepSchedule: true });
+    closeSheet({ keepSchedule: true, keepFilter: true, _fromFold: true });
     showMobileSchedulePill(ctx);
     return;
   }
@@ -297,7 +324,7 @@ function collapseSheetToSchedulePill(ctx) {
     if (finished || _sheetFoldAnim !== anim) return;
     finished = true;
     revealPill();
-    closeSheet({ keepSchedule: true, instant: true, _fromFold: true });
+    closeSheet({ keepSchedule: true, keepFilter: true, instant: true, _fromFold: true });
   };
   anim.onfinish = finishFold;
   _sheetFoldDoneTimer = setTimeout(finishFold, 320);
@@ -319,6 +346,7 @@ export function clearMobileScheduleReturn({ restoreBounds = false } = {}) {
   const wasFolding = Boolean(_sheetFoldAnim);
   const dayKey = (_mobileSchReturn && _mobileSchReturn.dayKey) || '';
   _mobileSchReturn = null;
+  _sheetOriginEl = null;
   hideMobileSchedulePill();
   clearScheduleRowClasses();
   clearScheduleHighlight({ silent: true });
@@ -329,15 +357,20 @@ export function clearMobileScheduleReturn({ restoreBounds = false } = {}) {
 export function dismissScheduleFocus() {
   const wasFolding = Boolean(_sheetFoldAnim);
   const hasMob = Boolean(_mobileSchReturn);
+  const wasFromPlaces = Boolean(_mobileSchReturn && _mobileSchReturn.fromPlaces);
   const hasHl = typeof hasActiveScheduleHighlight === 'function' && hasActiveScheduleHighlight();
   if (!hasMob && !hasHl && !wasFolding) return false;
   const dayKey = (_mobileSchReturn && _mobileSchReturn.dayKey) || S.DAY || '';
   _mobileSchReturn = null;
+  _sheetOriginEl = null;
+  clearTimeout(_sheetPopTimer);
+  _sheetPopTimer = null;
   hideMobileSchedulePill();
   clearScheduleRowClasses();
   clearScheduleHighlight({ silent: true });
   if (wasFolding) closeSheet({ keepSchedule: false, instant: true });
-  if (S.DAY && dayKey === S.DAY) restoreViewBounds(dayKey);
+  if (wasFromPlaces) closePop();
+  else if (S.DAY && dayKey === S.DAY) restoreViewBounds(dayKey);
   return true;
 }
 
@@ -464,7 +497,12 @@ export function syncScheduleMode() {
       _schRows = [];
     }
     if (sbd) sbd.querySelectorAll('.sr-act, .sr-pin').forEach(el => el.classList.remove('sr-act', 'sr-pin'));
-    if (!sheetOpen && _mobileSchReturn && typeof hasActiveScheduleHighlight === 'function' && hasActiveScheduleHighlight()) {
+    if (
+      !sheetOpen &&
+      _mobileSchReturn &&
+      (_mobileSchReturn.fromPlaces ||
+        (typeof hasActiveScheduleHighlight === 'function' && hasActiveScheduleHighlight()))
+    ) {
       showMobileSchedulePill(_mobileSchReturn);
     } else if (!_mobileSchReturn) {
       hideMobileSchedulePill();
@@ -482,11 +520,11 @@ export function resetSheetCache() {
   _PIDX = null;
   _PIDX_BY_BASE.clear();
   _sheetStripActive = false;
-  _plFilter = 'all';
+  resetSheetFilters();
   _plFilterCtx = '';
   clearPlacesFilterBar();
   ++_sheetSeq;
-  closeSheet();
+  closeSheet({ instant: true });
 }
 
 export function wSwipe(el, fn) {
@@ -1314,28 +1352,52 @@ function chkIn(b, bi) {
   return `<div class="chk"${sp ? ` data-sp="${escAttr(sp)}" data-st="Заезд" data-sh="${escAttr(o.n || '')}"` : ''}>${svgI('bed', '')}<div><b>${escH(o.n)}</b>${subParts ? `<small>${escH(subParts)}</small>` : ''}</div>${mapDock}</div>`;
 }
 
+function dayLogisticsMeta(k) {
+  const p = (D.DAYPLAN && D.DAYPLAN[k]) || {};
+  const r = (D.DAYR && D.DAYR[k]) || { km: 0 };
+  const trnTxt = D.TRN_DAY && D.TRN_DAY[k] ? String(D.TRN_DAY[k]).trim() : '';
+  const wkm = WALK_DAY_KM(k);
+  const wkmS = wkm >= 0.3 ? wkm.toFixed(1).replace('.', ',') : '';
+  const hasBoat = (D.LIFT || []).some(l => l.d === k && l.kind === 'boat');
+  const isBoat = p.mode === 'boat';
+  const isBus = p.mode === 'bus';
+  const isTrn = p.mode === 'trn' || isBus || isBoat;
+  const isWalkOnly = !r.km || p.walk === 1;
+  if (isBoat) {
+    return { ico: 'boat', text: trnTxt || (r.km ? `${r.km} км` : 'паром') };
+  }
+  if (isWalkOnly) {
+    return {
+      ico: hasBoat && !wkmS ? 'boat' : 'wlk',
+      text: wkmS ? `${wkmS} км` : hasBoat ? 'паром' : 'пешком'
+    };
+  }
+  if (isTrn) {
+    const ico = isBus ? 'bus' : /^паром/i.test(trnTxt) ? 'boat' : 'trn';
+    return { ico, text: trnTxt || `${r.km} км` };
+  }
+  if (r.km > 0) {
+    return { ico: 'car', text: `${r.km} км` };
+  }
+  return trnTxt ? { ico: 'trn', text: trnTxt } : null;
+}
+
 function sDay(bi, d, { hideHead = false } = {}) {
   const mv = d.mv;
   const ttl = d.t;
   const b = D.B[bi];
+  const isEuro = !S.TRIP || S.TRIP.id === 'eurotour';
   const tzOff = S.TRIP && Number.isFinite(S.TRIP.tzOffset) ? S.TRIP.tzOffset : 1;
   const ss = sunset(d.d, b.ll, tzOff);
   const isLastSingle = isSingleBase() && D.DKEYS.length && d.d === D.DKEYS[D.DKEYS.length - 1];
-  const isEuroLast = (!S.TRIP || S.TRIP.id === 'eurotour') && d.d === '8.02';
-  const sub =
-    (isEuroLast
-      ? 'вылет из Будапешта (BUD)'
-      : isLastSingle
-        ? S.TRIP && S.TRIP.overview && S.TRIP.overview.outSub
-          ? 'вылет · ' + S.TRIP.overview.outSub
-          : 'вылет'
-        : mv
-          ? 'переезд · база: ' + shortN(b.n)
-          : 'база: ' + shortN(b.n)) +
-    ' · закат ' +
-    ss;
+  const isEuroLast = isEuro && d.d === '8.02';
+  const log = dayLogisticsMeta(d.d);
+
   const f = S.WX && S.WX.b && fmtD(S.WX.b[bi], iso(d.d));
-  const wxPillTxt = f ? `${f.mx}° / ${f.mn}°` : b.w ? String(b.w).trim() : '';
+  const m = f && isEuro && MT[bi] && S.WX.m && fmtD(S.WX.m[bi], iso(d.d));
+  const wxIco = f ? WIc(f.w) : WIc(normWxCode(b.wn));
+  const wxTemp = f ? `${f.mx}° / ${f.mn}°` : b.w ? String(b.w).trim() : '';
+
   const ice =
     f && f.mn <= 1
       ? [
@@ -1346,9 +1408,66 @@ function sDay(bi, d, { hideHead = false } = {}) {
       : [];
   const br = D.BORDER[d.d];
   const am = [...(d.am || []), ...(br ? [br] : []), ...ice];
-  const hdHtml = hideHead
-    ? `<div class="sdh"><div class="sdd"><b>${d.d.split('.')[0]}</b><small>${d.wd}</small></div><div class="sdt"><h4>План дня</h4><small>${sub}</small></div>${d.d === TODAY ? '<span class="tdy">сегодня</span>' : wxPillTxt ? `<span class="sd-wxpill">${escH(wxPillTxt)}</span>` : ''}</div>`
-    : `<div class="sdh"><div class="sdd"><b>${d.d.split('.')[0]}</b><small>${d.wd}</small></div><div class="sdt"><h4>${ttl}</h4><small>${sub}</small></div>${d.d === TODAY ? '<span class="tdy">сегодня</span>' : ''}</div>`;
+
+  let hdHtml = '';
+  let wxNoteHtml = '';
+
+  if (hideHead) {
+    const descParts = [];
+    if (f) {
+      if (f.c) descParts.push(f.c);
+      if (f.p != null) descParts.push(`осадки ${f.p}`);
+      if (m) descParts.push(`горы ${m.mx}°/${m.mn}°`);
+      else if (f.mn <= 1) descParts.push(isSingleBase() ? 'скользко' : 'гололёд');
+    } else if (b.wn) {
+      descParts.push(`${b.wn} · норма`);
+    } else if (wxTemp) {
+      descParts.push('норма');
+    }
+    const wxDesc = descParts.join(' · ');
+    const logPillHtml = log
+      ? `<span class="sd-logpill">${svgI(log.ico, '')}<span>${escH(log.text)}</span></span>`
+      : '';
+    const todayHtml = d.d === TODAY ? '<span class="tdy">сегодня</span>' : '';
+    const barRight =
+      todayHtml || logPillHtml ? `<div class="sd-bar-r">${todayHtml}${logPillHtml}</div>` : '';
+    hdHtml = `<div class="sdh sdh-day-bar"><div class="sd-wxbar">${wxIco}<div class="sd-wxbar-t">${wxTemp ? `<b>${escH(wxTemp)}</b>` : ''}${wxDesc ? `<small>${escH(wxDesc)}</small>` : ''}</div></div>${barRight}</div>`;
+  } else {
+    const subParts = [];
+    if (isEuroLast) subParts.push('вылет (BUD)');
+    else if (isLastSingle) {
+      subParts.push(
+        S.TRIP && S.TRIP.overview && S.TRIP.overview.outSub
+          ? 'вылет · ' + S.TRIP.overview.outSub
+          : 'вылет'
+      );
+    } else if (mv) {
+      subParts.push('переезд');
+    }
+    subParts.push('закат ' + ss);
+    if (log && log.text) subParts.push(log.text);
+    const sub = subParts.join(' · ');
+    const wxPillHtml = wxTemp ? `<span class="sd-wxpill">${wxIco}<span>${escH(wxTemp)}</span></span>` : '';
+    const todayHtml = d.d === TODAY ? '<span class="tdy">сегодня</span>' : '';
+    const rightHtml =
+      todayHtml && wxPillHtml
+        ? `<div class="sdh-r">${todayHtml}${wxPillHtml}</div>`
+        : todayHtml || wxPillHtml;
+    hdHtml = `<div class="sdh"><div class="sdd"><b>${d.d.split('.')[0]}</b><small>${d.wd}</small></div><div class="sdt"><h4>${escH(ttl)}</h4><small>${escH(sub)}</small></div>${rightHtml}</div>`;
+
+    if (f) {
+      const extraParts = [];
+      if (f.c) extraParts.push(f.c);
+      if (f.p != null) extraParts.push(`осадки ${f.p}`);
+      const mLine = m ? `<br><small>${escH(MT[bi].n)} (${MT[bi].el} м): ${m.mx}° / ${m.mn}°, ${escH(m.c)}</small>` : '';
+      if (extraParts.length || mLine) {
+        wxNoteHtml = `<div class="sd-wxnote">${wxIco}<span>${escH(extraParts.join(' · '))}${mLine}</span></div>`;
+      }
+    } else if (b.wn) {
+      wxNoteHtml = `<div class="sd-wxnote">${wxIco}<span>${escH(b.wn)} <small>· норма</small></span></div>`;
+    }
+  }
+
   const cnBySlot = new Map();
   if (Array.isArray(d.cn)) {
     for (const cn of d.cn) {
@@ -1370,12 +1489,8 @@ function sDay(bi, d, { hideHead = false } = {}) {
   const amHtml = am.length
     ? `<div class="tmr am">${svgI('srise', '')}<div><b>Утром</b>${am.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>`
     : '';
-  const wxHtml =
-    dayWx(bi, d.d) ||
-    (b.w
-      ? `<div class="sdw">${WIc(normWxCode(b.wn))}<span><b>${escH(b.w)}</b>${b.wn ? ' ' + escH(b.wn) : ''} <small>· норма</small></span></div>`
-      : '');
-  const infoHtml = amHtml || wxHtml ? `<div class="sd-info">${amHtml}${wxHtml}</div>` : '';
+  const infoInner = hideHead ? amHtml : amHtml + wxNoteHtml;
+  const infoHtml = infoInner ? `<div class="sd-info">${infoInner}</div>` : '';
   return `<div class="sd${d.d === TODAY ? ' today' : ''}" data-d="${d.d}">${hdHtml}<div class="sd-bd">${infoHtml}<div class="stl">${stlParts.join('')}</div>${d.n ? `<div class="sn"><b>Важно</b><span>${lnk(d.n)}</span></div>` : ''}${D.MVD.has(d.d) ? chkIn(b, bi) : ''}${d.tm ? `<div class="tmr">${svgI('moon', '')}<div><b>На завтра</b>${d.tm.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>` : ''}</div></div>`;
 }
 
@@ -1990,10 +2105,25 @@ export function renderGuide(opts = {}) {
   }
 }
 
-export async function openGuide(t = 'chk') {
+export async function openGuide(t = 'chk', opts = {}) {
+  const sheet = $('#sheet');
+  if (!sheet) return;
+  const originSnap = (opts && opts.originSnap) || snapshotOrigin(opts && opts.originEl);
+  if (isMorphClosing(sheet)) {
+    cancelMorph(sheet);
+    sheet.classList.remove('on');
+  }
+  const wasOpen = sheet.classList.contains('on');
+  if (opts && Object.prototype.hasOwnProperty.call(opts, 'closeOriginEl')) {
+    _sheetOriginEl = opts.closeOriginEl || null;
+  } else if (!wasOpen || (opts && opts.originEl)) {
+    _sheetOriginEl = (opts && opts.originEl) || null;
+  }
   cancelSheetFoldAnim();
   cancelChecklistAnims();
   clearPlacesFilterBar();
+  resetSheetFilters();
+  _plFilterCtx = '';
   restoreSheetStrip();
   hideMobileSchedulePill();
   _mobileSchReturn = null;
@@ -2002,7 +2132,6 @@ export async function openGuide(t = 'chk') {
   _sheetPopTimer = null;
   const seq = ++_sheetSeq;
   const tripSeq = getTripSeq();
-  const sheet = $('#sheet');
   S.SGUIDE = true;
   S.GTAB = GTABS.includes(t) ? t : 'chk';
   const cc = document.documentElement.dataset.ctry || (S.TRIP && S.TRIP.cc) || 'fr';
@@ -2015,6 +2144,9 @@ export async function openGuide(t = 'chk') {
     : 'EuroTour · 7 стран · 20.01–08.02.2027';
   $('#shd').innerHTML = `<div class="num">${svgI('chk', '')}</div><div><div class="nm">Подготовка и справочник</div><div class="sub">${gSub}</div></div><button class="x" id="shx" aria-label="Закрыть">${svgI('x', '')}</button>`;
   $('#shx').onclick = () => closeSheet();
+
+  const wantMorph = !wasOpen && Boolean(originSnap) && !RM();
+  if (wantMorph) sheet.style.transition = 'none';
   sheet.classList.add('on');
   document.body.classList.add('sheet-open');
   sheet.setAttribute('aria-hidden', 'false');
@@ -2027,6 +2159,7 @@ export async function openGuide(t = 'chk') {
   if (!D.guideLoaded) {
     const sbd = $('#sbody');
     if (sbd) sbd.innerHTML = '<div class="grp">Загрузка справочника…</div>';
+    if (wantMorph) morphOpenEl(sheet, originSnap, { duration: 320 });
     try {
       await ensureGuide(S.TRIP);
     } catch (e) {
@@ -2036,8 +2169,12 @@ export async function openGuide(t = 'chk') {
       return;
     }
     if (seq !== _sheetSeq || tripSeq !== getTripSeq()) return;
+    renderGuide({ animateInd: false });
+    if (S.GTAB === 'chk') pullChecklistSync();
+    return;
   }
   renderGuide({ animateInd: false });
+  if (wantMorph) morphOpenEl(sheet, originSnap, { duration: 320 });
   if (S.GTAB === 'chk') pullChecklistSync();
 }
 
@@ -2048,7 +2185,7 @@ export function renderTab(opts = {}) {
   const ctxChanged = plCtx !== _plFilterCtx;
   if (ctxChanged) {
     _plFilterCtx = plCtx;
-    _plFilter = 'all';
+    if (!opts || !opts.keepFilter) _plFilter = 'all';
   }
   const sheet = $('#sheet');
   if (sheet) sheet.dataset.stab = S.SGUIDE ? 'guide' : S.stab;
@@ -2271,26 +2408,43 @@ function restoreSheetStrip() {
 }
 
 export async function openSheet(i, tab, dk, opts = {}) {
+  const sheet = $('#sheet');
+  const b = D.B[i];
+  if (!b || !sheet) return;
+  const originSnap = (opts && opts.originSnap) || snapshotOrigin(opts && opts.originEl);
+  if (isMorphClosing(sheet)) {
+    cancelMorph(sheet);
+    sheet.classList.remove('on');
+  }
+  const wasOpen = sheet.classList.contains('on');
+  if (opts && Object.prototype.hasOwnProperty.call(opts, 'closeOriginEl')) {
+    _sheetOriginEl = opts.closeOriginEl || null;
+  } else if (!wasOpen || (opts && opts.originEl)) {
+    _sheetOriginEl = (opts && opts.originEl) || null;
+  }
+  const keepFilter = Boolean(opts && opts.keepFilter);
   cancelSheetFoldAnim();
   cancelChecklistAnims();
   clearPlacesFilterBar();
   clearTimeout(_sheetPopTimer);
   _sheetPopTimer = null;
-  _plFilter = 'all';
-  _plFilterCtx = '';
+  if (keepFilter) {
+    if (typeof opts.plFilter === 'string' && opts.plFilter) _plFilter = opts.plFilter;
+    _plFilterCtx = `${(S.TRIP && S.TRIP.id) || ''}|${i}|${dk || ''}|${S.SLEG || 0}`;
+  } else {
+    resetSheetFilters();
+    _plFilterCtx = '';
+  }
   hideMobileSchedulePill();
   _mobileSchReturn = null;
   stopScheduleSync({ silent: true });
   const seq = ++_sheetSeq;
   const tripSeq = getTripSeq();
-  const sheet = $('#sheet');
   S.SGUIDE = false;
   setSheetTabs('base');
   S.sb = i;
   S.stab = tab;
   S.SDAY = dk || null;
-  const b = D.B[i];
-  if (!b) return;
   const cc = ctB(i);
   setCtry(cc);
   sheet.dataset.ctry = cc;
@@ -2331,6 +2485,9 @@ export async function openSheet(i, tab, dk, opts = {}) {
         : `<div class="num">${isSingleBase() ? svgI('bed', '') : i + 1}</div><div><div class="nm">${b.n}</div><div class="sub">${b.dt} · ${b.ni} ${nw(b.ni)} · ${b.w}</div></div>`) +
     `<button class="x" id="shx" aria-label="Закрыть">${svgI('x', '')}</button>`;
   $('#shx').onclick = () => closeSheet();
+
+  const wantMorph = !wasOpen && Boolean(originSnap) && !RM();
+  if (wantMorph) sheet.style.transition = 'none';
   sheet.classList.add('on');
   document.body.classList.add('sheet-open');
   sheet.setAttribute('aria-hidden', 'false');
@@ -2343,6 +2500,7 @@ export async function openSheet(i, tab, dk, opts = {}) {
   if (!D.placesExtraLoaded || !D.guideLoaded || !D.viewpointsLoaded) {
     const sbd = $('#sbody');
     if (sbd) sbd.innerHTML = '<div class="grp">Загрузка…</div>';
+    if (wantMorph) morphOpenEl(sheet, originSnap, { duration: 320 });
     const results = await Promise.allSettled([
       ensurePlacesExtra(S.TRIP),
       ensureGuide(S.TRIP),
@@ -2352,14 +2510,25 @@ export async function openSheet(i, tab, dk, opts = {}) {
     if (results.every(r => r.status === 'rejected')) {
       showToast('Часть данных не загрузилась — проверьте сеть', 3500);
     }
+    renderTab({ ...opts, animateInd: false });
+    return;
   }
   renderTab({ ...opts, animateInd: false });
+  if (wantMorph) morphOpenEl(sheet, originSnap, { duration: 320 });
 }
 
 export function closeSheet(opts = {}) {
   const keepSchedule = Boolean(opts && opts.keepSchedule);
+  const keepFilter = Boolean(opts && (opts.keepFilter || opts._fromFold));
   const instant = Boolean(opts && opts.instant);
   const fromFold = Boolean(opts && opts._fromFold);
+  const fromDrag = Boolean(opts && opts.fromDrag);
+  const sheet = $('#sheet');
+
+  if (sheet && isMorphClosing(sheet) && !instant && !fromFold && !fromDrag) {
+    return;
+  }
+
   const foldAnim = fromFold ? _sheetFoldAnim : null;
   if (fromFold) {
     if (_sheetFoldPillTimer) {
@@ -2377,7 +2546,11 @@ export function closeSheet(opts = {}) {
   }
   cancelChecklistAnims();
   cancelTabsIndRafs();
-  clearPlacesFilterBar();
+  clearActivePlaceCard();
+  if (!keepFilter) {
+    resetSheetFilters();
+    _plFilterCtx = '';
+  }
   restoreSheetStrip();
   if (!keepSchedule) {
     hideMobileSchedulePill();
@@ -2391,14 +2564,23 @@ export function closeSheet(opts = {}) {
     clearScheduleRowClasses();
     _schRows = [];
   }
-  clearTimeout(_sheetPopTimer);
-  _sheetPopTimer = null;
+  if (!fromFold) {
+    clearTimeout(_sheetPopTimer);
+    _sheetPopTimer = null;
+  }
+  const wasVisible = Boolean(sheet && sheet.classList.contains('on'));
+  const origin = _sheetOriginEl;
+  if (!fromFold) _sheetOriginEl = null;
+
   document.body.classList.remove('sheet-open');
-  const sheet = $('#sheet');
   S.SGUIDE = false;
-  if (!sheet) return;
-  delete sheet.dataset.stab;
+  if (!sheet) {
+    clearPlacesFilterBar();
+    return;
+  }
   if (instant) {
+    clearPlacesFilterBar();
+    delete sheet.dataset.stab;
     sheet.style.transition = 'none';
     sheet.classList.remove('on');
     sheet.setAttribute('aria-hidden', 'true');
@@ -2424,12 +2606,30 @@ export function closeSheet(opts = {}) {
       });
     });
     _sheetInstantTimer = setTimeout(clearInstantTrans, 80);
-  } else {
+    return;
+  }
+
+  if (!wasVisible || RM() || fromDrag) {
+    clearPlacesFilterBar();
+    delete sheet.dataset.stab;
     sheet.style.transition = '';
     clearSheetFoldStyles(sheet);
     sheet.classList.remove('on');
     sheet.setAttribute('aria-hidden', 'true');
+    return;
   }
+
+  morphCloseEl(
+    sheet,
+    origin,
+    () => {
+      clearPlacesFilterBar();
+      delete sheet.dataset.stab;
+      sheet.classList.remove('on');
+      sheet.setAttribute('aria-hidden', 'true');
+    },
+    { duration: 230, fallbackDuration: 200 }
+  );
 }
 
 export function initSheetEvents() {
@@ -2445,11 +2645,12 @@ export function initSheetEvents() {
     openSheet(0, 'home');
   };
 
-  if (guideBtn) guideBtn.onclick = () => openGuide('chk');
+  if (guideBtn) guideBtn.onclick = () => openGuide('chk', { originEl: guideBtn });
 
   if (!_schEventsBound) {
     _schEventsBound = true;
     window.addEventListener('eurotour:schedule-cleared', handleExternalScheduleCleared);
+    window.addEventListener('eurotour:pop-closed', clearActivePlaceCard);
     window.addEventListener(
       'resize',
       () => {
@@ -2473,20 +2674,37 @@ export function initSheetEvents() {
     if (backGo) {
       backGo.onclick = () => {
         const ctx = _mobileSchReturn;
+        const pill = $('#schBack');
+        const originSnap = snapshotOrigin(pill);
         cancelSheetFoldAnim();
         hideMobileSchedulePill();
         _mobileSchReturn = null;
+        clearTimeout(_sheetPopTimer);
+        _sheetPopTimer = null;
+        if (S.actions.hidePopInstant) S.actions.hidePopInstant();
+        else closePop();
         if (!ctx) {
           clearScheduleHighlight({ silent: true });
           return;
         }
         S.SLEG = ctx.sleg || 0;
-        openSheet(ctx.sb, ctx.stab, ctx.sday, { scrollTop: ctx.scrollTop });
+        openSheet(ctx.sb, ctx.stab, ctx.sday, {
+          scrollTop: ctx.scrollTop,
+          keepFilter: true,
+          plFilter: ctx.plFilter,
+          originEl: pill,
+          originSnap,
+          closeOriginEl: ctx.sheetOriginEl || null
+        });
       };
     }
     if (backX) {
       backX.onclick = () => {
-        clearMobileScheduleReturn({ restoreBounds: true });
+        const wasFromPlaces = Boolean(_mobileSchReturn && _mobileSchReturn.fromPlaces);
+        clearTimeout(_sheetPopTimer);
+        _sheetPopTimer = null;
+        clearMobileScheduleReturn({ restoreBounds: !wasFromPlaces });
+        if (wasFromPlaces) closePop();
       };
     }
   }
@@ -2496,10 +2714,15 @@ export function initSheetEvents() {
       const x = e.target.closest('button');
       if (!x) return;
       if (S.SGUIDE && x.dataset.g) {
+        if (x.dataset.g === S.GTAB) return;
+        resetSheetFilters();
         S.GTAB = x.dataset.g;
         renderGuide();
         if (S.GTAB === 'chk') pullChecklistSync();
       } else if (x.dataset.t) {
+        if (x.dataset.t === S.stab) return;
+        resetSheetFilters();
+        clearActivePlaceCard();
         S.stab = x.dataset.t;
         renderTab();
       }
@@ -2538,6 +2761,7 @@ export function initSheetEvents() {
         if (S.SGUIDE) {
           const k = GTABS.indexOf(S.GTAB) + (dx < 0 ? 1 : -1);
           if (k < 0 || k >= GTABS.length) return;
+          resetSheetFilters();
           S.GTAB = GTABS[k];
           renderGuide();
           if (S.GTAB === 'chk') pullChecklistSync();
@@ -2546,6 +2770,8 @@ export function initSheetEvents() {
           const T = S.SDAY ? TABS.slice(0, 2) : TABS;
           const k = T.indexOf(S.stab) + (dx < 0 ? 1 : -1);
           if (k < 0 || k >= T.length) return;
+          resetSheetFilters();
+          clearActivePlaceCard();
           S.stab = T[k];
           renderTab();
         }
@@ -2586,6 +2812,7 @@ export function initSheetEvents() {
         const headerBottom = tabsTop > 0 ? tabsTop : shdEl ? shdEl.getBoundingClientRect().bottom : 0;
         if (headerBottom > 0 && t.clientY <= headerBottom) {
           drag = 1;
+          cancelMorph(sheet);
           sheet.style.transition = 'none';
         } else {
           drag = sbd.scrollTop <= 0 ? 2 : 0;
@@ -2608,6 +2835,7 @@ export function initSheetEvents() {
           if (dy > 10) {
             drag = 3;
             sy = t.clientY;
+            cancelMorph(sheet);
             sheet.style.transition = 'none';
           } else {
             return;
@@ -2628,7 +2856,7 @@ export function initSheetEvents() {
         }
         drag = 0;
         sheet.style.transition = '';
-        if (dyv > 90) closeSheet();
+        if (dyv > 90) closeSheet({ fromDrag: true });
         else sheet.style.transform = '';
       },
       { passive: true }
@@ -2682,7 +2910,7 @@ export function initSheetEvents() {
       const vo = e.target.closest('[data-vault-open]');
       if (vo && !e.target.closest('.vw-root')) {
         e.stopPropagation();
-        openTicketViewer(vo.dataset.vaultOpen);
+        openTicketViewer(vo.dataset.vaultOpen, vo);
         return;
       }
       const vc = e.target.closest('[data-vault-copy]');
@@ -2822,17 +3050,45 @@ export function initSheetEvents() {
       if (vpEl) {
         const it = D.VP_MAP[vpEl.dataset.vp];
         if (!it) return;
-        closeSheet();
+        clearTimeout(_sheetPopTimer);
+        _sheetPopTimer = null;
         if (!S.VP_ON) {
           S.VP_ON = true;
           lsSet('eurotour_vp_v2', '1');
           syncVpBtn();
         }
-        clearTimeout(_sheetPopTimer);
+        if (WIDE()) {
+          setActivePlaceCard(vpEl);
+          showPop({ vp: 1, v: it.v, d: it.d, ll: it.v.ll, n: it.v.n, keepZoom: true });
+          return;
+        }
+        if (_sheetFoldAnim) return;
+        const cc =
+          (sheet && sheet.dataset.ctry) ||
+          document.documentElement.dataset.ctry ||
+          (S.TRIP && S.TRIP.cc) ||
+          'fr';
+        const ctx = {
+          sb: S.sb,
+          stab: S.stab,
+          sday: S.SDAY,
+          sleg: S.SLEG,
+          scrollTop: sbd.scrollTop,
+          dayKey: S.SDAY || it.d || '',
+          time: '',
+          title: it.v.n || '',
+          kindLabel: 'Места',
+          fromPlaces: true,
+          plFilter: _plFilter,
+          sheetOriginEl: _sheetOriginEl,
+          cc
+        };
+        _mobileSchReturn = ctx;
+        collapseSheetToSchedulePill(ctx);
         _sheetPopTimer = setTimeout(() => {
           _sheetPopTimer = null;
           showPop({ vp: 1, v: it.v, d: it.d, ll: it.v.ll, n: it.v.n, keepZoom: true });
-        }, 120);
+        }, RM() ? 0 : 120);
         return;
       }
       const r = e.target.closest('.pl,.pc');
@@ -2841,8 +3097,41 @@ export function initSheetEvents() {
         const pb = r.dataset.b != null ? +r.dataset.b : S.sb;
         clearTimeout(_sheetPopTimer);
         _sheetPopTimer = null;
-        if (WIDE() && r.classList.contains('pc')) {
+        if (WIDE()) {
+          if (r.classList.contains('pl')) setActivePlaceCard(r);
           showPop(pb, j, { keepZoom: true });
+          return;
+        }
+        if (r.classList.contains('pl')) {
+          if (_sheetFoldAnim) return;
+          const sObj = D.B[pb] && D.B[pb].all && D.B[pb].all[j];
+          const title = sObj ? nm(sObj[0]) : (r.querySelector('h4')?.textContent?.trim() || '');
+          const cc =
+            (sheet && sheet.dataset.ctry) ||
+            document.documentElement.dataset.ctry ||
+            (S.TRIP && S.TRIP.cc) ||
+            'fr';
+          const ctx = {
+            sb: S.sb,
+            stab: S.stab,
+            sday: S.SDAY,
+            sleg: S.SLEG,
+            scrollTop: sbd.scrollTop,
+            dayKey: S.SDAY || '',
+            time: '',
+            title,
+            kindLabel: 'Места',
+            fromPlaces: true,
+            plFilter: _plFilter,
+            sheetOriginEl: _sheetOriginEl,
+            cc
+          };
+          _mobileSchReturn = ctx;
+          collapseSheetToSchedulePill(ctx);
+          _sheetPopTimer = setTimeout(() => {
+            _sheetPopTimer = null;
+            showPop(pb, j, { keepZoom: true });
+          }, RM() ? 0 : 120);
           return;
         }
         hideMobileSchedulePill();
@@ -2901,6 +3190,8 @@ export function initSheetEvents() {
             dayKey: payload.dayKey,
             time: payload.time,
             title: payload.title,
+            kindLabel: 'Расписание',
+            sheetOriginEl: _sheetOriginEl,
             cc
           };
           _mobileSchReturn = ctx;
@@ -2959,6 +3250,7 @@ export function initSheetEvents() {
       if (S.SGUIDE) {
         const k = GTABS.indexOf(S.GTAB) + d;
         if (k < 0 || k >= GTABS.length) return;
+        resetSheetFilters();
         S.GTAB = GTABS[k];
         renderGuide();
         if (S.GTAB === 'chk') pullChecklistSync();
@@ -2967,6 +3259,8 @@ export function initSheetEvents() {
         const T = S.SDAY ? TABS.slice(0, 2) : TABS;
         const k = T.indexOf(S.stab) + d;
         if (k < 0 || k >= T.length) return;
+        resetSheetFilters();
+        clearActivePlaceCard();
         S.stab = T[k];
         renderTab();
       }

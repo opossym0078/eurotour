@@ -10,6 +10,7 @@ import {
   dtf,
   isPast,
   escH,
+  escAttr,
   animateEl,
   setCtry
 } from './state.js';
@@ -37,6 +38,7 @@ import {
   renderDay,
   renderEndLeg,
   hidePop,
+  closePop,
   restoreViewBounds,
   countryOverviewBounds
 } from './map.js';
@@ -76,6 +78,226 @@ let _progRailUntil = 0;
 let _railSwitchBusy = false;
 let _railSettleCleanup = null;
 let _dayBrowseBridge = null;
+let _lastCatSig = '';
+let _lastCatDockH = null;
+let _lastStackFrontH = null;
+let _stackSettleTimer = null;
+let _catDockBound = false;
+
+const CAT_OV_GRADS = {
+  eurotour: {
+    stops: [
+      ['0%', '#4d8ce0'],
+      ['25%', '#d95355'],
+      ['50%', '#299b7c'],
+      ['75%', '#e06c42'],
+      ['100%', '#e3a22e']
+    ],
+    css: 'linear-gradient(90deg, #4d8ce0 0%, #d95355 25%, #299b7c 50%, #e06c42 75%, #e3a22e 100%)'
+  },
+  istanbul: {
+    stops: [
+      ['0%', '#c24486'],
+      ['50%', '#e06c42'],
+      ['100%', '#4d8ce0']
+    ],
+    css: 'linear-gradient(90deg, #c24486 0%, #e06c42 50%, #4d8ce0 100%)'
+  }
+};
+
+function catStarSvg(tripId) {
+  const cfg = CAT_OV_GRADS[tripId] || CAT_OV_GRADS.eurotour;
+  const gid = `ctStarGrad-${tripId === 'istanbul' ? 'ist' : 'eu'}`;
+  const stopsHtml = cfg.stops.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join('');
+  return `<svg class="ct-star-ic" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="${gid}" x1="0%" y1="0%" x2="100%" y2="100%">${stopsHtml}</linearGradient></defs><path fill="url(#${gid})" d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>`;
+}
+
+function setCatDockHVar(px) {
+  const v = Math.max(0, Math.round(px));
+  if (_lastCatDockH === v) return;
+  _lastCatDockH = v;
+  document.documentElement.style.setProperty('--catDockH', v + 'px');
+}
+
+function setStackFrontHVar(px) {
+  const v = Math.max(0, Math.round(px));
+  if (_lastStackFrontH === v) return;
+  _lastStackFrontH = v;
+  document.documentElement.style.setProperty('--stackFrontH', v + 'px');
+}
+
+function renderCatalogTabsHtml(tripId, tabCount, curBaseTab) {
+  const ovGrad = (CAT_OV_GRADS[tripId] || CAT_OV_GRADS.eurotour).css;
+  let html = '';
+  for (let c = 0; c < tabCount; c++) {
+    const isCur = c === curBaseTab;
+    if (c === 0) {
+      html += `<button type="button" class="ct-tab is-ov${isCur ? ' is-cur-base' : ''}" data-cat-c="0" style="--tab-grad:${ovGrad}" title="Обзор" aria-label="Обзор маршрута"${isCur ? ' aria-current="true"' : ''}><span class="ct-n ct-star" aria-hidden="true">${catStarSvg(tripId)}</span><span class="ct-lbl">Обзор</span></button>`;
+    } else {
+      const bi = c - 1;
+      const b = D.B && D.B[bi];
+      if (!b) continue;
+      const cc = ctB(bi);
+      const lbl = shortN(b.n);
+      const fullTitle = `${c}. ${lbl}`;
+      html += `<button type="button" class="ct-tab${isCur ? ' is-cur-base' : ''}" data-cat-c="${c}" style="--tab-col:var(--c-${cc});--tab-tint:color-mix(in srgb, var(--c-${cc}) 14%, transparent)" title="${escAttr(fullTitle)}" aria-label="${escAttr(fullTitle)}"${isCur ? ' aria-current="true"' : ''}><span class="ct-n">${c}</span><span class="ct-lbl">${escH(lbl)}</span></button>`;
+    }
+  }
+  return html;
+}
+
+export function syncCardStack(opts = {}) {
+  const dock = $('#catDock');
+  const row = $('#catTabsRow');
+  const cards = $('#cards');
+  const topEl = $('#top');
+  if (!dock || !row || !cards) return;
+
+  const isWide = WIDE();
+  const tripId = curTripId();
+  const bLen = Array.isArray(D.B) ? D.B.length : 0;
+  const isDayOrLeg = Boolean(S.DAY || S.LEGM);
+  const popEl = $('#pop');
+  const isPopOpen =
+    !isWide &&
+    document.body.classList.contains('pop-open') &&
+    Boolean(popEl && popEl.classList.contains('on'));
+
+  document.body.classList.toggle('stack-day', !isWide && isDayOrLeg);
+  document.body.classList.toggle('stack-base', !isWide && !isDayOrLeg);
+
+  let tabCount = 0;
+  let curBaseTab = -1;
+
+  if (isDayOrLeg && bLen > 0) {
+    let activeBaseC = 1;
+    if (S.DAY && D.DAYPLAN && D.DAYPLAN[S.DAY]) {
+      activeBaseC = D.DAYPLAN[S.DAY].b + 1;
+    } else if (S.LEGM) {
+      activeBaseC = Math.min(S.LEGM + 1, bLen);
+    } else {
+      activeBaseC = Math.max(1, Math.min(S.cur || 1, bLen));
+    }
+    activeBaseC = Math.max(1, Math.min(activeBaseC, bLen));
+    tabCount = activeBaseC + 1;
+    curBaseTab = activeBaseC;
+  } else if (!isWide) {
+    const activeC = Math.max(0, Math.min(S.cur || 0, bLen));
+    if (isPopOpen) {
+      tabCount = activeC + 1;
+      curBaseTab = activeC;
+    } else {
+      tabCount = activeC;
+      curBaseTab = -1;
+    }
+  } else if (bLen > 0) {
+    const bar = $('#euroInlineBar');
+    const topY = topEl ? parseFloat(getComputedStyle(topEl).top) || 10 : 10;
+    const topBottom = topY + (topEl ? topEl.offsetHeight || 86 : 86);
+    let inTripTransition = Boolean(topEl && topEl.style.transform);
+    if (!inTripTransition && bar && bar.isConnected && bar.style.visibility !== 'hidden') {
+      const barTop = bar.getBoundingClientRect().top;
+      if (barTop > topY + 2 && barTop < topBottom + 64) {
+        inTripTransition = true;
+      }
+    }
+    if (!inTripTransition) {
+      const tripCards = [...cards.querySelectorAll(`.card2[data-trip-id="${tripId}"]`)];
+      const list = tripCards.length ? tripCards : cardEls(cards);
+      let tucked = 0;
+      for (let idx = 0; idx < list.length; idx++) {
+        const cel = list[idx];
+        const ccVal = cel.dataset.c != null ? +cel.dataset.c : idx;
+        if (ccVal < 0 || ccVal >= bLen) continue;
+        const cr = cel.getBoundingClientRect();
+        if (cr.bottom <= topBottom + 50) {
+          tucked = Math.max(tucked, ccVal + 1);
+        } else {
+          break;
+        }
+      }
+      tabCount = Math.min(tucked, bLen);
+    }
+    curBaseTab = -1;
+  }
+
+  if (isWide && !isDayOrLeg) {
+    const allRailCards = cardEls(cards);
+    for (let idx = 0; idx < allRailCards.length; idx++) {
+      const cel = allRailCards[idx];
+      const sameTrip = !cel.dataset.tripId || cel.dataset.tripId === tripId;
+      const ccVal = cel.dataset.c != null ? +cel.dataset.c : idx;
+      const inCat = sameTrip && tabCount > 0 && ccVal >= 0 && ccVal < tabCount;
+      if (cel.classList.contains('in-cat') !== inCat) {
+        cel.classList.toggle('in-cat', inCat);
+      }
+    }
+  } else {
+    const staleInCat = cards.querySelectorAll('.card2.in-cat');
+    for (let idx = 0; idx < staleInCat.length; idx++) {
+      staleInCat[idx].classList.remove('in-cat');
+    }
+  }
+
+  const wasHidden = dock.hidden;
+  const wantHidden = tabCount <= 0;
+  dock.hidden = wantHidden;
+  dock.classList.toggle('is-substack', isWide && isDayOrLeg && !wantHidden);
+  dock.classList.toggle('is-pop-3layer', !isWide && isPopOpen && isDayOrLeg && !wantHidden);
+  dock.classList.toggle('is-pop-2layer', !isWide && isPopOpen && !isDayOrLeg && !wantHidden);
+  row.classList.toggle('is-compact', tabCount >= 4);
+
+  const lip = $('#catLip');
+  if (lip) lip.classList.toggle('is-single', tabCount <= 1);
+
+  const sig = wantHidden ? 'hidden' : `${tripId}|${tabCount}|${curBaseTab}|${bLen}`;
+  if (sig !== _lastCatSig) {
+    _lastCatSig = sig;
+    row.innerHTML = wantHidden ? '' : renderCatalogTabsHtml(tripId, tabCount, curBaseTab);
+  }
+
+  if (_stackSettleTimer && (isWide || isPopOpen || !opts || !opts.fromPopClose)) {
+    clearTimeout(_stackSettleTimer);
+    _stackSettleTimer = null;
+  }
+
+  if (isWide) {
+    const wantDockPad = isDayOrLeg && !wantHidden;
+    document.body.classList.toggle('cat-dock-pad', wantDockPad);
+    const dockH = wantHidden ? 0 : Math.ceil(dock.getBoundingClientRect().height);
+    setCatDockHVar(dockH);
+  } else {
+    document.body.classList.remove('cat-dock-pad');
+    setCatDockHVar(0);
+    if (!isPopOpen) {
+      if (opts && opts.fromPopClose && _lastStackFrontH > 0) {
+        if (!_stackSettleTimer) {
+          _stackSettleTimer = setTimeout(() => {
+            _stackSettleTimer = null;
+            if (!WIDE() && !document.body.classList.contains('pop-open')) {
+              syncCardStack();
+              layout({ fromStack: true });
+            }
+          }, 320);
+        }
+      } else {
+        const activeEl = isDayOrLeg
+          ? cards.querySelector('.card2')
+          : cards.querySelector('.card2.cur') || findCardEl(S.cur, tripId, cards) || cards.querySelector('.card2');
+        if (activeEl) {
+          const ch = activeEl.offsetHeight;
+          if (ch > 0) {
+            S._frontCardH = ch;
+            setStackFrontHVar(ch + 9);
+          }
+        }
+      }
+    }
+    if ((!opts || !opts.fromLayout) && wasHidden !== wantHidden) {
+      layout({ fromStack: true, fromPopClose: Boolean(opts && opts.fromPopClose) });
+    }
+  }
+}
 
 export function setRailTripHandler(fn) {
   _railTripHandler = typeof fn === 'function' ? fn : null;
@@ -184,6 +406,7 @@ function updateRailDock() {
     if (cards && cards.style.getPropertyValue('--rail-clip')) cards.style.removeProperty('--rail-clip');
     if (bar && bar.style.visibility) bar.style.visibility = '';
     if (tb && tb.style.opacity) tb.style.opacity = '';
+    if (WIDE()) syncCardStack();
     return;
   }
   const topY = parseFloat(getComputedStyle(topEl).top) || 10;
@@ -230,6 +453,7 @@ function updateRailDock() {
       if (curTripId() !== 'istanbul') triggerRailTripSwitch('istanbul');
     }
   }
+  syncCardStack();
 }
 
 function scheduleRailDock() {
@@ -248,6 +472,7 @@ export function scrollRailToTrip(tripId, { smooth = true } = {}) {
     markStrip();
     cleanupElevCharts(cards);
     cards.innerHTML = S.ch;
+    document.body.classList.remove('cat-dock-pad', 'stack-day');
     paintWx();
     updOff();
   }
@@ -255,8 +480,8 @@ export function scrollRailToTrip(tripId, { smooth = true } = {}) {
   syncInlineBar();
   const useSmooth = !!smooth && !RM();
   _railTargetTrip = tripId;
-  _progRailUntil = Date.now() + (useSmooth ? 720 : 120);
-  _progScrollUntil = Date.now() + (useSmooth ? 850 : 250);
+  _progRailUntil = Date.now() + (useSmooth ? 720 : 320);
+  _progScrollUntil = Date.now() + (useSmooth ? 850 : 320);
 
   if (_railSettleCleanup) {
     const fn = _railSettleCleanup;
@@ -276,6 +501,20 @@ export function scrollRailToTrip(tripId, { smooth = true } = {}) {
     }
     if (!useSmooth) {
       updateRailDock();
+      if (tripId === 'eurotour') {
+        cancelAnimationFrame(_toCardRaf);
+        _toCardRaf = requestAnimationFrame(() => {
+          _toCardRaf = 0;
+          if (!WIDE() || S.DAY || S.LEGM || curTripId() !== 'eurotour') return;
+          const bar2 = $('#euroInlineBar');
+          if (!bar2 || !bar2.isConnected) return;
+          const nextTop = Math.max(0, Math.round(bar2.offsetTop));
+          if (Math.abs(cards.scrollTop - nextTop) > 2) {
+            cards.scrollTop = nextTop;
+          }
+          updateRailDock();
+        });
+      }
     } else {
       let settled = false;
       const onSettled = () => {
@@ -319,6 +558,7 @@ export function resetCardsScroll() {
   _progRailUntil = 0;
   _progScrollUntil = Date.now() + 260;
   resetTopDockTransform();
+  document.body.classList.remove('cat-dock-pad', 'stack-day');
   const cards = $('#cards');
   if (!cards) return;
   cards.style.scrollSnapType = '';
@@ -506,9 +746,9 @@ export function dayCard(k, { inline = false, dayNum = 0 } = {}) {
     ? ''
     : `<div class="act-dock"><button class="act-dk" data-seq="${ix0 - 1}" aria-label="${ix0 > 0 ? 'Назад' : 'К обзору'}">${svgI('cl')}</button>${hasNextBtn ? `<button class="act-dk" data-seq="${ix0 + 1}" aria-label="${last ? 'К следующей поездке' : 'Дальше'}">${svgI('cr')}</button>` : ''}</div>`;
 
-  return `<article class="card2" data-ctry="${ctB(p.b)}"${inline ? ` data-daycard="${k}"` : ''}><div class="chd"><div class="num numc" style="--cc:var(--c-${ctB(p.b)})">${dd}</div><div><div class="nm one">${d.t}</div><div class="sub one">${d.wd} · ${subTail}</div></div>${headRight}</div><div class="cbd">
+  return `<article class="card2" data-ctry="${ctB(p.b)}"${inline ? ` data-daycard="${k}"` : ''}><div class="chd"><div class="num numc" style="--cc:var(--c-${ctB(p.b)})">${dd}</div><div><div class="nm one">${d.t}</div><div class="sub one">${d.wd} · ${subTail}</div></div>${headRight}</div><div class="cbd-wrap"><div class="cbd">
 <div class="row dr2"><div>${svgI(drvIco)}<span>${drv}</span></div><div data-wxday="${k}">${dayWxHtml(k, p, b)}</div></div>${k === TD0 && nowLine(k) ? `<div class="nowl" data-k="${k}">${nowLine(k)}</div>` : ''}${elvBlock}
-<div class="acts"><button class="btn btn-primary" data-dsh="${k}" data-t="pl">Места <span>${cnt}</span></button><button class="btn btn-secondary" data-dsh="${k}" data-t="days"><i class="ll">Расписание</i><i class="sl">План</i></button>${navBtns}</div></div></article>`;
+<div class="acts"><button class="btn btn-primary" data-dsh="${k}" data-t="pl">Места <span>${cnt}</span></button><button class="btn btn-secondary" data-dsh="${k}" data-t="days"><i class="ll">Расписание</i><i class="sl">План</i></button>${navBtns}</div></div></div></article>`;
 }
 
 function toB(i) {
@@ -564,9 +804,9 @@ export function legCard(i) {
   const modeLabel = bus ? 'автобус' : tr ? 'поезд' : 'перегон';
   const modeIcon = bus ? 'bus' : tr ? 'trn' : 'car';
   const destName = String(shortN(b.n)).replace(/\s+Будапешт\s*\(BUD\)/i, ' BUD');
-  return `<article class="card2 leg" data-ctry="${ctB(Math.min(i, D.B.length - 1))}"><div class="chd" style="grid-template-columns:1fr auto"><div><div class="nm">${shortN(D.B[i - 1].n)} → ${destName}</div><div class="sub">${modeLabel} · ${d.wd}, ${d.d}</div></div><button class="x" data-xleg aria-label="К базе">${svgI('x', '')}</button></div><div class="cbd">
+  return `<article class="card2 leg" data-ctry="${ctB(Math.min(i, D.B.length - 1))}"><div class="chd" style="grid-template-columns:1fr auto"><div><div class="nm">${shortN(D.B[i - 1].n)} → ${destName}</div><div class="sub">${modeLabel} · ${d.wd}, ${d.d}</div></div><button class="x" data-xleg aria-label="К базе">${svgI('x', '')}</button></div><div class="cbd-wrap"><div class="cbd">
 <div class="row"><div>${svgI(modeIcon)}<span><b>${b.leg.t} · ${b.leg.k}</b><small>${b.leg.v}</small></span></div></div>${elvHtml(i === D.B.length ? '8.02' : 'L' + i)}
-<div class="acts">${b.en.length ? `<button class="btn btn-primary" data-sh="${i}" data-t="pl" data-leg="1">Места по пути <span>${b.en.length}</span></button>` : `<span style="flex:1;align-self:center;font-size:12px;color:var(--color-neutral-500)">Прямой переезд</span>`}${toB(i)}</div></div></article>`;
+<div class="acts">${b.en.length ? `<button class="btn btn-primary" data-sh="${i}" data-t="pl" data-leg="1">Места по пути <span>${b.en.length}</span></button>` : `<span style="flex:1;align-self:center;font-size:12px;color:var(--color-neutral-500)">Прямой переезд</span>`}${toB(i)}</div></div></div></article>`;
 }
 
 function singleBaseOverviewBounds() {
@@ -595,7 +835,7 @@ export function selectDay(k, anim = true) {
   const single = isSingleBase();
   S.cur = D.DAYPLAN[k].b + 1;
   setCtry(ctB(D.DAYPLAN[k].b));
-  hidePop();
+  hidePop({ instant: true });
   closeSheet();
   resetTopDockTransform();
   if (single) {
@@ -610,6 +850,7 @@ export function selectDay(k, anim = true) {
   cards.scrollLeft = 0;
   cards.scrollTop = 0;
   mountElevCharts(cards);
+  syncCardStack();
   renderDay(anim);
   const st = stopsOf(k);
   const r = D.DAYR[k];
@@ -633,6 +874,7 @@ export function exitDay(i = 0, anim = true) {
   const cards = $('#cards');
   cleanupElevCharts(cards);
   cards.innerHTML = S.ch;
+  document.body.classList.remove('cat-dock-pad', 'stack-day');
   syncActiveOffId();
   syncInlineBar();
   paintWx();
@@ -641,7 +883,8 @@ export function exitDay(i = 0, anim = true) {
   const el = findCardEl(targetIdx, curTripId(), cards);
   focus(targetIdx, anim, false);
   if (el) toCard(el, false);
-  scheduleRailDock();
+  updateRailDock();
+  syncCardStack();
 }
 
 export function openLeg(i, anim = true, fromDay = true) {
@@ -654,13 +897,14 @@ export function openLeg(i, anim = true, fromDay = true) {
   S.LEGM = i;
   S.LEGD = !!fromDay;
   resetTopDockTransform();
+  document.body.classList.remove('cat-dock-pad', 'stack-day');
   const cards = $('#cards');
   if (i === D.B.length) {
     S.FLY_ANIM = anim;
     S.cur = i;
     S.LEG = false;
     setCtry(ctB(D.B.length - 1));
-    hidePop();
+    hidePop({ instant: true });
     closeSheet();
     document.querySelectorAll('#strip .sg').forEach((e, j) => e.classList.toggle('on', j === D.B.length - 1));
     cleanupElevCharts(cards);
@@ -668,16 +912,18 @@ export function openLeg(i, anim = true, fromDay = true) {
     cards.scrollLeft = 0;
     cards.scrollTop = 0;
     mountElevCharts(cards);
+    syncCardStack();
     renderEndLeg(anim);
     return;
   }
-  hidePop();
+  hidePop({ instant: true });
   closeSheet();
   cleanupElevCharts(cards);
   cards.innerHTML = legCard(i);
   cards.scrollLeft = 0;
   cards.scrollTop = 0;
   mountElevCharts(cards);
+  syncCardStack();
   focus(i + 1, anim, true);
 }
 
@@ -686,6 +932,7 @@ export function exitLeg(c) {
   const cards = $('#cards');
   cleanupElevCharts(cards);
   cards.innerHTML = S.ch;
+  document.body.classList.remove('cat-dock-pad', 'stack-day');
   syncActiveOffId();
   syncInlineBar();
   paintWx();
@@ -693,7 +940,8 @@ export function exitLeg(c) {
   const el = findCardEl(c, curTripId(), cards);
   focus(c, true, false);
   if (el) toCard(el, false);
-  scheduleRailDock();
+  updateRailDock();
+  syncCardStack();
 }
 
 function boundsForCard(i, leg = false) {
@@ -731,7 +979,7 @@ function selectOverviewCountry(cc) {
   S.LEG = false;
   S.DAY = null;
   S.LEGM = null;
-  hidePop();
+  hidePop({ instant: true });
   setCtry(cc);
   document.querySelectorAll('#strip .sg').forEach((e, j) => {
     const b = D.B[j];
@@ -750,6 +998,7 @@ function selectOverviewCountry(cc) {
     c.classList.toggle('cur', sameTrip && cIdx === 0);
   });
   syncOvCtryPressed();
+  syncCardStack();
   render(false);
   const bb = countryOverviewBounds(cc);
   if (bb && bb.isValid()) fly(bb, 13, true);
@@ -763,7 +1012,7 @@ export function focus(i, anim = true, leg = false) {
   S.cur = i;
   S.LEG = !!leg && i > 1;
   setCtry(i > 0 ? ctB(Math.min(i - 1, Math.max(0, D.B.length - 1))) : (S.TRIP && S.TRIP.cc) || ctB(0) || 'fr');
-  hidePop();
+  hidePop({ instant: true });
   if (isSingleBase()) {
     document.querySelectorAll('#strip .sg').forEach(e => e.classList.add('on'));
   } else {
@@ -777,6 +1026,7 @@ export function focus(i, anim = true, leg = false) {
     const cc = c.dataset.c != null ? +c.dataset.c : -1;
     c.classList.toggle('cur', !S.DAY && !S.LEGM && sameTrip && cc === i);
   });
+  syncCardStack();
   render(anim);
   const bb = boundsForCard(i, S.LEG);
   if (bb && bb.isValid()) fly(bb, 14, anim);
@@ -795,11 +1045,54 @@ export function toCard(c, sm) {
   const useSmooth = !!sm && !RM();
   _progScrollUntil = Date.now() + (useSmooth ? 850 : 250);
   if (WIDE()) {
-    const padTop = parseFloat(getComputedStyle(cards).paddingTop) || 96;
-    const firstCard = cardEls(cards)[0];
-    const targetTop = el === firstCard ? 0 : Math.max(0, Math.round(el.offsetTop - padTop));
-    cards.scrollTo({ top: targetTop, behavior: useSmooth ? 'smooth' : 'auto' });
-    scheduleRailDock();
+    const computeDesktopTargetTop = () => {
+      const firstCard = cardEls(cards)[0];
+      if (el === firstCard) return 0;
+      const elC = el.dataset.c != null ? +el.dataset.c : typeof c === 'number' ? c : 0;
+      const cardsTop = cards.getBoundingClientRect().top;
+      const topEl = $('#top');
+      const topBottom = topEl ? topEl.getBoundingClientRect().bottom : cardsTop + 86;
+      let desiredTop = topBottom + 10;
+      if (elC > 0) {
+        const dock = $('#catDock');
+        const dockH =
+          dock && !dock.hidden && dock.offsetHeight > 0
+            ? dock.offsetHeight
+            : _lastCatDockH > 0
+              ? _lastCatDockH
+              : elC === 1
+                ? 39
+                : 41;
+        desiredTop = topBottom + 8 + dockH + 6;
+      }
+      return Math.max(0, Math.round(el.offsetTop - (desiredTop - cardsTop)));
+    };
+    if (hasUnifiedRail() && el.dataset.tripId) {
+      _railTargetTrip = el.dataset.tripId;
+      _progRailUntil = Date.now() + (useSmooth ? 720 : 320);
+    }
+    const targetTop = computeDesktopTargetTop();
+    if (useSmooth) {
+      cards.scrollTo({ top: targetTop, behavior: 'smooth' });
+      scheduleRailDock();
+    } else {
+      cards.scrollTop = targetTop;
+      updateRailDock();
+      let frame = 0;
+      const correctDesktopScroll = () => {
+        _toCardRaf = 0;
+        if (!el.isConnected || !WIDE() || S.DAY || S.LEGM) return;
+        const nextTop = computeDesktopTargetTop();
+        if (Math.abs(cards.scrollTop - nextTop) > 1) {
+          cards.scrollTop = nextTop;
+        }
+        updateRailDock();
+        if (++frame < 3) {
+          _toCardRaf = requestAnimationFrame(correctDesktopScroll);
+        }
+      };
+      _toCardRaf = requestAnimationFrame(correctDesktopScroll);
+    }
     return;
   }
   const runMobileScroll = () => {
@@ -1160,6 +1453,7 @@ export function buildOverviewCards() {
     } else {
       scheduleRailDock();
     }
+    syncCardStack();
   }
 }
 
@@ -1188,6 +1482,40 @@ export function initCards() {
   S.actions.syncInlineBar = syncInlineBar;
   S.actions.syncActiveOffId = syncActiveOffId;
   S.actions.updateRailDock = updateRailDock;
+  S.actions.syncCardStack = syncCardStack;
+
+  const dock = $('#catDock');
+  if (dock && !_catDockBound) {
+    _catDockBound = true;
+    dock.onclick = e => {
+      const tab = e.target.closest('.ct-tab[data-cat-c]');
+      if (!tab) return;
+      const tabIdx = +tab.dataset.catC;
+      if (!Number.isFinite(tabIdx)) return;
+      const popEl = $('#pop');
+      const popOpen = Boolean(
+        popEl && popEl.classList.contains('on') && document.body.classList.contains('pop-open')
+      );
+      if (S.DAY) {
+        if (popOpen) hidePop({ instant: true });
+        exitDay(tabIdx);
+        return;
+      }
+      if (S.LEGM) {
+        if (popOpen) hidePop({ instant: true });
+        exitLeg(tabIdx);
+        return;
+      }
+      if (!WIDE() && popOpen) {
+        if (tabIdx === S.cur) {
+          closePop();
+          return;
+        }
+        hidePop({ instant: true });
+      }
+      goCard(tabIdx);
+    };
+  }
 
   if (_cardsInited) return;
   _cardsInited = true;
@@ -1266,6 +1594,17 @@ export function initCards() {
     const isInteractiveChild = !!e.target.closest(
       'button,[data-go],[data-lg],[data-day],[data-dsh],[data-sh],[data-guide],[data-ov-ctry],#offb,[data-off-trip],.elv,a'
     );
+
+    if (
+      !WIDE() &&
+      document.body.classList.contains('pop-open') &&
+      (S.DAY || S.LEGM) &&
+      cardEl &&
+      !e.target.closest('[data-xday],[data-xleg]')
+    ) {
+      closePop();
+      return;
+    }
 
     if (
       (S.DAY || S.LEGM) &&
@@ -1360,18 +1699,18 @@ export function initCards() {
     }
     if (ds) {
       S.SLEG = 0;
-      openSheet(D.DAYPLAN[dsKey].b, dsTab, dsKey);
+      openSheet(D.DAYPLAN[dsKey].b, dsTab, dsKey, { originEl: ds });
       return;
     }
     if (gd) {
       await ensureTrip(false);
-      openGuide(gdTab);
+      openGuide(gdTab, { originEl: gd });
       return;
     }
     if (sh) {
       await ensureTrip(false);
       S.SLEG = shLeg ? 1 : shIdx > 0 ? 2 : 0;
-      openSheet(shIdx, shTab);
+      openSheet(shIdx, shTab, null, { originEl: sh });
     }
   };
 

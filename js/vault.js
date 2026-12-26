@@ -1,6 +1,6 @@
 // Eurotour · Zero-dependency Web Crypto AES-256-GCM Vault, Wallet & Offline Ticket/PDF Viewer
 
-import { S, $, escH, escAttr, lsGet, lsSet, showToast, getNowMs } from './state.js';
+import { S, $, RM, escH, escAttr, lsGet, lsSet, showToast, getNowMs } from './state.js';
 import { svgI } from './icons.js';
 
 const STORAGE_KEY = 'eurotour_vault_key';
@@ -51,6 +51,273 @@ let _viewerOpen = false;
 let _modalOpen = false;
 let _viewerToken = 0;
 let _viewerState = null;
+let _modalOriginEl = null;
+let _viewerOriginEl = null;
+
+// ─── Shared GPU WAAPI FLIP Morph Helpers (reused by #sheet, #vaultModal, #vaultViewer) ───
+
+const _morphState = new WeakMap();
+
+export function getVisibleOriginRect(el) {
+  if (!el || !el.isConnected || typeof el.getBoundingClientRect !== 'function') return null;
+  const cs = getComputedStyle(el);
+  if (cs.display === 'none' || cs.visibility === 'hidden') return null;
+  const r = el.getBoundingClientRect();
+  if (r.width < 4 || r.height < 4) return null;
+  const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+  const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+  if (r.right <= 0 || r.bottom <= 0 || r.left >= vw || r.top >= vh) return null;
+  return r;
+}
+
+export function snapshotOrigin(el) {
+  const rect = getVisibleOriginRect(el);
+  if (!rect) return null;
+  const cs = getComputedStyle(el);
+  const rawR = parseFloat(cs.borderRadius);
+  const maxR = Math.min(rect.width, rect.height) * 0.5;
+  const visR = Number.isFinite(rawR) ? Math.min(rawR, maxR) : Math.min(14, maxR);
+  return { rect, visR };
+}
+
+export function isMorphClosing(el) {
+  const st = el && _morphState.get(el);
+  return Boolean(st && st.kind === 'close');
+}
+
+export function cancelMorph(el) {
+  if (!el) return;
+  const st = _morphState.get(el);
+  if (!st) return;
+  _morphState.delete(el);
+  if (st.timer) clearTimeout(st.timer);
+  if (st.raf1) cancelAnimationFrame(st.raf1);
+  if (st.raf2) cancelAnimationFrame(st.raf2);
+  if (st.anim) {
+    try {
+      st.anim.onfinish = null;
+      st.anim.oncancel = null;
+      st.anim.cancel();
+    } catch (e) {}
+  }
+  if (st.backdropAnim) {
+    try {
+      st.backdropAnim.onfinish = null;
+      st.backdropAnim.oncancel = null;
+      st.backdropAnim.cancel();
+    } catch (e) {}
+  }
+  if (st.backdrop) {
+    st.backdrop.style.transition = '';
+    st.backdrop.style.opacity = '';
+    st.backdrop.style.pointerEvents = '';
+  }
+  el.style.transition = '';
+  el.style.transformOrigin = '';
+  el.style.transform = '';
+  el.style.opacity = '';
+  el.style.borderRadius = '';
+  el.style.pointerEvents = '';
+  el.style.willChange = '';
+}
+
+function calcFlipGeom(targetEl, originSnap) {
+  const tr = targetEl.getBoundingClientRect();
+  if (tr.width < 4 || tr.height < 4) return null;
+  const or = originSnap.rect;
+  const ocx = or.left + or.width * 0.5;
+  const ocy = or.top + or.height * 0.5;
+  const tcx = tr.left + tr.width * 0.5;
+  const tcy = tr.top + tr.height * 0.5;
+  const dx = ocx - tcx;
+  const dy = ocy - tcy;
+  const sx = Math.max(0.08, Math.min(1, or.width / tr.width));
+  const sy = Math.max(0.06, Math.min(1, or.height / tr.height));
+  const targetR = getComputedStyle(targetEl).borderRadius || '0px';
+  const compScale = Math.max(0.35, Math.min(sx, sy));
+  const originR = `${Math.round(Math.min(48, Math.max(8, (originSnap.visR || 12) / compScale)))}px`;
+  const fromTf = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+  return { fromTf, originR, targetR };
+}
+
+export function morphOpenEl(
+  targetEl,
+  originSnap,
+  { duration = 320, easing = 'cubic-bezier(.22, 1, .36, 1)' } = {}
+) {
+  if (!targetEl || !originSnap || RM() || typeof targetEl.animate !== 'function') return false;
+  cancelMorph(targetEl);
+  const geom = calcFlipGeom(targetEl, originSnap);
+  if (!geom) return false;
+  targetEl.style.transition = 'none';
+  targetEl.style.transformOrigin = '50% 50%';
+  targetEl.style.willChange = 'transform, opacity';
+  let anim;
+  try {
+    anim = targetEl.animate(
+      [
+        { transform: geom.fromTf, borderRadius: geom.originR, opacity: 0.45 },
+        { transform: 'none', borderRadius: geom.targetR, opacity: 1 }
+      ],
+      { duration, easing, fill: 'none' }
+    );
+  } catch (e) {
+    targetEl.style.transition = '';
+    targetEl.style.transformOrigin = '';
+    targetEl.style.willChange = '';
+    return false;
+  }
+  const st = { kind: 'open', anim, timer: null, raf1: 0, raf2: 0 };
+  _morphState.set(targetEl, st);
+  const finish = () => {
+    if (_morphState.get(targetEl) !== st) return;
+    _morphState.delete(targetEl);
+    if (st.timer) clearTimeout(st.timer);
+    targetEl.style.transition = '';
+    targetEl.style.transformOrigin = '';
+    targetEl.style.transform = '';
+    targetEl.style.opacity = '';
+    targetEl.style.borderRadius = '';
+    targetEl.style.willChange = '';
+  };
+  anim.onfinish = finish;
+  anim.oncancel = finish;
+  st.timer = setTimeout(finish, duration + 80);
+  return true;
+}
+
+export function morphCloseEl(
+  targetEl,
+  originEl,
+  onDone,
+  {
+    duration = 230,
+    fallbackDuration = 200,
+    easing = 'cubic-bezier(.32, .72, 0, 1)',
+    backdropEl = null
+  } = {}
+) {
+  if (!targetEl || RM() || typeof targetEl.animate !== 'function') {
+    cancelMorph(targetEl);
+    if (typeof onDone === 'function') onDone();
+    return false;
+  }
+  cancelMorph(targetEl);
+  const originSnap = snapshotOrigin(originEl);
+  const geom = originSnap ? calcFlipGeom(targetEl, originSnap) : null;
+  const dur = geom ? duration : fallbackDuration;
+
+  targetEl.style.transition = 'none';
+  targetEl.style.transformOrigin = '50% 50%';
+  targetEl.style.pointerEvents = 'none';
+  targetEl.style.willChange = 'transform, opacity';
+
+  let backdropAnim = null;
+  if (backdropEl && typeof backdropEl.animate === 'function') {
+    backdropEl.style.transition = 'none';
+    backdropEl.style.pointerEvents = 'none';
+    try {
+      backdropAnim = backdropEl.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: dur,
+        easing: 'ease-out',
+        fill: 'forwards'
+      });
+    } catch (e) {}
+  }
+
+  let anim;
+  try {
+    anim = targetEl.animate(
+      geom
+        ? [
+            { transform: 'none', borderRadius: geom.targetR, opacity: 1 },
+            { transform: geom.fromTf, borderRadius: geom.originR, opacity: 0 }
+          ]
+        : [
+            { transform: 'none', opacity: 1 },
+            { transform: 'scale(0.95)', opacity: 0 }
+          ],
+      { duration: dur, easing, fill: 'forwards' }
+    );
+  } catch (e) {
+    if (backdropAnim) {
+      try {
+        backdropAnim.cancel();
+      } catch (x) {}
+    }
+    if (backdropEl) {
+      backdropEl.style.transition = '';
+      backdropEl.style.opacity = '';
+      backdropEl.style.pointerEvents = '';
+    }
+    targetEl.style.transition = '';
+    targetEl.style.transformOrigin = '';
+    targetEl.style.pointerEvents = '';
+    targetEl.style.willChange = '';
+    if (typeof onDone === 'function') onDone();
+    return false;
+  }
+
+  const st = { kind: 'close', anim, backdrop: backdropEl, backdropAnim, timer: null, raf1: 0, raf2: 0 };
+  _morphState.set(targetEl, st);
+
+  let finished = false;
+  const finish = () => {
+    if (finished || _morphState.get(targetEl) !== st) return;
+    finished = true;
+    if (st.timer) {
+      clearTimeout(st.timer);
+      st.timer = null;
+    }
+    if (typeof onDone === 'function') onDone();
+    try {
+      anim.onfinish = null;
+      anim.oncancel = null;
+      anim.cancel();
+    } catch (e) {}
+    if (backdropAnim) {
+      try {
+        backdropAnim.onfinish = null;
+        backdropAnim.oncancel = null;
+        backdropAnim.cancel();
+      } catch (e) {}
+    }
+    targetEl.style.transformOrigin = '';
+    targetEl.style.transform = '';
+    targetEl.style.opacity = '';
+    targetEl.style.borderRadius = '';
+    targetEl.style.pointerEvents = '';
+    targetEl.style.willChange = '';
+    if (backdropEl) {
+      backdropEl.style.opacity = '';
+      backdropEl.style.pointerEvents = '';
+    }
+    const restoreTrans = () => {
+      if (_morphState.get(targetEl) !== st) return;
+      _morphState.delete(targetEl);
+      if (st.raf1) cancelAnimationFrame(st.raf1);
+      if (st.raf2) cancelAnimationFrame(st.raf2);
+      if (st.timer) clearTimeout(st.timer);
+      if (targetEl.isConnected) targetEl.style.transition = '';
+      if (backdropEl && backdropEl.isConnected) backdropEl.style.transition = '';
+    };
+    st.raf1 = requestAnimationFrame(() => {
+      st.raf1 = 0;
+      st.raf2 = requestAnimationFrame(() => {
+        st.raf2 = 0;
+        restoreTrans();
+      });
+    });
+    st.timer = setTimeout(restoreTrans, 80);
+  };
+  anim.onfinish = finish;
+  st.timer = setTimeout(finish, dur + 80);
+  return true;
+}
+
+export function resetWalletFilter() {
+  _walletFilter = 'all';
+}
 
 const _td = new TextDecoder();
 const _te = new TextEncoder();
@@ -694,28 +961,57 @@ function closeUnlockModal() {
   const el = $('#vaultModal');
   if (!el || !_modalOpen) return false;
   _modalOpen = false;
-  el.classList.remove('on');
-  el.setAttribute('aria-hidden', 'true');
   syncBodyVaultOpen();
+  const card = el.querySelector('.vm-card');
+  const origin = _modalOriginEl;
+  _modalOriginEl = null;
+  const finishHide = () => {
+    el.classList.remove('on');
+    el.setAttribute('aria-hidden', 'true');
+  };
+  if (!RM() && card) {
+    morphCloseEl(card, origin, finishHide, {
+      duration: 210,
+      fallbackDuration: 200,
+      backdropEl: el
+    });
+  } else {
+    cancelMorph(card);
+    finishHide();
+  }
   return true;
 }
 
-export function openUnlockModal() {
+export function openUnlockModal(originEl = null) {
   if (_unlocked) return;
   const el = ensureUnlockModal();
+  const card = el.querySelector('.vm-card');
   const errEl = el.querySelector('#vmErr');
   const input = el.querySelector('#vmInput');
+  const originSnap = snapshotOrigin(originEl);
+  _modalOriginEl = originEl || null;
+  if (card && isMorphClosing(card)) {
+    cancelMorph(card);
+    el.classList.remove('on');
+  }
   if (errEl) {
     errEl.textContent = '';
     errEl.classList.remove('on');
   }
+  const wasOpen = el.classList.contains('on');
   _modalOpen = true;
+  if (!wasOpen && originSnap && !RM() && card) {
+    card.style.transition = 'none';
+  }
   el.classList.add('on');
   el.setAttribute('aria-hidden', 'false');
   syncBodyVaultOpen();
+  if (!wasOpen && originSnap && !RM() && card) {
+    morphOpenEl(card, originSnap, { duration: 300 });
+  }
   setTimeout(() => {
     if (_modalOpen && input) input.focus();
-  }, 60);
+  }, 80);
 }
 
 // ─── Unified Wallet Renderer (inside #sheet) ──────────────────────────────────
@@ -1284,7 +1580,7 @@ export function bindWalletEvents(rootEl, pendingBkHtmlOrOpts = '') {
     const openBtn = e.target.closest('[data-vault-open]');
     if (openBtn) {
       e.stopPropagation();
-      openTicketViewer(openBtn.dataset.vaultOpen);
+      openTicketViewer(openBtn.dataset.vaultOpen, openBtn);
       return;
     }
 
@@ -1303,7 +1599,7 @@ export function bindWalletEvents(rootEl, pendingBkHtmlOrOpts = '') {
       const card = e.target.closest('[data-vault-open-card]');
       if (card && card.dataset.vaultOpenCard) {
         e.stopPropagation();
-        openTicketViewer(card.dataset.vaultOpenCard);
+        openTicketViewer(card.dataset.vaultOpenCard, card);
       }
     }
   });
@@ -1812,9 +2108,9 @@ function renderViewerContent() {
   }
 }
 
-export function openTicketViewer(itemId) {
+export function openTicketViewer(itemId, originEl = null) {
   if (!_unlocked || !_data || !Array.isArray(_data.items)) {
-    openUnlockModal();
+    openUnlockModal(originEl);
     return;
   }
   const item = _data.items.find(it => it && it.id === itemId);
@@ -1830,6 +2126,14 @@ export function openTicketViewer(itemId) {
   const hasPages = Array.isArray(item.pages) && item.pages.length > 0;
 
   const el = ensureViewerEl();
+  const panel = el.querySelector('.vv-panel');
+  const originSnap = snapshotOrigin(originEl);
+  _viewerOriginEl = originEl || null;
+  if (panel && isMorphClosing(panel)) {
+    cancelMorph(panel);
+    el.classList.remove('on', 'vv-fs');
+  }
+  const wasOpen = el.classList.contains('on');
   _viewerState = {
     item,
     tab: !hasQrs && !hasDetails && hasPages ? 'pages' : 'details',
@@ -1839,11 +2143,17 @@ export function openTicketViewer(itemId) {
     fs: false
   };
   _viewerOpen = true;
+  if (!wasOpen && originSnap && !RM() && panel) {
+    panel.style.transition = 'none';
+  }
   el.classList.remove('vv-fs');
   el.classList.add('on');
   el.setAttribute('aria-hidden', 'false');
   syncBodyVaultOpen();
   renderViewerContent();
+  if (!wasOpen && originSnap && !RM() && panel) {
+    morphOpenEl(panel, originSnap, { duration: 320 });
+  }
 }
 
 function closeTicketViewer() {
@@ -1852,9 +2162,24 @@ function closeTicketViewer() {
   _viewerOpen = false;
   _viewerState = null;
   ++_viewerToken;
-  el.classList.remove('on', 'vv-fs');
-  el.setAttribute('aria-hidden', 'true');
   syncBodyVaultOpen();
+  const panel = el.querySelector('.vv-panel');
+  const origin = _viewerOriginEl;
+  _viewerOriginEl = null;
+  const finishHide = () => {
+    el.classList.remove('on', 'vv-fs');
+    el.setAttribute('aria-hidden', 'true');
+  };
+  if (!RM() && panel) {
+    morphCloseEl(panel, origin, finishHide, {
+      duration: 220,
+      fallbackDuration: 200,
+      backdropEl: el
+    });
+  } else {
+    cancelMorph(panel);
+    finishHide();
+  }
   return true;
 }
 

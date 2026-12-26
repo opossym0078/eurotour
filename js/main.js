@@ -393,6 +393,7 @@ export async function switchTrip(tripId, opts = {}) {
     syncVpBtn(false);
     syncInlineBar();
   }
+  S.actions.syncCardStack && S.actions.syncCardStack();
 
   requestAnimationFrame(() => {
     if (seq !== getTripSeq()) return;
@@ -403,9 +404,11 @@ export async function switchTrip(tripId, opts = {}) {
   return true;
 }
 
-function handleVaultBtnClick() {
-  if (isVaultUnlocked()) openGuide('bk');
-  else openUnlockModal();
+function handleVaultBtnClick(originBtn = null) {
+  const btn =
+    originBtn && typeof originBtn.getBoundingClientRect === 'function' ? originBtn : $('#vaultBtn');
+  if (isVaultUnlocked()) openGuide('bk', { originEl: btn });
+  else openUnlockModal(btn);
 }
 
 function syncVaultUi() {
@@ -456,7 +459,7 @@ function initInlineBarEvents() {
       e.stopPropagation();
 
       if (act === 'vault') {
-        handleVaultBtnClick();
+        handleVaultBtnClick(ctrl);
         return;
       }
 
@@ -488,7 +491,7 @@ function initInlineBarEvents() {
 
 function initInteractions() {
   // Subtle haptics on interactive taps
-  const HAPTIC_SEL = 'button,.btn,.dy,.sg,.pl,.sr.sr-i,.x,.tabs button,a,.card2,#euroInlineBar,[data-ib],[data-ib-day]';
+  const HAPTIC_SEL = 'button,.btn,.dy,.sg,.pl,.sr.sr-i,.x,.tabs button,a,.card2,.ct-tab,#euroInlineBar,[data-ib],[data-ib-day]';
   const hz = n => {
     try {
       if (window.EurotourApp) {
@@ -664,6 +667,7 @@ function initResizeSync() {
           requestAnimationFrame(() => toCard(S.cur, false));
         }
       }
+      S.actions.syncCardStack && S.actions.syncCardStack();
     }, 150);
   };
 
@@ -788,7 +792,7 @@ async function boot() {
   });
 
   const vaultBtn = $('#vaultBtn');
-  if (vaultBtn) vaultBtn.onclick = handleVaultBtnClick;
+  if (vaultBtn) vaultBtn.onclick = () => handleVaultBtnClick(vaultBtn);
 
   const themeBtn = $('#themeBtn');
   if (themeBtn) {
@@ -874,6 +878,7 @@ async function boot() {
   }
   syncVpBtn(false);
   syncInlineBar();
+  S.actions.syncCardStack && S.actions.syncCardStack();
   initChecklistSync({
     readTripState: readChecklistTripState,
     writeTripState: writeChecklistTripState,
