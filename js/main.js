@@ -79,7 +79,8 @@ import {
   setRailTripHandler,
   scrollRailToTrip,
   syncInlineBar,
-  syncActiveOffId
+  syncActiveOffId,
+  syncViewportCardsMode
 } from './ui-cards.js';
 import { initWeather, paintWx } from './weather.js';
 import { initGps } from './gps.js';
@@ -646,6 +647,7 @@ function initResizeSync() {
         syncScheduleMode();
         syncInlineBar();
       }
+      syncViewportCardsMode(crossed);
 
       const pop = $('#pop');
       const popOpen = !!(pop && pop.classList.contains('on'));

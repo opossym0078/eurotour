@@ -84,6 +84,52 @@ let _lastStackFrontH = null;
 let _stackSettleTimer = null;
 let _catDockBound = false;
 
+// ═══ Desktop (>= 760px) Continuous Card-to-Tab Morph State ═══
+const DM_TAB_VISIBLE_H = 42;
+const DM_TAB_TUCK = 10;
+const DM_TAB_H = DM_TAB_VISIBLE_H + DM_TAB_TUCK;
+const DM_BELOW_TABS_Y = DM_TAB_VISIBLE_H;
+const DM_TAB_GAP = 3;
+const DM_CARD_GAP = 10;
+const DM_FALLBACK_H = 236;
+const DM_WHEEL_THRESHOLD = 22;
+const DM_WHEEL_COOLDOWN_MS = 240;
+
+let _dmActive = false;
+let _dmTripId = '';
+let _dmCards = [];
+let _dmFullH = [];
+let _dmRailW = 0;
+let _dmRailH = 0;
+let _dmMeasureKey = '';
+let _dmP = 0;
+let _dmTargetP = 0;
+let _dmAnimRaf = 0;
+let _dmDayBase = null;
+let _dmFromDayBase = null;
+let _dmClosingDayBase = null;
+let _dmFrontShowTimer = null;
+let _dmFrontRemoveTimer = null;
+let _dmWheelAcc = 0;
+let _dmWheelLastTs = 0;
+let _dmWheelCooldownUntil = 0;
+let _dmFontsHooked = false;
+
+const dmClamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const dmLerp = (a, b, t) => a + (b - a) * t;
+const dmSmooth = t => {
+  const x = dmClamp(t, 0, 1);
+  return x * x * (3 - 2 * x);
+};
+const dmEaseOutCubic = t => {
+  const x = dmClamp(t, 0, 1);
+  return 1 - (1 - x) * (1 - x) * (1 - x);
+};
+const dmEaseInOutCubic = t => {
+  const x = dmClamp(t, 0, 1);
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+};
+
 const CAT_OV_GRADS = {
   eurotour: {
     stops: [
@@ -105,11 +151,696 @@ const CAT_OV_GRADS = {
   }
 };
 
-function catStarSvg(tripId) {
+function catStarSvg(tripId, scope = 'cat') {
   const cfg = CAT_OV_GRADS[tripId] || CAT_OV_GRADS.eurotour;
-  const gid = `ctStarGrad-${tripId === 'istanbul' ? 'ist' : 'eu'}`;
+  const gid = `ctStarGrad-${tripId === 'istanbul' ? 'ist' : 'eu'}-${scope}`;
   const stopsHtml = cfg.stops.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join('');
   return `<svg class="ct-star-ic" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="${gid}" x1="0%" y1="0%" x2="100%" y2="100%">${stopsHtml}</linearGradient></defs><path fill="url(#${gid})" d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>`;
+}
+
+function activeDayBaseIdx() {
+  const bLen = Array.isArray(D.B) ? D.B.length : 0;
+  if (bLen <= 0) return 1;
+  let activeBaseC = 1;
+  if (S.DAY && D.DAYPLAN && D.DAYPLAN[S.DAY]) {
+    activeBaseC = D.DAYPLAN[S.DAY].b + 1;
+  } else if (S.LEGM) {
+    activeBaseC = Math.min(S.LEGM + 1, bLen);
+  } else {
+    activeBaseC = Math.max(1, Math.min(S.cur || 1, bLen));
+  }
+  return Math.max(1, Math.min(activeBaseC, bLen));
+}
+
+function tabSlot(i, count, activeCurBaseIdx, railW) {
+  if (count <= 1) return { x: 0, w: railW };
+  const gap = railW < 360 && count >= 7 ? 2 : DM_TAB_GAP;
+  const totalW = railW - gap * (count - 1);
+  if (activeCurBaseIdx != null && activeCurBaseIdx === count - 1) {
+    const activeW = Math.min(168, Math.max(146, Math.round(railW * 0.44)));
+    const prevCount = count - 1;
+    const prevW = Math.max(16, (totalW - activeW) / prevCount);
+    if (i < prevCount) return { x: i * (prevW + gap), w: prevW };
+    return { x: prevCount * (prevW + gap), w: totalW - prevW * prevCount };
+  }
+  const w = totalW / count;
+  return { x: i * (w + gap), w };
+}
+
+function cancelDesktopMorphAnim() {
+  if (_dmAnimRaf) {
+    cancelAnimationFrame(_dmAnimRaf);
+    _dmAnimRaf = 0;
+  }
+}
+
+function clearCardMorphInline(el) {
+  if (!el) return;
+  el.classList.remove('dm-card', 'dm-tab', 'dm-front', 'dm-cur-base', 'dm-other-trip', 'dm-offscreen');
+  el.style.transform = '';
+  el.style.width = '';
+  el.style.height = '';
+  el.style.borderRadius = '';
+  el.style.zIndex = '';
+  el.style.opacity = '';
+  el.style.visibility = '';
+  el.style.pointerEvents = '';
+  if (el.dataset.dmTitled) {
+    el.removeAttribute('title');
+    delete el.dataset.dmTitled;
+  }
+  const isOv = el.classList.contains('ov-card');
+  const hd = el.querySelector(isOv ? ':scope > .ov-hd' : ':scope > .chd');
+  if (hd) {
+    hd.style.padding = '';
+    hd.style.minHeight = '';
+    hd.style.gap = '';
+    hd.style.borderBottomColor = '';
+    const badge = isOv ? hd.querySelector('.ov-slot') : hd.querySelector('.num');
+    if (badge) {
+      badge.style.width = '';
+      badge.style.height = '';
+      badge.style.flexBasis = '';
+      badge.style.borderRadius = '';
+      badge.style.fontSize = '';
+    }
+    if (isOv) {
+      const offBtn = hd.querySelector('.offb-ov');
+      if (offBtn) {
+        offBtn.style.opacity = '';
+        offBtn.style.pointerEvents = '';
+      }
+      const starNum = hd.querySelector('.ov-star-num');
+      if (starNum) {
+        starNum.style.opacity = '';
+        const starIc = starNum.querySelector('.ct-star-ic');
+        if (starIc) {
+          starIc.style.width = '';
+          starIc.style.height = '';
+        }
+      }
+    }
+    const txt = isOv ? hd.querySelector('.ov-ttl') : hd.querySelector(':scope > div:not(.num):not(.nts)');
+    if (txt) {
+      txt.style.opacity = '';
+      txt.style.maxWidth = '';
+      txt.style.flex = '';
+    }
+    const nm = hd.querySelector('.nm');
+    if (nm) {
+      nm.style.fontSize = '';
+      if (el.dataset.fullName && nm.textContent !== el.dataset.fullName) {
+        nm.textContent = el.dataset.fullName;
+      }
+    }
+    const sub = hd.querySelector('.sub');
+    if (sub) {
+      sub.style.display = '';
+      sub.style.opacity = '';
+      sub.style.maxHeight = '';
+      sub.style.marginTop = '';
+    }
+    const nts = hd.querySelector('.nts');
+    if (nts) {
+      nts.style.display = '';
+      nts.style.opacity = '';
+    }
+  }
+  const bd = el.querySelector(':scope > .cbd');
+  if (bd) {
+    bd.style.opacity = '';
+    bd.style.pointerEvents = '';
+  }
+}
+
+function removeDesktopDayFront(immediate = false) {
+  if (_dmFrontShowTimer) {
+    clearTimeout(_dmFrontShowTimer);
+    _dmFrontShowTimer = null;
+  }
+  if (_dmFrontRemoveTimer) {
+    clearTimeout(_dmFrontRemoveTimer);
+    _dmFrontRemoveTimer = null;
+  }
+  const cards = $('#cards');
+  if (!cards) return;
+  const fronts = [...cards.querySelectorAll(':scope > .dm-day-front')];
+  if (!fronts.length) return;
+  if (immediate || RM()) {
+    fronts.forEach(el => {
+      cleanupElevCharts(el);
+      el.remove();
+    });
+    return;
+  }
+  fronts.forEach(el => {
+    cleanupElevCharts(el);
+    el.classList.remove('on');
+    el.dataset.closing = '1';
+    el.style.pointerEvents = 'none';
+  });
+  _dmFrontRemoveTimer = setTimeout(() => {
+    _dmFrontRemoveTimer = null;
+    fronts.forEach(el => {
+      if (el.isConnected) el.remove();
+    });
+  }, 240);
+}
+
+function mountDesktopDayFront(html, { instant = false } = {}) {
+  const cards = $('#cards');
+  if (!cards) return null;
+  removeDesktopDayFront(true);
+  const tmp = document.createElement('div');
+  tmp.innerHTML = html.trim();
+  const front = tmp.firstElementChild;
+  if (!front) return null;
+  front.classList.add('dm-day-front');
+  if (instant || RM()) front.classList.add('on');
+  cards.appendChild(front);
+  mountElevCharts(front);
+  if (!instant && !RM()) {
+    _dmFrontShowTimer = setTimeout(() => {
+      _dmFrontShowTimer = null;
+      if (front.isConnected && !front.dataset.closing && (S.DAY || S.LEGM)) {
+        front.classList.add('on');
+      }
+    }, 70);
+  }
+  return front;
+}
+
+function teardownDesktopMorph() {
+  cancelDesktopMorphAnim();
+  removeDesktopDayFront(true);
+  const cards = $('#cards');
+  if (cards) {
+    cards.querySelectorAll(':scope > .card2').forEach(clearCardMorphInline);
+  }
+  _dmActive = false;
+  _dmTripId = '';
+  _dmCards = [];
+  _dmFullH = [];
+  _dmMeasureKey = '';
+  _dmDayBase = null;
+  _dmFromDayBase = null;
+  _dmClosingDayBase = null;
+}
+
+function collectDesktopCards(tripId = curTripId()) {
+  const cards = $('#cards');
+  if (!cards) return false;
+  const all = [...cards.querySelectorAll(':scope > .card2:not(.dm-day-front)')];
+  if (!all.length) {
+    _dmCards = [];
+    return false;
+  }
+  const activeList = [];
+  for (let i = 0; i < all.length; i++) {
+    const el = all[i];
+    const tid = el.dataset.tripId || tripId;
+    if (tid !== tripId) {
+      clearCardMorphInline(el);
+      el.classList.add('dm-card', 'dm-other-trip');
+      continue;
+    }
+    el.classList.remove('dm-other-trip');
+    el.classList.add('dm-card');
+    const c = el.dataset.c != null ? +el.dataset.c : activeList.length;
+    const isOv = el.classList.contains('ov-card');
+    const hd = el.querySelector(isOv ? ':scope > .ov-hd' : ':scope > .chd');
+    const badge = hd ? (isOv ? hd.querySelector('.ov-slot') : hd.querySelector('.num')) : null;
+    const offBtn = isOv && hd ? hd.querySelector('.offb-ov') : null;
+    const starNum = isOv && hd ? hd.querySelector('.ov-star-num') : null;
+    const starIc = starNum ? starNum.querySelector('.ct-star-ic') : null;
+    const txt = hd ? (isOv ? hd.querySelector('.ov-ttl') : hd.querySelector(':scope > div:not(.num):not(.nts)')) : null;
+    const nm = hd ? hd.querySelector('.nm') : null;
+    const sub = hd ? hd.querySelector('.sub') : null;
+    const nts = hd ? hd.querySelector('.nts') : null;
+    const bd = el.querySelector(':scope > .cbd');
+    const fullName = el.dataset.fullName || (nm ? nm.textContent : '');
+    if (!el.dataset.fullName && fullName) el.dataset.fullName = fullName;
+    const shortName = isOv ? 'Обзор' : shortN(fullName);
+    activeList.push({
+      el,
+      c,
+      isOv,
+      hd,
+      badge,
+      offBtn,
+      starNum,
+      starIc,
+      txt,
+      nm,
+      sub,
+      nts,
+      bd,
+      fullName,
+      shortName
+    });
+  }
+  activeList.sort((a, b) => a.c - b.c);
+  _dmCards = activeList;
+  _dmTripId = tripId;
+  _dmActive = true;
+  return activeList.length > 0;
+}
+
+function readDesktopRailMetrics() {
+  const cards = $('#cards');
+  const topEl = $('#top');
+  const rawW =
+    (cards && cards.clientWidth) ||
+    (topEl && topEl.offsetWidth) ||
+    parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sw')) ||
+    400;
+  const rawH = (cards && cards.clientHeight) || Math.max(420, innerHeight - 120);
+  return { railW: Math.round(rawW), railH: Math.round(rawH) };
+}
+
+function measureDesktopCards(force = false) {
+  if (!WIDE() || !_dmCards.length) return false;
+  const { railW, railH } = readDesktopRailMetrics();
+  const key = `${_dmTripId}|${railW}`;
+  if (!force && _dmMeasureKey === key && _dmFullH.length === _dmCards.length && _dmFullH.every(h => h > 80)) {
+    _dmRailW = railW;
+    _dmRailH = railH;
+    return false;
+  }
+
+  for (let i = 0; i < _dmCards.length; i++) {
+    const r = _dmCards[i];
+    r.el.classList.remove('dm-tab', 'dm-front', 'dm-cur-base', 'dm-offscreen');
+    r.el.style.width = railW + 'px';
+    r.el.style.height = 'auto';
+    r.el.style.visibility = '';
+    if (r.hd) {
+      r.hd.style.padding = '';
+      r.hd.style.minHeight = '';
+      r.hd.style.gap = '';
+      r.hd.style.borderBottomColor = '';
+    }
+    if (r.badge) {
+      r.badge.style.width = '';
+      r.badge.style.height = '';
+      r.badge.style.flexBasis = '';
+      r.badge.style.borderRadius = '';
+      r.badge.style.fontSize = '';
+    }
+    if (r.txt) {
+      r.txt.style.opacity = '';
+      r.txt.style.maxWidth = '';
+      r.txt.style.flex = '';
+    }
+    if (r.nm) {
+      r.nm.style.fontSize = '';
+      if (r.nm.textContent !== r.fullName) r.nm.textContent = r.fullName;
+    }
+    if (r.sub) {
+      r.sub.style.display = '';
+      r.sub.style.opacity = '';
+      r.sub.style.maxHeight = '';
+      r.sub.style.marginTop = '';
+    }
+    if (r.nts) {
+      r.nts.style.display = '';
+      r.nts.style.opacity = '';
+    }
+    if (r.bd) {
+      r.bd.style.opacity = '';
+      r.bd.style.pointerEvents = '';
+    }
+  }
+
+  const heights = new Array(_dmCards.length);
+  let allValid = true;
+  for (let i = 0; i < _dmCards.length; i++) {
+    const h = Math.ceil(_dmCards[i].el.offsetHeight);
+    if (h > 80) {
+      heights[i] = h;
+    } else {
+      heights[i] = DM_FALLBACK_H;
+      allValid = false;
+    }
+  }
+  _dmFullH = heights;
+  _dmRailW = railW;
+  _dmRailH = railH;
+  _dmMeasureKey = allValid ? key : '';
+  return true;
+}
+
+function ensureDesktopMorphReady(forceMeasure = false, tripId = curTripId()) {
+  if (!WIDE()) return false;
+  const needCollect =
+    !_dmActive ||
+    _dmTripId !== tripId ||
+    !_dmCards.length ||
+    !_dmCards[0].el ||
+    !_dmCards[0].el.isConnected;
+  if (needCollect) {
+    if (!collectDesktopCards(tripId)) return false;
+    _dmMeasureKey = '';
+  }
+  measureDesktopCards(forceMeasure || needCollect);
+  return _dmCards.length > 0;
+}
+
+function layoutDesktopMorph(progress) {
+  if (!WIDE() || !_dmCards.length) return;
+  const n = _dmCards.length;
+  const isDay = Boolean(S.DAY || S.LEGM);
+  const activeDayBase = isDay ? (_dmDayBase != null ? _dmDayBase : activeDayBaseIdx()) : null;
+  const closingBase = !isDay ? _dmClosingDayBase : null;
+  const maxP = isDay || closingBase != null ? n : n - 1;
+  _dmP = dmClamp(progress, 0, maxP);
+
+  const k = Math.min(n - 1, Math.floor(_dmP));
+  const t = dmClamp(_dmP - k, 0, 1);
+  const railW = _dmRailW || 400;
+  const railH = _dmRailH || 600;
+  const tabRowScale = isDay ? 0.96 : 0.97;
+
+  const s0Active =
+    isDay && activeDayBase != null && k === activeDayBase + 1
+      ? activeDayBase
+      : isDay && _dmFromDayBase != null && k === _dmFromDayBase + 1
+        ? _dmFromDayBase
+        : closingBase != null && k === closingBase + 1
+          ? closingBase
+          : null;
+  const s1Active =
+    isDay && activeDayBase != null && k === activeDayBase
+      ? activeDayBase
+      : isDay && _dmFromDayBase != null && k === _dmFromDayBase
+        ? _dmFromDayBase
+        : closingBase != null && k === closingBase
+          ? closingBase
+          : null;
+
+  const hK = _dmFullH[k] || DM_FALLBACK_H;
+  let trailY =
+    k === 0
+      ? dmLerp(hK + DM_CARD_GAP, DM_BELOW_TABS_Y, dmEaseOutCubic(t))
+      : dmLerp(DM_BELOW_TABS_Y + hK + DM_CARD_GAP, DM_BELOW_TABS_Y, dmEaseOutCubic(t));
+
+  for (let i = 0; i < n; i++) {
+    const r = _dmCards[i];
+    const fullH = _dmFullH[i] || DM_FALLBACK_H;
+    const hideAfterDay = isDay && activeDayBase != null && i > activeDayBase;
+
+    let x = 0;
+    let y = 0;
+    let w = railW;
+    let h = fullH;
+    let op = hideAfterDay ? 0 : 1;
+    let z = 10;
+    let foldAmt = 0;
+    let isTab = false;
+    let isFront = false;
+    let radius = 20;
+    let cardScale = 1;
+
+    if (i < k) {
+      const u = dmSmooth(t / 0.72);
+      const s0 = tabSlot(i, k, s0Active, railW);
+      const s1 = tabSlot(i, k + 1, s1Active, railW);
+      x = dmLerp(s0.x, s1.x, u);
+      w = dmLerp(s0.w, s1.w, u);
+      y = 0;
+      h = DM_TAB_H;
+      foldAmt = 1;
+      isTab = true;
+      cardScale = tabRowScale;
+      z = 6 + i;
+      radius = 13;
+    } else if (i === k) {
+      if (k === 0) {
+        const fy = dmSmooth(t);
+        x = 0;
+        y = 0;
+        w = railW;
+        h = dmLerp(fullH, DM_TAB_H, fy);
+        foldAmt = fy;
+        isTab = t > 0.35;
+        isFront = !isDay && t <= 0.12;
+        cardScale = dmLerp(1, tabRowScale, fy);
+        z = t > 0.08 ? 5 : 22;
+        radius = dmLerp(20, 13, fy);
+      } else {
+        const fh = dmSmooth(t / 0.68);
+        const fx = dmSmooth((t - 0.08) / 0.74);
+        const fy = dmSmooth((t - 0.28) / 0.72);
+        const sEnd = tabSlot(k, k + 1, s1Active, railW);
+        x = dmLerp(0, sEnd.x, fx);
+        w = dmLerp(railW, sEnd.w, fx);
+        y = dmLerp(DM_BELOW_TABS_Y, 0, fy);
+        h = dmLerp(fullH, DM_TAB_H, fh);
+        foldAmt = fh;
+        isTab = t > 0.32;
+        isFront = !isDay && t <= 0.12;
+        cardScale = dmLerp(1, tabRowScale, fh);
+        z = t <= 0.08 ? 22 : 6 + k;
+        radius = dmLerp(20, 13, fh);
+      }
+    } else {
+      const pos = i - k;
+      y = trailY;
+      trailY += fullH + DM_CARD_GAP;
+      x = 0;
+      w = railW;
+      h = fullH;
+      foldAmt = 0;
+      isFront = !isDay && pos === 1 && t > 0.25;
+      z = pos === 1 && t > 0.08 ? 22 : Math.max(1, 22 - pos);
+    }
+
+    const isCurBase = Boolean(isDay && activeDayBase != null && i === activeDayBase && isTab);
+    const insetX = railW * (1 - cardScale) * 0.5;
+    const drawX = insetX + x * cardScale;
+    const drawW = w * cardScale;
+
+    r.el.style.transform = `translate3d(${drawX.toFixed(1)}px,${y.toFixed(1)}px,0)`;
+    r.el.style.width = drawW.toFixed(1) + 'px';
+    r.el.style.height = h.toFixed(1) + 'px';
+    r.el.style.borderRadius = isTab
+      ? `${radius.toFixed(1)}px ${radius.toFixed(1)}px 8px 8px`
+      : `${radius.toFixed(1)}px`;
+    r.el.style.zIndex = String(z);
+    r.el.style.opacity = String(op);
+    r.el.style.visibility = hideAfterDay ? 'hidden' : '';
+    r.el.style.pointerEvents = hideAfterDay || op < 0.05 ? 'none' : 'auto';
+    r.el.classList.toggle('dm-tab', isTab);
+    r.el.classList.toggle('dm-front', isFront);
+    r.el.classList.toggle('dm-cur-base', isCurBase);
+    r.el.classList.toggle('dm-offscreen', !hideAfterDay && !isTab && y > railH + 80);
+
+    if (isTab) {
+      const tabTitle = r.isOv ? 'Обзор маршрута' : `${r.c}. ${r.shortName}`;
+      if (r.el.title !== tabTitle) r.el.title = tabTitle;
+      r.el.dataset.dmTitled = '1';
+    } else if (r.el.dataset.dmTitled) {
+      r.el.removeAttribute('title');
+      delete r.el.dataset.dmTitled;
+    }
+
+    const bodyOp = dmClamp(1 - foldAmt * 2.2, 0, 1);
+    if (r.bd) {
+      r.bd.style.opacity = bodyOp.toFixed(3);
+      r.bd.style.pointerEvents = bodyOp < 0.15 ? 'none' : '';
+    }
+    if (r.sub) {
+      if (bodyOp <= 0.02) {
+        r.sub.style.display = 'none';
+      } else {
+        r.sub.style.display = '';
+        r.sub.style.opacity = bodyOp.toFixed(3);
+        r.sub.style.maxHeight = (bodyOp * 18).toFixed(1) + 'px';
+        r.sub.style.marginTop = (bodyOp * 2).toFixed(1) + 'px';
+      }
+    }
+    if (r.nts) {
+      if (bodyOp <= 0.02) {
+        r.nts.style.display = 'none';
+      } else {
+        r.nts.style.display = '';
+        r.nts.style.opacity = bodyOp.toFixed(3);
+      }
+    }
+
+    const titleKeep =
+      foldAmt < 0.2
+        ? 1
+        : isCurBase && drawW >= 120
+          ? 1
+          : dmClamp((drawW - 76) / 28, 0, 1);
+    if (r.txt) {
+      if (titleKeep <= 0.02) {
+        r.txt.style.opacity = '0';
+        r.txt.style.maxWidth = '0px';
+        r.txt.style.flex = '0 0 0px';
+      } else {
+        r.txt.style.opacity = titleKeep.toFixed(3);
+        r.txt.style.maxWidth = '';
+        r.txt.style.flex = '1 1 0px';
+      }
+    }
+
+    const targetBadge =
+      drawW >= 36
+        ? 28
+        : drawW >= 24
+          ? Math.min(28, Math.max(20, Math.floor(drawW - 4)))
+          : Math.max(16, Math.floor(drawW - 4));
+    const badgeSz = dmLerp(30, targetBadge, foldAmt);
+    const compactCenter = (1 - titleKeep) * foldAmt;
+    const centeredPadX = Math.max(1, (drawW - 2 - badgeSz) / 2);
+    const tabPadX =
+      titleKeep <= 0.04 ? centeredPadX : dmLerp(isCurBase ? 7 : 8, centeredPadX, 1 - titleKeep);
+    const padX = dmLerp(13, tabPadX, foldAmt);
+    const tabPadTop = Math.max(3, (DM_TAB_VISIBLE_H - 2 - badgeSz) / 2);
+    const tabPadBot = Math.max(8, DM_TAB_H - 2 - badgeSz - tabPadTop);
+    const padTop = dmLerp(10, tabPadTop, foldAmt);
+    const padBot = dmLerp(9, tabPadBot, foldAmt);
+    const gapVal = dmLerp(10, compactCenter > 0.5 ? 0 : isCurBase ? 5.5 : 6, foldAmt);
+
+    if (r.hd) {
+      r.hd.style.padding = `${padTop.toFixed(1)}px ${padX.toFixed(1)}px ${padBot.toFixed(1)}px`;
+      r.hd.style.minHeight = foldAmt > 0.05 ? dmLerp(48, DM_TAB_H, foldAmt).toFixed(1) + 'px' : '';
+      r.hd.style.gap = gapVal.toFixed(1) + 'px';
+      r.hd.style.borderBottomColor = foldAmt > 0.2 ? 'transparent' : '';
+    }
+    if (r.badge) {
+      r.badge.style.width = badgeSz.toFixed(1) + 'px';
+      r.badge.style.height = badgeSz.toFixed(1) + 'px';
+      r.badge.style.flexBasis = badgeSz.toFixed(1) + 'px';
+      r.badge.style.borderRadius = badgeSz < 24 ? '6.5px' : '';
+      if (!r.isOv) {
+        r.badge.style.fontSize = badgeSz < 25 ? Math.max(10, badgeSz * 0.48).toFixed(1) + 'px' : '';
+      }
+    }
+    if (r.isOv) {
+      if (r.offBtn) {
+        r.offBtn.style.opacity = bodyOp.toFixed(3);
+        r.offBtn.style.pointerEvents = foldAmt > 0.25 ? 'none' : '';
+      }
+      if (r.starNum) {
+        const starOp = dmClamp((foldAmt - 0.14) / 0.52, 0, 1);
+        r.starNum.style.opacity = starOp.toFixed(3);
+      }
+      if (r.starIc) {
+        const icSz = Math.round(badgeSz * 0.57);
+        r.starIc.style.width = icSz + 'px';
+        r.starIc.style.height = icSz + 'px';
+      }
+    }
+    if (r.nm) {
+      const baseNmSz = railW <= 360 ? 16 : 18;
+      const tabNmSz = isCurBase ? 12 : 12.5;
+      r.nm.style.fontSize = foldAmt > 0.02 ? dmLerp(baseNmSz, tabNmSz, foldAmt).toFixed(2) + 'px' : '';
+      const wantNm = foldAmt > 0.5 ? r.shortName : r.fullName;
+      if (r.nm.textContent !== wantNm) r.nm.textContent = wantNm;
+    }
+  }
+}
+
+function animateDesktopP(targetP, { instant = false, baseMs = 240, perCardMs = 130, maxMs = 860, onDone = null } = {}) {
+  if (!WIDE()) return;
+  if (!ensureDesktopMorphReady()) return;
+  const maxP = S.DAY || S.LEGM || _dmClosingDayBase != null ? _dmCards.length : _dmCards.length - 1;
+  const clampedTarget = dmClamp(targetP, 0, maxP);
+  _dmTargetP = clampedTarget;
+  cancelDesktopMorphAnim();
+
+  const startP = _dmP;
+  const dist = Math.abs(clampedTarget - startP);
+  if (instant || RM() || dist < 0.002) {
+    layoutDesktopMorph(clampedTarget);
+    if (onDone) onDone();
+    return;
+  }
+
+  const dur = Math.min(maxMs, baseMs + dist * perCardMs);
+  const t0 = performance.now();
+  const step = now => {
+    if (!WIDE()) {
+      _dmAnimRaf = 0;
+      return;
+    }
+    const u = dmClamp((now - t0) / dur, 0, 1);
+    layoutDesktopMorph(dmLerp(startP, clampedTarget, dmEaseInOutCubic(u)));
+    if (u < 1) {
+      _dmAnimRaf = requestAnimationFrame(step);
+    } else {
+      _dmAnimRaf = 0;
+      layoutDesktopMorph(clampedTarget);
+      if (onDone) onDone();
+    }
+  };
+  _dmAnimRaf = requestAnimationFrame(step);
+}
+
+function refreshDesktopMorphMetrics(force = false) {
+  if (!WIDE()) return;
+  if (!ensureDesktopMorphReady(force)) return;
+  layoutDesktopMorph(_dmP);
+}
+
+export function syncViewportCardsMode(crossed = false) {
+  const cards = $('#cards');
+  if (!cards) return;
+  if (WIDE()) {
+    if (crossed) {
+      if (!cards.querySelector('.card2.ov-card') && S.ch) {
+        cleanupElevCharts(cards);
+        cards.innerHTML = S.ch;
+        syncActiveOffId();
+        syncInlineBar();
+        paintWx();
+        updOff();
+      }
+      _dmActive = false;
+      _dmMeasureKey = '';
+      ensureDesktopMorphReady(true);
+      if (S.DAY) {
+        const baseC = activeDayBaseIdx();
+        _dmDayBase = baseC;
+        _dmFromDayBase = null;
+        _dmClosingDayBase = null;
+        mountDesktopDayFront(dayCard(S.DAY), { instant: true });
+        animateDesktopP(baseC + 1, { instant: true });
+      } else if (S.LEGM) {
+        const baseC = activeDayBaseIdx();
+        _dmDayBase = baseC;
+        _dmFromDayBase = null;
+        _dmClosingDayBase = null;
+        mountDesktopDayFront(legCard(S.LEGM), { instant: true });
+        animateDesktopP(baseC + 1, { instant: true });
+      } else {
+        removeDesktopDayFront(true);
+        _dmDayBase = null;
+        _dmFromDayBase = null;
+        _dmClosingDayBase = null;
+        animateDesktopP(S.cur || 0, { instant: true });
+      }
+    } else {
+      refreshDesktopMorphMetrics(false);
+    }
+  } else if (crossed) {
+    teardownDesktopMorph();
+    cards.scrollTop = 0;
+    if (S.DAY) {
+      cleanupElevCharts(cards);
+      cards.innerHTML = dayCard(S.DAY);
+      cards.scrollLeft = 0;
+      mountElevCharts(cards);
+    } else if (S.LEGM) {
+      cleanupElevCharts(cards);
+      cards.innerHTML = legCard(S.LEGM);
+      cards.scrollLeft = 0;
+      mountElevCharts(cards);
+    }
+  }
 }
 
 function setCatDockHVar(px) {
@@ -150,38 +881,57 @@ export function syncCardStack(opts = {}) {
   const dock = $('#catDock');
   const row = $('#catTabsRow');
   const cards = $('#cards');
-  const topEl = $('#top');
   if (!dock || !row || !cards) return;
 
   const isWide = WIDE();
   const tripId = curTripId();
   const bLen = Array.isArray(D.B) ? D.B.length : 0;
   const isDayOrLeg = Boolean(S.DAY || S.LEGM);
+
+  if (isWide) {
+    dock.hidden = true;
+    document.body.classList.remove('cat-dock-pad', 'stack-day', 'stack-base');
+    setCatDockHVar(0);
+    if (_stackSettleTimer) {
+      clearTimeout(_stackSettleTimer);
+      _stackSettleTimer = null;
+    }
+    const tripChanged = _dmTripId !== tripId;
+    if (tripChanged) {
+      cancelDesktopMorphAnim();
+      removeDesktopDayFront(true);
+      _dmDayBase = isDayOrLeg ? activeDayBaseIdx() : null;
+      _dmFromDayBase = null;
+      _dmClosingDayBase = null;
+      _dmP = isDayOrLeg ? (_dmDayBase || 1) + 1 : S.cur || 0;
+      _dmTargetP = _dmP;
+    }
+    if (ensureDesktopMorphReady(false, tripId) && !_dmAnimRaf) {
+      layoutDesktopMorph(_dmP);
+    }
+    return;
+  }
+
+  if (_dmActive) {
+    teardownDesktopMorph();
+  }
+
   const popEl = $('#pop');
   const isPopOpen =
-    !isWide &&
     document.body.classList.contains('pop-open') &&
     Boolean(popEl && popEl.classList.contains('on'));
 
-  document.body.classList.toggle('stack-day', !isWide && isDayOrLeg);
-  document.body.classList.toggle('stack-base', !isWide && !isDayOrLeg);
+  document.body.classList.toggle('stack-day', isDayOrLeg);
+  document.body.classList.toggle('stack-base', !isDayOrLeg);
 
   let tabCount = 0;
   let curBaseTab = -1;
 
   if (isDayOrLeg && bLen > 0) {
-    let activeBaseC = 1;
-    if (S.DAY && D.DAYPLAN && D.DAYPLAN[S.DAY]) {
-      activeBaseC = D.DAYPLAN[S.DAY].b + 1;
-    } else if (S.LEGM) {
-      activeBaseC = Math.min(S.LEGM + 1, bLen);
-    } else {
-      activeBaseC = Math.max(1, Math.min(S.cur || 1, bLen));
-    }
-    activeBaseC = Math.max(1, Math.min(activeBaseC, bLen));
+    const activeBaseC = activeDayBaseIdx();
     tabCount = activeBaseC + 1;
     curBaseTab = activeBaseC;
-  } else if (!isWide) {
+  } else {
     const activeC = Math.max(0, Math.min(S.cur || 0, bLen));
     if (isPopOpen) {
       tabCount = activeC + 1;
@@ -190,62 +940,19 @@ export function syncCardStack(opts = {}) {
       tabCount = activeC;
       curBaseTab = -1;
     }
-  } else if (bLen > 0) {
-    const bar = $('#euroInlineBar');
-    const topY = topEl ? parseFloat(getComputedStyle(topEl).top) || 10 : 10;
-    const topBottom = topY + (topEl ? topEl.offsetHeight || 86 : 86);
-    let inTripTransition = Boolean(topEl && topEl.style.transform);
-    if (!inTripTransition && bar && bar.isConnected && bar.style.visibility !== 'hidden') {
-      const barTop = bar.getBoundingClientRect().top;
-      if (barTop > topY + 2 && barTop < topBottom + 64) {
-        inTripTransition = true;
-      }
-    }
-    if (!inTripTransition) {
-      const tripCards = [...cards.querySelectorAll(`.card2[data-trip-id="${tripId}"]`)];
-      const list = tripCards.length ? tripCards : cardEls(cards);
-      let tucked = 0;
-      for (let idx = 0; idx < list.length; idx++) {
-        const cel = list[idx];
-        const ccVal = cel.dataset.c != null ? +cel.dataset.c : idx;
-        if (ccVal < 0 || ccVal >= bLen) continue;
-        const cr = cel.getBoundingClientRect();
-        if (cr.bottom <= topBottom + 50) {
-          tucked = Math.max(tucked, ccVal + 1);
-        } else {
-          break;
-        }
-      }
-      tabCount = Math.min(tucked, bLen);
-    }
-    curBaseTab = -1;
-  }
-
-  if (isWide && !isDayOrLeg) {
-    const allRailCards = cardEls(cards);
-    for (let idx = 0; idx < allRailCards.length; idx++) {
-      const cel = allRailCards[idx];
-      const sameTrip = !cel.dataset.tripId || cel.dataset.tripId === tripId;
-      const ccVal = cel.dataset.c != null ? +cel.dataset.c : idx;
-      const inCat = sameTrip && tabCount > 0 && ccVal >= 0 && ccVal < tabCount;
-      if (cel.classList.contains('in-cat') !== inCat) {
-        cel.classList.toggle('in-cat', inCat);
-      }
-    }
-  } else {
-    const staleInCat = cards.querySelectorAll('.card2.in-cat');
-    for (let idx = 0; idx < staleInCat.length; idx++) {
-      staleInCat[idx].classList.remove('in-cat');
-    }
   }
 
   const wasHidden = dock.hidden;
   const wantHidden = tabCount <= 0;
   dock.hidden = wantHidden;
-  dock.classList.toggle('is-substack', isWide && isDayOrLeg && !wantHidden);
-  dock.classList.toggle('is-pop-3layer', !isWide && isPopOpen && isDayOrLeg && !wantHidden);
-  dock.classList.toggle('is-pop-2layer', !isWide && isPopOpen && !isDayOrLeg && !wantHidden);
+  dock.classList.remove('is-substack');
+  dock.classList.toggle('is-pop-3layer', isPopOpen && isDayOrLeg && !wantHidden);
+  dock.classList.toggle('is-pop-2layer', isPopOpen && !isDayOrLeg && !wantHidden);
+  row.classList.toggle('is-single', tabCount <= 1);
   row.classList.toggle('is-compact', tabCount >= 4);
+  row.classList.toggle('is-dense', tabCount >= 6);
+  row.classList.toggle('is-ultra', tabCount >= 8);
+  row.classList.toggle('has-cur', curBaseTab >= 0);
 
   const lip = $('#catLip');
   if (lip) lip.classList.toggle('is-single', tabCount <= 1);
@@ -256,46 +963,39 @@ export function syncCardStack(opts = {}) {
     row.innerHTML = wantHidden ? '' : renderCatalogTabsHtml(tripId, tabCount, curBaseTab);
   }
 
-  if (_stackSettleTimer && (isWide || isPopOpen || !opts || !opts.fromPopClose)) {
+  if (_stackSettleTimer && (isPopOpen || !opts || !opts.fromPopClose)) {
     clearTimeout(_stackSettleTimer);
     _stackSettleTimer = null;
   }
 
-  if (isWide) {
-    const wantDockPad = isDayOrLeg && !wantHidden;
-    document.body.classList.toggle('cat-dock-pad', wantDockPad);
-    const dockH = wantHidden ? 0 : Math.ceil(dock.getBoundingClientRect().height);
-    setCatDockHVar(dockH);
-  } else {
-    document.body.classList.remove('cat-dock-pad');
-    setCatDockHVar(0);
-    if (!isPopOpen) {
-      if (opts && opts.fromPopClose && _lastStackFrontH > 0) {
-        if (!_stackSettleTimer) {
-          _stackSettleTimer = setTimeout(() => {
-            _stackSettleTimer = null;
-            if (!WIDE() && !document.body.classList.contains('pop-open')) {
-              syncCardStack();
-              layout({ fromStack: true });
-            }
-          }, 320);
-        }
-      } else {
-        const activeEl = isDayOrLeg
-          ? cards.querySelector('.card2')
-          : cards.querySelector('.card2.cur') || findCardEl(S.cur, tripId, cards) || cards.querySelector('.card2');
-        if (activeEl) {
-          const ch = activeEl.offsetHeight;
-          if (ch > 0) {
-            S._frontCardH = ch;
-            setStackFrontHVar(ch + 9);
+  document.body.classList.remove('cat-dock-pad');
+  setCatDockHVar(0);
+  if (!isPopOpen) {
+    if (opts && opts.fromPopClose && _lastStackFrontH > 0) {
+      if (!_stackSettleTimer) {
+        _stackSettleTimer = setTimeout(() => {
+          _stackSettleTimer = null;
+          if (!WIDE() && !document.body.classList.contains('pop-open')) {
+            syncCardStack();
+            layout({ fromStack: true });
           }
+        }, 320);
+      }
+    } else {
+      const activeEl = isDayOrLeg
+        ? cards.querySelector('.card2')
+        : cards.querySelector('.card2.cur') || findCardEl(S.cur, tripId, cards) || cards.querySelector('.card2');
+      if (activeEl) {
+        const ch = activeEl.offsetHeight;
+        if (ch > 0) {
+          S._frontCardH = ch;
+          setStackFrontHVar(ch + 9);
         }
       }
     }
-    if ((!opts || !opts.fromLayout) && wasHidden !== wantHidden) {
-      layout({ fromStack: true, fromPopClose: Boolean(opts && opts.fromPopClose) });
-    }
+  }
+  if ((!opts || !opts.fromLayout) && wasHidden !== wantHidden) {
+    layout({ fromStack: true, fromPopClose: Boolean(opts && opts.fromPopClose) });
   }
 }
 
@@ -396,64 +1096,13 @@ function triggerRailTripSwitch(tripId, opts = {}) {
 
 function updateRailDock() {
   _railDockRaf = 0;
-  const topEl = $('#top');
+  resetTopDockTransform();
   const cards = $('#cards');
-  const bar = $('#euroInlineBar');
-  const tb = bar ? bar.querySelector('.tb') : null;
-  if (!topEl) return;
-  if (!WIDE() || S.DAY || S.LEGM || !bar || !bar.isConnected) {
-    resetTopDockTransform();
-    if (cards && cards.style.getPropertyValue('--rail-clip')) cards.style.removeProperty('--rail-clip');
-    if (bar && bar.style.visibility) bar.style.visibility = '';
-    if (tb && tb.style.opacity) tb.style.opacity = '';
-    if (WIDE()) syncCardStack();
-    return;
+  if (cards && cards.style.getPropertyValue('--rail-clip')) cards.style.removeProperty('--rail-clip');
+  if (WIDE()) {
+    refreshDesktopMorphMetrics(false);
+    syncCardStack();
   }
-  const topY = parseFloat(getComputedStyle(topEl).top) || 10;
-  const topH = topEl.offsetHeight || 86;
-  const midClip = Math.round(topH * 0.5);
-  const pushAt = topY + topH + 10;
-  const barTop = bar.getBoundingClientRect().top;
-  const now = Date.now();
-  const inProg = now < _progRailUntil;
-
-  if (barTop <= topY + 2) {
-    if (topEl.style.transform) topEl.style.transform = '';
-    if (cards) cards.style.setProperty('--rail-clip', midClip + 'px');
-    if (bar.style.visibility !== 'hidden') bar.style.visibility = 'hidden';
-    if (tb && tb.style.opacity !== '1') tb.style.opacity = '1';
-    if (!inProg || _railTargetTrip === 'eurotour') {
-      if (_railTargetTrip === 'eurotour') _railTargetTrip = null;
-      if (curTripId() !== 'eurotour') triggerRailTripSwitch('eurotour');
-    }
-  } else {
-    if (cards) {
-      const clip = Math.max(0, Math.min(midClip, Math.floor(barTop - topY)));
-      cards.style.setProperty('--rail-clip', clip + 'px');
-    }
-    if (bar.style.visibility) bar.style.visibility = '';
-    if (barTop < pushAt) {
-      const dy = Math.round(barTop - pushAt);
-      topEl.style.transform = `translate3d(0, ${dy}px, 0)`;
-      if (tb) {
-        if (RM()) {
-          tb.style.opacity = '0';
-        } else {
-          const p = (pushAt - barTop) / Math.max(1, pushAt - topY);
-          const op = Math.max(0, Math.min(1, (p - 0.4) / 0.6));
-          tb.style.opacity = op.toFixed(3);
-        }
-      }
-    } else {
-      if (topEl.style.transform) topEl.style.transform = '';
-      if (tb && tb.style.opacity !== '0') tb.style.opacity = '0';
-    }
-    if (!inProg || _railTargetTrip === 'istanbul') {
-      if (_railTargetTrip === 'istanbul' && barTop >= pushAt) _railTargetTrip = null;
-      if (curTripId() !== 'istanbul') triggerRailTripSwitch('istanbul');
-    }
-  }
-  syncCardStack();
 }
 
 function scheduleRailDock() {
@@ -470,11 +1119,18 @@ export function scrollRailToTrip(tripId, { smooth = true } = {}) {
     S.lastDay = null;
     S.LEGM = null;
     markStrip();
-    cleanupElevCharts(cards);
-    cards.innerHTML = S.ch;
+    if (WIDE()) {
+      removeDesktopDayFront(true);
+      _dmDayBase = null;
+      _dmFromDayBase = null;
+      _dmClosingDayBase = null;
+    } else {
+      cleanupElevCharts(cards);
+      cards.innerHTML = S.ch;
+      paintWx();
+      updOff();
+    }
     document.body.classList.remove('cat-dock-pad', 'stack-day');
-    paintWx();
-    updOff();
   }
   syncActiveOffId();
   syncInlineBar();
@@ -490,49 +1146,23 @@ export function scrollRailToTrip(tripId, { smooth = true } = {}) {
   }
 
   if (WIDE()) {
-    if (tripId === 'istanbul') {
-      if (useSmooth) cards.scrollTo({ top: 0, behavior: 'smooth' });
-      else cards.scrollTop = 0;
-    } else {
-      const bar = $('#euroInlineBar');
-      const targetTop = bar ? Math.max(0, Math.round(bar.offsetTop)) : 0;
-      if (useSmooth) cards.scrollTo({ top: targetTop, behavior: 'smooth' });
-      else cards.scrollTop = targetTop;
+    if (!cards.querySelector('.card2.ov-card') && S.ch) {
+      cleanupElevCharts(cards);
+      cards.innerHTML = S.ch;
+      syncActiveOffId();
+      syncInlineBar();
+      paintWx();
+      updOff();
     }
-    if (!useSmooth) {
-      updateRailDock();
-      if (tripId === 'eurotour') {
-        cancelAnimationFrame(_toCardRaf);
-        _toCardRaf = requestAnimationFrame(() => {
-          _toCardRaf = 0;
-          if (!WIDE() || S.DAY || S.LEGM || curTripId() !== 'eurotour') return;
-          const bar2 = $('#euroInlineBar');
-          if (!bar2 || !bar2.isConnected) return;
-          const nextTop = Math.max(0, Math.round(bar2.offsetTop));
-          if (Math.abs(cards.scrollTop - nextTop) > 2) {
-            cards.scrollTop = nextTop;
-          }
-          updateRailDock();
-        });
-      }
+    const tripChanged = _dmTripId !== tripId;
+    ensureDesktopMorphReady(tripChanged, tripId);
+    if (tripChanged) {
+      _dmP = 0;
+      _dmTargetP = 0;
+      layoutDesktopMorph(0);
     } else {
-      let settled = false;
-      const onSettled = () => {
-        if (settled) return;
-        settled = true;
-        if (_railSettleCleanup === cleanup) _railSettleCleanup = null;
-        cleanup();
-        updateRailDock();
-      };
-      const timer = setTimeout(onSettled, 780);
-      const cleanup = () => {
-        clearTimeout(timer);
-        cards.removeEventListener('scrollend', onSettled);
-      };
-      _railSettleCleanup = cleanup;
-      cards.addEventListener('scrollend', onSettled, { once: true });
+      animateDesktopP(0, { instant: !useSmooth });
     }
-    scheduleRailDock();
     return true;
   }
 
@@ -546,6 +1176,11 @@ export function resetCardsScroll() {
   _toCardRaf = 0;
   cancelAnimationFrame(_railDockRaf);
   _railDockRaf = 0;
+  cancelDesktopMorphAnim();
+  removeDesktopDayFront(true);
+  _dmDayBase = null;
+  _dmFromDayBase = null;
+  _dmClosingDayBase = null;
   clearTimeout(_scrollDebounce);
   clearTimeout(_snapRestoreTimer);
   _snapRestoreTimer = null;
@@ -827,6 +1462,8 @@ export function selectDay(k, anim = true) {
   _dayBrowseBridge = null;
   S.OV_CTRY = null;
   syncOvCtryPressed();
+  const wasDayOrLeg = Boolean(S.DAY || S.LEGM);
+  const prevDayBase = wasDayOrLeg ? _dmDayBase : null;
   S.lastDay = k;
   S.FLY_ANIM = anim;
   S.DAY = k;
@@ -845,12 +1482,39 @@ export function selectDay(k, anim = true) {
   }
   markStrip();
   const cards = $('#cards');
-  cleanupElevCharts(cards);
-  cards.innerHTML = dayCard(k);
-  cards.scrollLeft = 0;
-  cards.scrollTop = 0;
-  mountElevCharts(cards);
-  syncCardStack();
+  if (WIDE()) {
+    if (!cards.querySelector('.card2.ov-card') && S.ch) {
+      cleanupElevCharts(cards);
+      cards.innerHTML = S.ch;
+      syncActiveOffId();
+      syncInlineBar();
+      paintWx();
+      updOff();
+    }
+    const activeBaseC = activeDayBaseIdx();
+    _dmFromDayBase = wasDayOrLeg && prevDayBase != null && prevDayBase !== activeBaseC ? prevDayBase : null;
+    _dmClosingDayBase = null;
+    _dmDayBase = activeBaseC;
+    ensureDesktopMorphReady();
+    mountDesktopDayFront(dayCard(k), { instant: !anim || RM() || wasDayOrLeg });
+    animateDesktopP(activeBaseC + 1, {
+      instant: !anim || RM(),
+      baseMs: 280,
+      perCardMs: 110,
+      onDone: () => {
+        _dmFromDayBase = null;
+        layoutDesktopMorph(_dmP);
+      }
+    });
+    syncCardStack();
+  } else {
+    cleanupElevCharts(cards);
+    cards.innerHTML = dayCard(k);
+    cards.scrollLeft = 0;
+    cards.scrollTop = 0;
+    mountElevCharts(cards);
+    syncCardStack();
+  }
   renderDay(anim);
   const st = stopsOf(k);
   const r = D.DAYR[k];
@@ -868,10 +1532,28 @@ export function selectDay(k, anim = true) {
 }
 
 export function exitDay(i = 0, anim = true) {
+  const prevDayBase = _dmDayBase != null ? _dmDayBase : activeDayBaseIdx();
   S.DAY = null;
   S.lastDay = null;
   markStrip();
   const cards = $('#cards');
+  const targetIdx = isSingleBase() ? Math.min(i, 1) : Math.max(0, Math.min(i, D.B.length));
+  if (WIDE()) {
+    _dmDayBase = null;
+    _dmFromDayBase = null;
+    _dmClosingDayBase = prevDayBase;
+    removeDesktopDayFront(!anim || RM());
+    document.body.classList.remove('cat-dock-pad', 'stack-day');
+    focus(targetIdx, anim, false);
+    animateDesktopP(targetIdx, {
+      instant: !anim || RM(),
+      onDone: () => {
+        _dmClosingDayBase = null;
+        layoutDesktopMorph(_dmP);
+      }
+    });
+    return;
+  }
   cleanupElevCharts(cards);
   cards.innerHTML = S.ch;
   document.body.classList.remove('cat-dock-pad', 'stack-day');
@@ -879,7 +1561,6 @@ export function exitDay(i = 0, anim = true) {
   syncInlineBar();
   paintWx();
   updOff();
-  const targetIdx = isSingleBase() ? Math.min(i, 1) : i;
   const el = findCardEl(targetIdx, curTripId(), cards);
   focus(targetIdx, anim, false);
   if (el) toCard(el, false);
@@ -891,6 +1572,8 @@ export function openLeg(i, anim = true, fromDay = true) {
   if (isSingleBase() || !legB(i) || i < 1) return;
   S.OV_CTRY = null;
   syncOvCtryPressed();
+  const wasDayOrLeg = Boolean(S.DAY || S.LEGM);
+  const prevDayBase = wasDayOrLeg ? _dmDayBase : null;
   S.DAY = null;
   S.lastDay = null;
   markStrip();
@@ -899,6 +1582,32 @@ export function openLeg(i, anim = true, fromDay = true) {
   resetTopDockTransform();
   document.body.classList.remove('cat-dock-pad', 'stack-day');
   const cards = $('#cards');
+  const mountLegDesktop = () => {
+    if (!cards.querySelector('.card2.ov-card') && S.ch) {
+      cleanupElevCharts(cards);
+      cards.innerHTML = S.ch;
+      syncActiveOffId();
+      syncInlineBar();
+      paintWx();
+      updOff();
+    }
+    const activeBaseC = activeDayBaseIdx();
+    _dmFromDayBase = wasDayOrLeg && prevDayBase != null && prevDayBase !== activeBaseC ? prevDayBase : null;
+    _dmClosingDayBase = null;
+    _dmDayBase = activeBaseC;
+    ensureDesktopMorphReady();
+    mountDesktopDayFront(legCard(i), { instant: !anim || RM() || wasDayOrLeg });
+    animateDesktopP(activeBaseC + 1, {
+      instant: !anim || RM(),
+      baseMs: 280,
+      perCardMs: 110,
+      onDone: () => {
+        _dmFromDayBase = null;
+        layoutDesktopMorph(_dmP);
+      }
+    });
+    syncCardStack();
+  };
   if (i === D.B.length) {
     S.FLY_ANIM = anim;
     S.cur = i;
@@ -907,29 +1616,55 @@ export function openLeg(i, anim = true, fromDay = true) {
     hidePop({ instant: true });
     closeSheet();
     document.querySelectorAll('#strip .sg').forEach((e, j) => e.classList.toggle('on', j === D.B.length - 1));
+    if (WIDE()) {
+      mountLegDesktop();
+    } else {
+      cleanupElevCharts(cards);
+      cards.innerHTML = legCard(i);
+      cards.scrollLeft = 0;
+      cards.scrollTop = 0;
+      mountElevCharts(cards);
+      syncCardStack();
+    }
+    renderEndLeg(anim);
+    return;
+  }
+  hidePop({ instant: true });
+  closeSheet();
+  if (WIDE()) {
+    mountLegDesktop();
+  } else {
     cleanupElevCharts(cards);
     cards.innerHTML = legCard(i);
     cards.scrollLeft = 0;
     cards.scrollTop = 0;
     mountElevCharts(cards);
     syncCardStack();
-    renderEndLeg(anim);
-    return;
   }
-  hidePop({ instant: true });
-  closeSheet();
-  cleanupElevCharts(cards);
-  cards.innerHTML = legCard(i);
-  cards.scrollLeft = 0;
-  cards.scrollTop = 0;
-  mountElevCharts(cards);
-  syncCardStack();
   focus(i + 1, anim, true);
 }
 
 export function exitLeg(c) {
+  const prevDayBase = _dmDayBase != null ? _dmDayBase : activeDayBaseIdx();
   S.LEGM = null;
   const cards = $('#cards');
+  const targetC = Math.max(0, Math.min(c, D.B.length));
+  if (WIDE()) {
+    _dmDayBase = null;
+    _dmFromDayBase = null;
+    _dmClosingDayBase = prevDayBase;
+    removeDesktopDayFront(RM());
+    document.body.classList.remove('cat-dock-pad', 'stack-day');
+    focus(targetC, true, false);
+    animateDesktopP(targetC, {
+      instant: RM(),
+      onDone: () => {
+        _dmClosingDayBase = null;
+        layoutDesktopMorph(_dmP);
+      }
+    });
+    return;
+  }
   cleanupElevCharts(cards);
   cards.innerHTML = S.ch;
   document.body.classList.remove('cat-dock-pad', 'stack-day');
@@ -937,8 +1672,8 @@ export function exitLeg(c) {
   syncInlineBar();
   paintWx();
   updOff();
-  const el = findCardEl(c, curTripId(), cards);
-  focus(c, true, false);
+  const el = findCardEl(targetC, curTripId(), cards);
+  focus(targetC, true, false);
   if (el) toCard(el, false);
   updateRailDock();
   syncCardStack();
@@ -1045,54 +1780,11 @@ export function toCard(c, sm) {
   const useSmooth = !!sm && !RM();
   _progScrollUntil = Date.now() + (useSmooth ? 850 : 250);
   if (WIDE()) {
-    const computeDesktopTargetTop = () => {
-      const firstCard = cardEls(cards)[0];
-      if (el === firstCard) return 0;
-      const elC = el.dataset.c != null ? +el.dataset.c : typeof c === 'number' ? c : 0;
-      const cardsTop = cards.getBoundingClientRect().top;
-      const topEl = $('#top');
-      const topBottom = topEl ? topEl.getBoundingClientRect().bottom : cardsTop + 86;
-      let desiredTop = topBottom + 10;
-      if (elC > 0) {
-        const dock = $('#catDock');
-        const dockH =
-          dock && !dock.hidden && dock.offsetHeight > 0
-            ? dock.offsetHeight
-            : _lastCatDockH > 0
-              ? _lastCatDockH
-              : elC === 1
-                ? 39
-                : 41;
-        desiredTop = topBottom + 8 + dockH + 6;
-      }
-      return Math.max(0, Math.round(el.offsetTop - (desiredTop - cardsTop)));
-    };
-    if (hasUnifiedRail() && el.dataset.tripId) {
-      _railTargetTrip = el.dataset.tripId;
-      _progRailUntil = Date.now() + (useSmooth ? 720 : 320);
+    const targetC = el.dataset.c != null ? +el.dataset.c : typeof c === 'number' ? c : 0;
+    if (el.dataset.tripId && el.dataset.tripId !== _dmTripId) {
+      ensureDesktopMorphReady(true, el.dataset.tripId);
     }
-    const targetTop = computeDesktopTargetTop();
-    if (useSmooth) {
-      cards.scrollTo({ top: targetTop, behavior: 'smooth' });
-      scheduleRailDock();
-    } else {
-      cards.scrollTop = targetTop;
-      updateRailDock();
-      let frame = 0;
-      const correctDesktopScroll = () => {
-        _toCardRaf = 0;
-        if (!el.isConnected || !WIDE() || S.DAY || S.LEGM) return;
-        const nextTop = computeDesktopTargetTop();
-        if (Math.abs(cards.scrollTop - nextTop) > 1) {
-          cards.scrollTop = nextTop;
-        }
-        updateRailDock();
-        if (++frame < 3) {
-          _toCardRaf = requestAnimationFrame(correctDesktopScroll);
-        }
-      };
-      _toCardRaf = requestAnimationFrame(correctDesktopScroll);
-    }
+    animateDesktopP(targetC, { instant: !useSmooth });
     return;
   }
   const runMobileScroll = () => {
@@ -1340,7 +2032,7 @@ function ovCardHtml(trip, core, isActiveTrip) {
   const offIdAttr = isActiveTrip ? ' id="offb"' : '';
   const offBtnHtml = `<button class="btn btn-secondary btn-icon offb-ov"${offIdAttr} data-off-trip="${escH(tripId)}" type="button" aria-label="Сохранить карту для офлайна" title="Сохранить карту для офлайна"><svg class="ic off-ic-dl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg><svg class="ic off-ic-ok" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m8 9 3 3 5-6"/></svg><span class="off-pct" aria-hidden="true"></span></button>`;
 
-  return `<article class="card2 ov ov-card" data-trip-id="${escH(tripId)}" data-c="0" data-ctry="${tripCc}"><div class="ov-hd">${offBtnHtml}<div class="nm">${escH(ov.title)}</div><div class="nts"><strong>${escH(ov.nights)}</strong>${nw(nightsNum)}</div></div><div class="cbd">${ctryBarHtml}
+  return `<article class="card2 ov ov-card" data-trip-id="${escH(tripId)}" data-c="0" data-ctry="${tripCc}" data-full-name="${escAttr(ov.title)}"><div class="ov-hd"><div class="ov-slot">${offBtnHtml}<div class="num ov-star-num" aria-hidden="true">${catStarSvg(tripId, 'ov')}</div></div><div class="ov-ttl"><div class="nm">${escH(ov.title)}</div></div><div class="nts"><strong>${escH(ov.nights)}</strong>${nw(nightsNum)}</div></div><div class="cbd">${ctryBarHtml}
 ${ovStatsHtml}
 <div class="ov-io"><div>${svgI('plnl', 'ic')}<span><b class="v">${escH(inCell.v)}</b>${inCell.s ? `<small>${escH(inCell.s)}</small>` : ''}</span></div><div>${svgI('plnt', 'ic')}<span><b class="v">${escH(outCell.v)}</b>${outCell.s ? `<small>${escH(outCell.s)}</small>` : ''}</span></div></div>
 <div class="acts ov-acts"><button class="btn btn-secondary" data-guide="chk">Чеклист</button><button class="btn btn-secondary" data-guide="ref">Справочник</button><button class="btn btn-secondary" data-guide="bk">Брони</button></div></div></article>`;
@@ -1362,7 +2054,7 @@ function baseCardHtml(trip, core, b, i) {
   const wxIdAttr = tripId === 'eurotour' ? ` id="wx${i}"` : '';
   const wxIco = WIc(normWxCode(b && b.wn));
   const daysArr = b.days || [];
-  return `<article class="card2 base-card" data-trip-id="${escH(tripId)}" data-c="${i + 1}" data-ctry="${cc}"><div class="chd"><div class="num numc" style="--cc:var(--c-${cc})">${i + 1}</div><div><div class="nm">${escH(b.n)}</div><div class="sub">${escH(b.c)} · ${escH(b.dt)}</div></div><div class="nts"><strong>${b.ni}</strong>${nw(b.ni)}</div></div><div class="cbd">
+  return `<article class="card2 base-card" data-trip-id="${escH(tripId)}" data-c="${i + 1}" data-ctry="${cc}" data-full-name="${escAttr(b.n)}"><div class="chd"><div class="num numc" style="--cc:var(--c-${cc})">${i + 1}</div><div><div class="nm">${escH(b.n)}</div><div class="sub">${escH(b.c)} · ${escH(b.dt)}</div></div><div class="nts"><strong>${b.ni}</strong>${nw(b.ni)}</div></div><div class="cbd">
 <div class="row dr2"><div>${svgI(arrIco)}<span><b class="v">${escH(arrTop)}</b><small>${escH(arrSub)}</small></span></div><div>${wxIco}<span${wxIdAttr} data-wx-trip="${escH(tripId)}" data-wx-b="${i}"><b class="v">${escH(b.w)}</b><small>${escH(b.wn)}</small></span></div></div>
 <div class="dts dchips${daysArr.length >= 5 ? ' dts-5' : ''}">${daysArr.map(d => `<button class="dtc dc${d.d === TD0 ? ' now' : ''}" data-day="${d.d}" aria-label="${escH(d.d)} · ${escH(d.t)} — на карте">${d.d.split('.')[0]}<small>${d.wd}</small></button>`).join('')}</div>
 <div class="acts"><button class="btn btn-primary" data-sh="${i}" data-t="pl">Места <span>${ownCnt}</span></button><button class="btn btn-secondary" data-sh="${i}" data-t="days"><i class="ll">Расписание</i><i class="sl">План</i></button><div class="act-dock"><button class="act-dk" data-sh="${i}" data-t="home" aria-label="Жильё" title="Жильё">${svgI('bed')}</button></div></div></div></article>`;
@@ -1443,12 +2135,25 @@ export function buildOverviewCards() {
   if (cards) {
     cleanupElevCharts();
     cards.innerHTML = ch;
+    _dmActive = false;
+    _dmTripId = '';
+    _dmCards = [];
+    _dmFullH = [];
+    _dmMeasureKey = '';
+    _dmP = 0;
+    _dmTargetP = 0;
+    _dmDayBase = null;
+    _dmFromDayBase = null;
+    _dmClosingDayBase = null;
     mountElevCharts(cards);
     syncActiveOffId();
     syncInlineBar();
     updOff();
     resetCardsScroll();
-    if (hasUnifiedRail() && activeId === 'eurotour') {
+    if (WIDE()) {
+      ensureDesktopMorphReady(true, activeId);
+      layoutDesktopMorph(0);
+    } else if (hasUnifiedRail() && activeId === 'eurotour') {
       scrollRailToTrip('eurotour', { smooth: false });
     } else {
       scheduleRailDock();
@@ -1471,18 +2176,29 @@ export function initCards() {
   S.actions.toCard = toCard;
   S.actions.refreshDayCard = () => {
     const cards = $('#cards');
-    if (!cards) return;
-    if (S.DAY) {
-      cleanupElevCharts(cards);
-      cards.innerHTML = dayCard(S.DAY);
-      mountElevCharts(cards);
-      layout();
+    if (!cards || !S.DAY) return;
+    if (WIDE()) {
+      mountDesktopDayFront(dayCard(S.DAY), { instant: true });
+      return;
     }
+    cleanupElevCharts(cards);
+    cards.innerHTML = dayCard(S.DAY);
+    mountElevCharts(cards);
+    layout();
   };
   S.actions.syncInlineBar = syncInlineBar;
   S.actions.syncActiveOffId = syncActiveOffId;
   S.actions.updateRailDock = updateRailDock;
   S.actions.syncCardStack = syncCardStack;
+
+  if (!_dmFontsHooked && document.fonts && document.fonts.ready) {
+    _dmFontsHooked = true;
+    document.fonts.ready
+      .then(() => {
+        if (WIDE()) refreshDesktopMorphMetrics(true);
+      })
+      .catch(() => {});
+  }
 
   const dock = $('#catDock');
   if (dock && !_catDockBound) {
@@ -1524,13 +2240,59 @@ export function initCards() {
   if (!cards) return;
 
   cards.addEventListener(
+    'wheel',
+    e => {
+      if (!WIDE() || S.DAY || S.LEGM) return;
+      let dy = e.deltaY;
+      if (e.deltaMode === 1) dy *= 28;
+      else if (e.deltaMode === 2) dy *= 320;
+      if (Math.abs(e.deltaX) > Math.abs(dy) * 1.4 || !dy) return;
+      e.preventDefault();
+      _dayBrowseBridge = null;
+
+      const now = performance.now();
+      if (now - _dmWheelLastTs > 220 || _dmWheelAcc * dy < 0) {
+        _dmWheelAcc = 0;
+      }
+      _dmWheelLastTs = now;
+      if (now < _dmWheelCooldownUntil) return;
+
+      _dmWheelAcc += dy;
+      if (Math.abs(_dmWheelAcc) < DM_WHEEL_THRESHOLD) return;
+
+      const dir = _dmWheelAcc > 0 ? 1 : -1;
+      _dmWheelAcc = 0;
+      _dmWheelCooldownUntil = now + DM_WHEEL_COOLDOWN_MS;
+
+      const curTarget = Math.round(_dmTargetP);
+      const maxIdx = Array.isArray(D.B) ? D.B.length : 0;
+      if (dir > 0) {
+        if (curTarget < maxIdx) {
+          const nextIdx = Math.min(maxIdx, curTarget + 1);
+          focus(nextIdx, true, false);
+          animateDesktopP(nextIdx);
+        } else if (isSingleBase() && curTripId() === 'istanbul' && hasUnifiedRail() && _railTripHandler && !_railSwitchBusy) {
+          _dmWheelCooldownUntil = now + 520;
+          triggerRailTripSwitch('eurotour');
+        }
+      } else {
+        if (curTarget > 0) {
+          const prevIdx = Math.max(0, curTarget - 1);
+          focus(prevIdx, true, false);
+          animateDesktopP(prevIdx);
+        } else if (curTripId() === 'eurotour' && hasUnifiedRail() && _railTripHandler && !_railSwitchBusy) {
+          _dmWheelCooldownUntil = now + 520;
+          triggerRailTripSwitch('istanbul');
+        }
+      }
+    },
+    { passive: false }
+  );
+
+  cards.addEventListener(
     'scroll',
     () => {
-      if (WIDE()) {
-        if (Date.now() >= _progScrollUntil && Date.now() >= _progRailUntil) _dayBrowseBridge = null;
-        scheduleRailDock();
-        return;
-      }
+      if (WIDE()) return;
       if (S.DAY || S.LEGM || Date.now() < _progScrollUntil) return;
       _dayBrowseBridge = null;
       clearTimeout(_scrollDebounce);
@@ -1591,9 +2353,19 @@ export function initCards() {
     const shLeg = sh && sh.dataset.leg;
     const ovc = e.target.closest('[data-ov-ctry]');
     const ovcCc = ovc && ovc.dataset.ovCtry;
-    const isInteractiveChild = !!e.target.closest(
-      'button,[data-go],[data-lg],[data-day],[data-dsh],[data-sh],[data-guide],[data-ov-ctry],#offb,[data-off-trip],.elv,a'
-    );
+
+    if (
+      WIDE() &&
+      (S.DAY || S.LEGM) &&
+      cardEl &&
+      cardEl.classList.contains('dm-card') &&
+      !cardEl.classList.contains('dm-day-front') &&
+      clickedC != null
+    ) {
+      if (S.DAY) exitDay(clickedC, true);
+      else exitLeg(clickedC);
+      return;
+    }
 
     if (
       !WIDE() &&
@@ -1624,24 +2396,21 @@ export function initCards() {
       }
     };
 
-    if (!S.DAY && !S.LEGM && cardEl && clickedC != null && !isInteractiveChild) {
+    if (
+      !S.DAY &&
+      !S.LEGM &&
+      cardEl &&
+      clickedC != null &&
+      !e.target.closest('button,[data-go],[data-lg],[data-day],[data-dsh],[data-sh],[data-guide],[data-ov-ctry],#offb,[data-off-trip],.elv,a')
+    ) {
       if (clickedTrip && clickedTrip !== curTripId()) {
         await ensureTrip(true);
         focus(clickedC, true, false);
-        if (WIDE()) {
-          if (clickedC === 0) {
-            scrollRailToTrip(clickedTrip, { smooth: true });
-          } else {
-            _railTargetTrip = clickedTrip;
-            _progRailUntil = Date.now() + 720;
-            toCard(cardEl, true);
-          }
-        } else {
-          toCard(cardEl, true);
-        }
-      } else if (clickedC !== S.cur || (clickedC === 0 && S.OV_CTRY)) {
+        toCard(cardEl, true);
+      } else if (clickedC !== S.cur || (clickedC === 0 && S.OV_CTRY) || (WIDE() && Math.abs(_dmTargetP - clickedC) > 0.01)) {
         focus(clickedC, true, false);
-        if (!WIDE()) toCard(cardEl, true);
+        if (WIDE()) animateDesktopP(clickedC);
+        else toCard(cardEl, true);
       } else {
         hidePop();
         const bb = boundsForCard(clickedC, S.LEG);
@@ -1652,15 +2421,10 @@ export function initCards() {
       const switched = !!(clickedTrip && clickedTrip !== curTripId());
       await ensureTrip(true);
       selectOverviewCountry(ovcCc);
-      const inlineBar = $('#euroInlineBar');
-      if (
-        switched ||
-        (WIDE() &&
-          (clickedTrip === 'eurotour' || curTripId() === 'eurotour') &&
-          inlineBar &&
-          inlineBar.style.visibility !== 'hidden')
-      ) {
+      if (switched) {
         scrollRailToTrip(clickedTrip || curTripId(), { smooth: true });
+      } else if (WIDE()) {
+        animateDesktopP(0);
       }
       return;
     }
@@ -1740,8 +2504,9 @@ export function initCards() {
       if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
       const dir = dx < 0 ? 1 : -1;
       if (S.DAY) {
-        if (stepSeq(dir) && cards.firstElementChild) {
-          cards.firstElementChild.animate(
+        const animTarget = () => (WIDE() ? cards.querySelector(':scope > .dm-day-front') : cards.firstElementChild);
+        if (stepSeq(dir) && animTarget()) {
+          animTarget().animate(
             [
               { transform: `translateX(${dir > 0 ? 40 : -40}px)`, opacity: 0.4 },
               { transform: 'none', opacity: 1 }
@@ -1762,8 +2527,9 @@ export function initCards() {
 
   wSwipe(cards, d => {
     if (S.DAY) {
-      if (stepSeq(d) && cards.firstElementChild) {
-        cards.firstElementChild.animate(
+      const animTarget = () => (WIDE() ? cards.querySelector(':scope > .dm-day-front') : cards.firstElementChild);
+      if (stepSeq(d) && animTarget()) {
+        animTarget().animate(
           [
             { transform: `translateX(${d > 0 ? 40 : -40}px)`, opacity: 0.4 },
             { transform: 'none', opacity: 1 }

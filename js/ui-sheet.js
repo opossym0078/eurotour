@@ -68,12 +68,7 @@ import {
   bindWalletEvents,
   getWalletFilterItems,
   applyWalletFilter,
-  resetWalletFilter,
-  snapshotOrigin,
-  cancelMorph,
-  morphOpenEl,
-  morphCloseEl,
-  isMorphClosing
+  resetWalletFilter
 } from './vault.js';
 import {
   normalizeEntry,
@@ -138,7 +133,6 @@ let _schJustUnpinnedEl = null;
 let _schRaf = 0;
 let _mobileSchReturn = null;
 let _schEventsBound = false;
-let _sheetOriginEl = null;
 
 function resetSheetFilters() {
   _plFilter = 'all';
@@ -201,7 +195,6 @@ function cancelSheetFoldAnim() {
   }
   const sheet = $('#sheet');
   if (sheet) {
-    cancelMorph(sheet);
     sheet.style.transition = '';
     clearSheetFoldStyles(sheet);
   }
@@ -286,13 +279,11 @@ function collapseSheetToSchedulePill(ctx) {
       [
         {
           transform: 'translate3d(0, 0, 0) scale(1, 1)',
-          opacity: 1,
-          borderRadius: '28px 28px 0 0'
+          opacity: 1
         },
         {
           transform: `translate3d(0, ${dy}px, 0) scale(0.92, 0.08)`,
-          opacity: 0,
-          borderRadius: '24px'
+          opacity: 0
         }
       ],
       {
@@ -346,7 +337,6 @@ export function clearMobileScheduleReturn({ restoreBounds = false } = {}) {
   const wasFolding = Boolean(_sheetFoldAnim);
   const dayKey = (_mobileSchReturn && _mobileSchReturn.dayKey) || '';
   _mobileSchReturn = null;
-  _sheetOriginEl = null;
   hideMobileSchedulePill();
   clearScheduleRowClasses();
   clearScheduleHighlight({ silent: true });
@@ -362,7 +352,6 @@ export function dismissScheduleFocus() {
   if (!hasMob && !hasHl && !wasFolding) return false;
   const dayKey = (_mobileSchReturn && _mobileSchReturn.dayKey) || S.DAY || '';
   _mobileSchReturn = null;
-  _sheetOriginEl = null;
   clearTimeout(_sheetPopTimer);
   _sheetPopTimer = null;
   hideMobileSchedulePill();
@@ -2106,19 +2095,9 @@ export function renderGuide(opts = {}) {
 }
 
 export async function openGuide(t = 'chk', opts = {}) {
+  void opts;
   const sheet = $('#sheet');
   if (!sheet) return;
-  const originSnap = (opts && opts.originSnap) || snapshotOrigin(opts && opts.originEl);
-  if (isMorphClosing(sheet)) {
-    cancelMorph(sheet);
-    sheet.classList.remove('on');
-  }
-  const wasOpen = sheet.classList.contains('on');
-  if (opts && Object.prototype.hasOwnProperty.call(opts, 'closeOriginEl')) {
-    _sheetOriginEl = opts.closeOriginEl || null;
-  } else if (!wasOpen || (opts && opts.originEl)) {
-    _sheetOriginEl = (opts && opts.originEl) || null;
-  }
   cancelSheetFoldAnim();
   cancelChecklistAnims();
   clearPlacesFilterBar();
@@ -2145,8 +2124,6 @@ export async function openGuide(t = 'chk', opts = {}) {
   $('#shd').innerHTML = `<div class="num">${svgI('chk', '')}</div><div><div class="nm">Подготовка и справочник</div><div class="sub">${gSub}</div></div><button class="x" id="shx" aria-label="Закрыть">${svgI('x', '')}</button>`;
   $('#shx').onclick = () => closeSheet();
 
-  const wantMorph = !wasOpen && Boolean(originSnap) && !RM();
-  if (wantMorph) sheet.style.transition = 'none';
   sheet.classList.add('on');
   document.body.classList.add('sheet-open');
   sheet.setAttribute('aria-hidden', 'false');
@@ -2159,7 +2136,6 @@ export async function openGuide(t = 'chk', opts = {}) {
   if (!D.guideLoaded) {
     const sbd = $('#sbody');
     if (sbd) sbd.innerHTML = '<div class="grp">Загрузка справочника…</div>';
-    if (wantMorph) morphOpenEl(sheet, originSnap, { duration: 320 });
     try {
       await ensureGuide(S.TRIP);
     } catch (e) {
@@ -2174,7 +2150,6 @@ export async function openGuide(t = 'chk', opts = {}) {
     return;
   }
   renderGuide({ animateInd: false });
-  if (wantMorph) morphOpenEl(sheet, originSnap, { duration: 320 });
   if (S.GTAB === 'chk') pullChecklistSync();
 }
 
@@ -2411,17 +2386,6 @@ export async function openSheet(i, tab, dk, opts = {}) {
   const sheet = $('#sheet');
   const b = D.B[i];
   if (!b || !sheet) return;
-  const originSnap = (opts && opts.originSnap) || snapshotOrigin(opts && opts.originEl);
-  if (isMorphClosing(sheet)) {
-    cancelMorph(sheet);
-    sheet.classList.remove('on');
-  }
-  const wasOpen = sheet.classList.contains('on');
-  if (opts && Object.prototype.hasOwnProperty.call(opts, 'closeOriginEl')) {
-    _sheetOriginEl = opts.closeOriginEl || null;
-  } else if (!wasOpen || (opts && opts.originEl)) {
-    _sheetOriginEl = (opts && opts.originEl) || null;
-  }
   const keepFilter = Boolean(opts && opts.keepFilter);
   cancelSheetFoldAnim();
   cancelChecklistAnims();
@@ -2486,8 +2450,6 @@ export async function openSheet(i, tab, dk, opts = {}) {
     `<button class="x" id="shx" aria-label="Закрыть">${svgI('x', '')}</button>`;
   $('#shx').onclick = () => closeSheet();
 
-  const wantMorph = !wasOpen && Boolean(originSnap) && !RM();
-  if (wantMorph) sheet.style.transition = 'none';
   sheet.classList.add('on');
   document.body.classList.add('sheet-open');
   sheet.setAttribute('aria-hidden', 'false');
@@ -2500,7 +2462,6 @@ export async function openSheet(i, tab, dk, opts = {}) {
   if (!D.placesExtraLoaded || !D.guideLoaded || !D.viewpointsLoaded) {
     const sbd = $('#sbody');
     if (sbd) sbd.innerHTML = '<div class="grp">Загрузка…</div>';
-    if (wantMorph) morphOpenEl(sheet, originSnap, { duration: 320 });
     const results = await Promise.allSettled([
       ensurePlacesExtra(S.TRIP),
       ensureGuide(S.TRIP),
@@ -2514,7 +2475,6 @@ export async function openSheet(i, tab, dk, opts = {}) {
     return;
   }
   renderTab({ ...opts, animateInd: false });
-  if (wantMorph) morphOpenEl(sheet, originSnap, { duration: 320 });
 }
 
 export function closeSheet(opts = {}) {
@@ -2522,12 +2482,7 @@ export function closeSheet(opts = {}) {
   const keepFilter = Boolean(opts && (opts.keepFilter || opts._fromFold));
   const instant = Boolean(opts && opts.instant);
   const fromFold = Boolean(opts && opts._fromFold);
-  const fromDrag = Boolean(opts && opts.fromDrag);
   const sheet = $('#sheet');
-
-  if (sheet && isMorphClosing(sheet) && !instant && !fromFold && !fromDrag) {
-    return;
-  }
 
   const foldAnim = fromFold ? _sheetFoldAnim : null;
   if (fromFold) {
@@ -2568,19 +2523,13 @@ export function closeSheet(opts = {}) {
     clearTimeout(_sheetPopTimer);
     _sheetPopTimer = null;
   }
-  const wasVisible = Boolean(sheet && sheet.classList.contains('on'));
-  const origin = _sheetOriginEl;
-  if (!fromFold) _sheetOriginEl = null;
 
   document.body.classList.remove('sheet-open');
   S.SGUIDE = false;
-  if (!sheet) {
-    clearPlacesFilterBar();
-    return;
-  }
+  clearPlacesFilterBar();
+  if (!sheet) return;
+  delete sheet.dataset.stab;
   if (instant) {
-    clearPlacesFilterBar();
-    delete sheet.dataset.stab;
     sheet.style.transition = 'none';
     sheet.classList.remove('on');
     sheet.setAttribute('aria-hidden', 'true');
@@ -2609,27 +2558,10 @@ export function closeSheet(opts = {}) {
     return;
   }
 
-  if (!wasVisible || RM() || fromDrag) {
-    clearPlacesFilterBar();
-    delete sheet.dataset.stab;
-    sheet.style.transition = '';
-    clearSheetFoldStyles(sheet);
-    sheet.classList.remove('on');
-    sheet.setAttribute('aria-hidden', 'true');
-    return;
-  }
-
-  morphCloseEl(
-    sheet,
-    origin,
-    () => {
-      clearPlacesFilterBar();
-      delete sheet.dataset.stab;
-      sheet.classList.remove('on');
-      sheet.setAttribute('aria-hidden', 'true');
-    },
-    { duration: 230, fallbackDuration: 200 }
-  );
+  sheet.style.transition = '';
+  clearSheetFoldStyles(sheet);
+  sheet.classList.remove('on');
+  sheet.setAttribute('aria-hidden', 'true');
 }
 
 export function initSheetEvents() {
@@ -2645,7 +2577,7 @@ export function initSheetEvents() {
     openSheet(0, 'home');
   };
 
-  if (guideBtn) guideBtn.onclick = () => openGuide('chk', { originEl: guideBtn });
+  if (guideBtn) guideBtn.onclick = () => openGuide('chk');
 
   if (!_schEventsBound) {
     _schEventsBound = true;
@@ -2674,8 +2606,6 @@ export function initSheetEvents() {
     if (backGo) {
       backGo.onclick = () => {
         const ctx = _mobileSchReturn;
-        const pill = $('#schBack');
-        const originSnap = snapshotOrigin(pill);
         cancelSheetFoldAnim();
         hideMobileSchedulePill();
         _mobileSchReturn = null;
@@ -2691,10 +2621,7 @@ export function initSheetEvents() {
         openSheet(ctx.sb, ctx.stab, ctx.sday, {
           scrollTop: ctx.scrollTop,
           keepFilter: true,
-          plFilter: ctx.plFilter,
-          originEl: pill,
-          originSnap,
-          closeOriginEl: ctx.sheetOriginEl || null
+          plFilter: ctx.plFilter
         });
       };
     }
@@ -2812,7 +2739,6 @@ export function initSheetEvents() {
         const headerBottom = tabsTop > 0 ? tabsTop : shdEl ? shdEl.getBoundingClientRect().bottom : 0;
         if (headerBottom > 0 && t.clientY <= headerBottom) {
           drag = 1;
-          cancelMorph(sheet);
           sheet.style.transition = 'none';
         } else {
           drag = sbd.scrollTop <= 0 ? 2 : 0;
@@ -2835,7 +2761,6 @@ export function initSheetEvents() {
           if (dy > 10) {
             drag = 3;
             sy = t.clientY;
-            cancelMorph(sheet);
             sheet.style.transition = 'none';
           } else {
             return;
@@ -2856,7 +2781,7 @@ export function initSheetEvents() {
         }
         drag = 0;
         sheet.style.transition = '';
-        if (dyv > 90) closeSheet({ fromDrag: true });
+        if (dyv > 90) closeSheet();
         else sheet.style.transform = '';
       },
       { passive: true }
@@ -2910,7 +2835,7 @@ export function initSheetEvents() {
       const vo = e.target.closest('[data-vault-open]');
       if (vo && !e.target.closest('.vw-root')) {
         e.stopPropagation();
-        openTicketViewer(vo.dataset.vaultOpen, vo);
+        openTicketViewer(vo.dataset.vaultOpen);
         return;
       }
       const vc = e.target.closest('[data-vault-copy]');
@@ -3080,7 +3005,6 @@ export function initSheetEvents() {
           kindLabel: 'Места',
           fromPlaces: true,
           plFilter: _plFilter,
-          sheetOriginEl: _sheetOriginEl,
           cc
         };
         _mobileSchReturn = ctx;
@@ -3123,7 +3047,6 @@ export function initSheetEvents() {
             kindLabel: 'Места',
             fromPlaces: true,
             plFilter: _plFilter,
-            sheetOriginEl: _sheetOriginEl,
             cc
           };
           _mobileSchReturn = ctx;
@@ -3191,7 +3114,6 @@ export function initSheetEvents() {
             time: payload.time,
             title: payload.title,
             kindLabel: 'Расписание',
-            sheetOriginEl: _sheetOriginEl,
             cc
           };
           _mobileSchReturn = ctx;
