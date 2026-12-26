@@ -131,14 +131,20 @@ let _shStaggerRaf = 0;
 let _shStaggerTimer = null;
 const SH_STAGGER_MAX = 24;
 let _dayDockActive = false;
+let _dayDockMetricsDirty = false;
 let _dayDockTotalDays = 0;
 let _dayDockEntries = [];
 let _dayDockPassedCnt = 0;
 let _dayDockH = 0;
 let _dayDockRaf = 0;
 let _dayDockHideTimer = null;
-const DAY_DOCK_GAP = 6;
-const DAY_DOCK_CHIP_H = 28;
+const DAY_DOCK_ROW_H = 46;
+const DAY_DOCK_GAP = 8;
+const DAY_DOCK_H = DAY_DOCK_ROW_H + DAY_DOCK_GAP;
+const DAY_PIN_H = 58;
+let _pendingOpenCtry = null;
+let _sheetLandTimer = null;
+let _shStaggerScroll0 = 0;
 const _sDayPartsCache = new Map();
 let _tabsIndRaf1 = 0;
 let _tabsIndRaf2 = 0;
@@ -185,7 +191,7 @@ function clearSheetStagger() {
     for (let i = 0; i < _shStaggerEls.length; i++) {
       const el = _shStaggerEls[i];
       if (!el) continue;
-      el.classList.remove('sh-stagger');
+      el.classList.remove('sh-stagger', 'sh-stagger-op');
       el.style.removeProperty('--sh-d');
       if (el.style.opacity === '0') el.style.opacity = '';
     }
@@ -202,7 +208,7 @@ function collectSheetStaggerCandidates(sbd) {
         : sbd.querySelectorAll('.sdh, .ck-grp > .ckr, .ck-done-box');
     }
     if (S.GTAB === 'ref') {
-      return sbd.querySelectorAll('.sdh, .ref-row');
+      return sbd.querySelectorAll('.sd:not(.sd-passed) > .sdh, .sd:not(.sd-passed) .ref-row');
     }
     return sbd.querySelectorAll(
       '.vw-hero:not(.vw-card .vw-hero), .vw-sec-hd, .vw-card, .vw-empty, .sd > .sdh, .sd > .sd-bd > .ref-tbl > .ref-row'
@@ -219,7 +225,7 @@ function collectSheetStaggerCandidates(sbd) {
   return sbd.querySelectorAll('.sdh, .hm-io, .hm-tbl > .hrw, .sd-bd > .sn');
 }
 
-function staggerSheetContent(sbd, { mode = 'tab' } = {}) {
+function staggerSheetContent(sbd, { mode = 'tab', scrollTop = null } = {}) {
   const prevEls = _shStaggerEls;
   const prevSet = mode === 'filter' && prevEls.length ? new Set(prevEls) : null;
   clearSheetStagger();
@@ -228,42 +234,57 @@ function staggerSheetContent(sbd, { mode = 'tab' } = {}) {
   const cands = collectSheetStaggerCandidates(sbd);
   if (!cands || !cands.length) return;
 
-  // Phase 1: Batch read — capture visible viewport items in exact top-to-bottom order
-  const sbdRect = sbd.getBoundingClientRect();
-  const topEdge = sbdRect.top + (_dayDockActive ? _dayDockH : 0);
-  const viewH = sbdRect.height || sbd.clientHeight || window.innerHeight || 720;
-  const bottomEdge = sbdRect.top + viewH + 24;
+  const isOpen = mode === 'open';
+  const isFilter = mode === 'filter';
+  const initScroll = scrollTop != null ? scrollTop : isOpen ? 0 : sbd.scrollTop;
+  _shStaggerScroll0 = initScroll;
 
   const targets = [];
-  for (let i = 0; i < cands.length; i++) {
-    const el = cands[i];
-    if (!el || el.hidden) continue;
-    const r = el.getBoundingClientRect();
-    if (r.height <= 0 && r.width <= 0) continue;
-    if (r.bottom <= topEdge) continue;
-    if (r.top >= bottomEdge) {
-      if (targets.length > 0) break;
-      continue;
+  if (isOpen && initScroll <= 0) {
+    // Fast initial-open path: zero getBoundingClientRect() / zero sync layout reflow before Frame 1
+    const maxOpen = !S.SGUIDE && S.stab === 'pl' ? 10 : !S.SGUIDE && S.stab === 'days' ? 12 : 16;
+    for (let i = 0; i < cands.length && targets.length < maxOpen; i++) {
+      const el = cands[i];
+      if (!el || el.hidden) continue;
+      targets.push(el);
     }
-    targets.push(el);
-    if (targets.length >= SH_STAGGER_MAX) break;
-  }
+  } else {
+    // Batch read — capture visible viewport items in exact top-to-bottom order
+    const sbdRect = sbd.getBoundingClientRect();
+    const topEdge =
+      sbdRect.top +
+      (_dayDockActive ? _dayDockH : sbd.classList.contains('has-day-pinned') ? DAY_PIN_H : 0);
+    const viewH = sbdRect.height || sbd.clientHeight || window.innerHeight || 720;
+    const bottomEdge = sbdRect.top + viewH + 24;
 
-  if (!targets.length) {
-    for (let i = 0; i < cands.length && targets.length < SH_STAGGER_MAX; i++) {
-      if (cands[i] && !cands[i].hidden) targets.push(cands[i]);
+    for (let i = 0; i < cands.length; i++) {
+      const el = cands[i];
+      if (!el || el.hidden) continue;
+      const r = el.getBoundingClientRect();
+      if (r.height <= 0 && r.width <= 0) continue;
+      if (r.bottom <= topEdge) continue;
+      if (r.top >= bottomEdge) {
+        if (targets.length > 0) break;
+        continue;
+      }
+      targets.push(el);
+      if (targets.length >= SH_STAGGER_MAX) break;
+    }
+
+    if (!targets.length) {
+      for (let i = 0; i < cands.length && targets.length < SH_STAGGER_MAX; i++) {
+        if (cands[i] && !cands[i].hidden) targets.push(cands[i]);
+      }
     }
   }
   if (!targets.length) return;
 
-  const isOpen = mode === 'open';
-  const isFilter = mode === 'filter';
-  const baseDelay = isOpen ? 75 : isFilter ? 0 : 20;
-  const rawStep = isOpen ? 32 : isFilter ? 34 : 28;
-  const maxDelay = isOpen ? 560 : isFilter ? 560 : 520;
+  const baseDelay = isOpen ? 85 : isFilter ? 0 : 20;
+  const rawStep = isOpen ? 28 : isFilter ? 32 : 26;
+  const maxDelay = isOpen ? 520 : isFilter ? 520 : 480;
   const step =
     targets.length > 1
-      ? Math.min(rawStep, Math.max(16, Math.floor((maxDelay - baseDelay) / (targets.length - 1))))
+      ? Math.min(rawStep, Math.max(14, Math.floor((maxDelay - baseDelay) / (targets.length - 1))))
       : rawStep;
 
   const needRafRestart = Boolean(prevSet && targets.some(el => prevSet.has(el)));
@@ -271,7 +292,7 @@ function staggerSheetContent(sbd, { mode = 'tab' } = {}) {
   const start = () => {
     let lastDelay = baseDelay;
     const applied = [];
-    // Phase 2: Batch write — 100% GPU compositor opacity + translate only
+    // Batch write — GPU compositor opacity + translate on rows; transform-free opacity-only on sticky .sdh
     for (let i = 0; i < targets.length; i++) {
       const el = targets[i];
       if (!el || !el.isConnected) continue;
@@ -279,16 +300,17 @@ function staggerSheetContent(sbd, { mode = 'tab' } = {}) {
       const d = Math.min(maxDelay, baseDelay + i * step);
       lastDelay = d;
       el.style.setProperty('--sh-d', `${d}ms`);
-      el.classList.add('sh-stagger');
+      el.classList.add(el.classList.contains('sdh') ? 'sh-stagger-op' : 'sh-stagger');
       applied.push(el);
     }
     _shStaggerEls = applied;
     if (applied.length) {
-      _shStaggerTimer = setTimeout(clearSheetStagger, lastDelay + 400 + 80);
+      _shStaggerTimer = setTimeout(clearSheetStagger, lastDelay + 380 + 80);
     }
   };
 
   if (needRafRestart) {
+    _shStaggerEls = targets;
     for (let i = 0; i < targets.length; i++) {
       if (targets[i] && targets[i].isConnected) targets[i].style.opacity = '0';
     }
@@ -311,13 +333,15 @@ function clearDayDock(sbd = $('#sbody')) {
     _dayDockHideTimer = null;
   }
   _dayDockActive = false;
+  _dayDockMetricsDirty = false;
   _dayDockTotalDays = 0;
   _dayDockEntries = [];
   _dayDockPassedCnt = 0;
   _dayDockH = 0;
   if (sbd && sbd.isConnected) {
-    sbd.classList.remove('has-day-dock');
+    sbd.classList.remove('has-day-dock', 'has-day-pinned');
     sbd.style.removeProperty('--sd-dock-h');
+    sbd.style.removeProperty('--sd-ref-tail');
     const dock = sbd.querySelector(':scope > .sd-passed-dock');
     if (dock) {
       dock.hidden = true;
@@ -330,56 +354,64 @@ function clearDayDock(sbd = $('#sbody')) {
   }
 }
 
-function estDockH(cnt, entries) {
-  if (cnt <= 0 || !entries || !entries.length) return 0;
-  if (cnt === 1) return (entries[0].hdH || 56) + DAY_DOCK_GAP;
-  if (cnt === 2) {
-    const h0 = entries[0].hdH || 56;
-    const h1 = (entries[1] && entries[1].hdH) || 56;
-    return h0 + DAY_DOCK_GAP + h1 + DAY_DOCK_GAP;
-  }
-  const latest = entries[Math.min(cnt - 1, entries.length - 1)];
-  return DAY_DOCK_CHIP_H + DAY_DOCK_GAP + ((latest && latest.hdH) || 56) + DAY_DOCK_GAP;
-}
-
 function refreshDayDockMetrics(sbd, { syncNow = false } = {}) {
   if (!_dayDockActive || !sbd || !sbd.isConnected) return;
-  const sdEls = sbd.querySelectorAll(':scope > .sd[data-d]');
+  const sdEls = sbd.querySelectorAll(':scope > .sd[data-d], :scope > .sd[data-dock-sec]');
   const entries = [];
-  // Batch read all day card offsets and header heights in one pass
+  // Batch read all day/section card offsets in one pass
   for (let i = 0; i < sdEls.length; i++) {
     const el = sdEls[i];
-    const key = el.dataset.d || '';
+    const dayKey = el.dataset.d || '';
+    const key = dayKey || el.dataset.dockSec || '';
     const hdEl = el.querySelector(':scope > .sdh');
     const top = el.offsetTop;
     const height = el.offsetHeight;
-    const hdH = hdEl ? hdEl.offsetHeight || 56 : 56;
-    const wdEl = hdEl ? hdEl.querySelector('.sdd small') : null;
+    const ttlEl = hdEl ? hdEl.querySelector('.sdt h4') : null;
+    const title = ttlEl ? ttlEl.textContent.trim() : '';
+    let badgeHtml = '';
+    let fullTitle = title;
+    let aria = `Перейти к разделу: ${title}`;
+    if (dayKey) {
+      const dayNum = dayKey.split('.')[0];
+      const wdEl = hdEl ? hdEl.querySelector('.sdd small') : null;
+      const wd = wdEl ? wdEl.textContent.trim() : '';
+      badgeHtml = `<b>${escH(dayNum)}</b><small>${escH(wd)}</small>`;
+      fullTitle = `${dayNum} ${wd}${title ? ' · ' + title : ''}`;
+      aria = `Перейти ко дню ${dayNum} ${wd}${title ? ': ' + title : ''}`;
+    } else {
+      const sddEl = hdEl ? hdEl.querySelector('.sdd') : null;
+      badgeHtml = sddEl ? sddEl.innerHTML : '';
+    }
     entries.push({
       key,
       el,
       hdEl,
-      dayNum: key.split('.')[0],
-      wd: wdEl ? wdEl.textContent.trim() : '',
+      badgeHtml,
+      title,
+      fullTitle,
+      aria,
       isToday: el.classList.contains('today'),
-      hdHtml: hdEl ? hdEl.innerHTML : '',
       top,
       bottom: top + height,
-      hdH,
       threshold: 0,
       jumpY: 0
     });
   }
   for (let i = 0; i < entries.length; i++) {
-    const dBefore = estDockH(i, entries);
-    const dAfter = estDockH(i + 1, entries);
-    const tStickEnd = entries[i].bottom - dBefore - entries[i].hdH;
-    const tClearNext = entries[i].bottom - dAfter;
-    const rawT = Math.max(1, Math.round(Math.max(tStickEnd, tClearNext)));
+    const rawT = Math.max(1, Math.round(entries[i].bottom - DAY_DOCK_H));
     entries[i].threshold = i > 0 ? Math.max(entries[i - 1].threshold + 1, rawT) : rawT;
-    entries[i].jumpY = i === 0 ? 0 : Math.max(0, Math.round(entries[i].top - dBefore));
+    entries[i].jumpY = i === 0 ? 0 : Math.max(0, Math.round(entries[i].top - DAY_DOCK_H));
+  }
+  if (S.SGUIDE && S.GTAB === 'ref' && entries.length >= 2) {
+    const last = entries[entries.length - 1];
+    const lastH = Math.max(0, last.bottom - last.top);
+    const needTail = Math.max(0, Math.round(sbd.clientHeight - DAY_DOCK_H - lastH - 16));
+    sbd.style.setProperty('--sd-ref-tail', needTail ? `${needTail}px` : '0px');
+  } else {
+    sbd.style.removeProperty('--sd-ref-tail');
   }
   _dayDockEntries = entries;
+  _dayDockMetricsDirty = false;
   if (syncNow) updateDayDock(sbd, { instant: true, forceRender: true });
 }
 
@@ -426,47 +458,58 @@ function renderDayDock(sbd, nextCnt, { instant = false, forceRender = false } = 
 
   dockIn.classList.remove('is-leaving');
   const animateNew = !instant && !RM();
-  const prevKeys = new Set();
-  dockIn.querySelectorAll('.sd-passed-hd[data-jump-day]').forEach(el => {
-    prevKeys.add(el.dataset.jumpDay);
-  });
-  const hadChips = Boolean(dockIn.querySelector('.sd-passed-chips'));
+  const availW = sbd.clientWidth || 328;
+  const gap = nextCnt >= 4 ? 5 : 6;
+  const tabW = (availW - gap * (nextCnt - 1)) / nextCnt;
+  const isCompact = nextCnt >= 4 || tabW < 96;
 
-  let html = '';
-  if (nextCnt <= 2) {
+  const row = dockIn.querySelector(':scope > .sd-day-tabs');
+  const existingTabs = row ? [...row.querySelectorAll(':scope > .sd-dtab')] : [];
+  const keysMatchPrefix =
+    Boolean(row) &&
+    existingTabs.length > 0 &&
+    existingTabs.every(
+      (btn, idx) => idx >= nextCnt || (_dayDockEntries[idx] && btn.dataset.jumpDay === _dayDockEntries[idx].key)
+    );
+
+  const buildTabHtml = (it, isNew, isFirstOpen) => {
+    const animCls = isNew ? (isFirstOpen ? ' is-new-dock' : ' is-new') : '';
+    return `<button type="button" class="sd-dtab${it.isToday ? ' is-today' : ''}${animCls}" data-jump-day="${escAttr(it.key)}" title="${escAttr(it.fullTitle)}" aria-label="${escAttr(it.aria)}"><span class="sd-dt-badge">${it.badgeHtml}</span><span class="sd-dt-ttl">${escH(it.title)}</span></button>`;
+  };
+
+  if (!row || !keysMatchPrefix || (forceRender && !existingTabs.length)) {
+    let tabsHtml = '';
     for (let i = 0; i < nextCnt; i++) {
-      const it = _dayDockEntries[i];
-      const isNew = animateNew && !prevKeys.has(it.key);
-      html += `<button type="button" class="sd-passed-hd${it.isToday ? ' is-today' : ''}${isNew ? ' is-new' : ''}" data-jump-day="${escAttr(it.key)}" aria-label="Перейти ко дню ${escAttr(it.dayNum)} ${escAttr(it.wd)}">${it.hdHtml}</button>`;
+      tabsHtml += buildTabHtml(_dayDockEntries[i], animateNew && !forceRender, true);
     }
+    dockIn.innerHTML = `<div class="sd-day-tabs${isCompact ? ' is-compact' : ''}" data-cnt="${nextCnt}">${tabsHtml}</div>`;
   } else {
-    const chipsNew = animateNew && !hadChips;
-    let chipsHtml = '';
-    for (let i = 0; i < nextCnt - 1; i++) {
-      const it = _dayDockEntries[i];
-      chipsHtml += `<button type="button" class="sd-pchip${it.isToday ? ' is-today' : ''}" data-jump-day="${escAttr(it.key)}" aria-label="Перейти ко дню ${escAttr(it.dayNum)} ${escAttr(it.wd)}"><b>${escH(it.dayNum)}</b><small>${escH(it.wd)}</small></button>`;
+    row.dataset.cnt = String(nextCnt);
+    row.classList.toggle('is-compact', isCompact);
+    for (let i = existingTabs.length - 1; i >= nextCnt; i--) {
+      existingTabs[i].remove();
     }
-    html += `<div class="sd-passed-chips${chipsNew ? ' is-new' : ''}">${chipsHtml}</div>`;
-    const latest = _dayDockEntries[nextCnt - 1];
-    const isNew = animateNew && !prevKeys.has(latest.key);
-    html += `<button type="button" class="sd-passed-hd${latest.isToday ? ' is-today' : ''}${isNew ? ' is-new' : ''}" data-jump-day="${escAttr(latest.key)}" aria-label="Перейти ко дню ${escAttr(latest.dayNum)} ${escAttr(latest.wd)}">${latest.hdHtml}</button>`;
+    if (nextCnt > existingTabs.length) {
+      let addHtml = '';
+      for (let i = existingTabs.length; i < nextCnt; i++) {
+        addHtml += buildTabHtml(_dayDockEntries[i], animateNew, false);
+      }
+      if (addHtml) row.insertAdjacentHTML('beforeend', addHtml);
+    }
   }
 
   dock.hidden = false;
-  dockIn.innerHTML = html;
-
-  const realH = Math.round(dockIn.offsetHeight) || estDockH(nextCnt, _dayDockEntries);
-  _dayDockH = realH;
-  sbd.style.setProperty('--sd-dock-h', `${realH}px`);
+  _dayDockH = DAY_DOCK_H;
+  sbd.style.setProperty('--sd-dock-h', `${DAY_DOCK_H}px`);
 }
 
 function updateDayDock(sbd, { instant = false, forceRender = false } = {}) {
-  if (!_dayDockActive || !sbd || !sbd.isConnected || !_dayDockEntries.length) return;
-  const maxPassable = Math.max(0, Math.min(_dayDockEntries.length, _dayDockTotalDays) - 1);
-  if (maxPassable <= 0) {
-    renderDayDock(sbd, 0, { instant, forceRender });
-    return;
+  if (!_dayDockActive || !sbd || !sbd.isConnected) return;
+  if (_dayDockMetricsDirty || !_dayDockEntries.length) {
+    refreshDayDockMetrics(sbd, { syncNow: false });
   }
+  if (!_dayDockEntries.length) return;
+  const maxPassable = S.SGUIDE ? Math.max(0, _dayDockEntries.length - 1) : _dayDockEntries.length;
   const st = sbd.scrollTop;
   let nextCnt = 0;
   for (let i = 0; i < maxPassable; i++) {
@@ -485,7 +528,7 @@ function scheduleDayDockUpdate(sbd) {
   });
 }
 
-function initDayDock(sbd, totalDays) {
+function initDayDock(sbd, totalDays, { deferMetrics = false } = {}) {
   clearDayDock(sbd);
   if (!sbd || !sbd.isConnected || totalDays < 2) return;
   const dock = sbd.querySelector(':scope > .sd-passed-dock');
@@ -494,12 +537,19 @@ function initDayDock(sbd, totalDays) {
   _dayDockTotalDays = totalDays;
   sbd.classList.add('has-day-dock');
   sbd.style.setProperty('--sd-dock-h', '0px');
-  refreshDayDockMetrics(sbd, { syncNow: false });
+  if (deferMetrics) {
+    _dayDockMetricsDirty = true;
+  } else {
+    refreshDayDockMetrics(sbd, { syncNow: false });
+  }
 }
 
 function jumpToDockedDay(sbd, dayKey) {
   if (!sbd || !dayKey) return;
   if (_pendingSheetFlush) flushPendingSheetContent({ sync: true });
+  if (_dayDockMetricsDirty || !_dayDockEntries.length) {
+    refreshDayDockMetrics(sbd, { syncNow: false });
+  }
   const entry = _dayDockEntries.find(x => x.key === dayKey);
   if (!entry) return;
   const targetY = Math.max(0, entry.jumpY);
@@ -511,27 +561,18 @@ function jumpToDockedDay(sbd, dayKey) {
   if (RM()) updateDayDock(sbd, { instant: true });
 }
 
+function cancelSheetLandTimer() {
+  if (_sheetLandTimer) {
+    clearTimeout(_sheetLandTimer);
+    _sheetLandTimer = null;
+  }
+}
+
 function cancelPendingSheetFlush() {
   if (_pendingSheetFlush) {
     if (_pendingSheetFlush.rafId) cancelAnimationFrame(_pendingSheetFlush.rafId);
     _pendingSheetFlush = null;
   }
-}
-
-function scheduleAfterPaint(job, fn) {
-  if (_pendingSheetFlush !== job) return;
-  job.rafId = requestAnimationFrame(() => {
-    if (_pendingSheetFlush !== job) return;
-    job.rafId = requestAnimationFrame(() => {
-      if (_pendingSheetFlush !== job) return;
-      job.rafId = 0;
-      if (job.seq !== _sheetSeq || job.tripSeq !== getTripSeq()) {
-        _pendingSheetFlush = null;
-        return;
-      }
-      fn();
-    });
-  });
 }
 
 function flushPendingSheetContent({ sync = false } = {}) {
@@ -566,18 +607,39 @@ function flushPendingSheetContent({ sync = false } = {}) {
 
 function onSheetOpenLanded(seq, tripSeq, sheet) {
   if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet || !sheet.classList.contains('on')) return;
-  if (!S.SGUIDE && !S.SDAY && !WIDE() && !_sheetStripActive) {
-    applyBaseStripHighlight(S.sb);
-  }
-  const job = _pendingSheetFlush;
-  if (!job) return;
-  job.landed = true;
+  cancelSheetLandTimer();
+  const finishPostLand = () => {
+    _sheetLandTimer = null;
+    if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet.classList.contains('on')) return;
+    if (_pendingOpenCtry) {
+      const cc = _pendingOpenCtry;
+      _pendingOpenCtry = null;
+      setCtry(cc);
+    }
+    if (!S.SGUIDE && !S.SDAY && !WIDE() && !_sheetStripActive) {
+      applyBaseStripHighlight(S.sb);
+    }
+    if (_dayDockActive && _dayDockMetricsDirty) {
+      refreshDayDockMetrics($('#sbody'), { syncNow: false });
+    }
+    if (S.SGUIDE && S.GTAB === 'chk') {
+      pullChecklistSync();
+    }
+    if (WIDE() && !S.SGUIDE && S.stab === 'days') {
+      initScheduleSyncForBody($('#sbody'));
+    }
+    const job = _pendingSheetFlush;
+    if (job && job.seq === seq && job.tripSeq === tripSeq) {
+      job.landed = true;
+      flushPendingSheetContent({ sync: RM() });
+    }
+  };
   if (RM()) {
-    flushPendingSheetContent({ sync: true });
+    finishPostLand();
     return;
   }
-  // Wait for the blur-restore frame to paint cleanly before streaming content
-  if (!job.rafId) scheduleAfterPaint(job, () => flushPendingSheetContent({ sync: false }));
+  // Delay 50ms after transitionend so slide landing frame & blur restore paint cleanly first
+  _sheetLandTimer = setTimeout(finishPostLand, 50);
 }
 
 function cancelSheetInstantRafs() {
@@ -914,7 +976,7 @@ function pickScrollScheduleRow(sbd) {
   if (sbd.scrollTop <= 6) return _schRows[0];
   if (sbd.scrollTop + sbd.clientHeight >= sbd.scrollHeight - 6) return _schRows[_schRows.length - 1];
   const rect = sbd.getBoundingClientRect();
-  const topInset = _dayDockActive ? _dayDockH : 0;
+  const topInset = _dayDockActive ? _dayDockH : sbd.classList.contains('has-day-pinned') ? DAY_PIN_H : 0;
   const focusY = rect.top + topInset + (rect.height - topInset) * 0.34;
   let best = null;
   let bestDist = Infinity;
@@ -985,6 +1047,8 @@ export function resetSheetCache() {
   _PIDX = null;
   _PIDX_BY_BASE.clear();
   _sDayPartsCache.clear();
+  cancelSheetLandTimer();
+  _pendingOpenCtry = null;
   cancelPendingSheetFlush();
   clearSheetStagger();
   clearDayDock($('#sbody'));
@@ -2046,6 +2110,7 @@ function buildDayShellMeta(bi, d, { hideHead = false } = {}) {
   const am = [...(d.am || []), ...(br ? [br] : []), ...ice];
 
   let hdHtml = '';
+  let pinnedHtml = '';
   let wxNoteHtml = '';
 
   if (hideHead) {
@@ -2067,7 +2132,7 @@ function buildDayShellMeta(bi, d, { hideHead = false } = {}) {
     const todayHtml = d.d === TODAY ? '<span class="tdy">сегодня</span>' : '';
     const barRight =
       todayHtml || logPillHtml ? `<div class="sd-bar-r">${todayHtml}${logPillHtml}</div>` : '';
-    hdHtml = `<div class="sdh sdh-day-bar"><div class="sd-wxbar">${wxIco}<div class="sd-wxbar-t">${wxTemp ? `<b>${escH(wxTemp)}</b>` : ''}${wxDesc ? `<small>${escH(wxDesc)}</small>` : ''}</div></div>${barRight}</div>`;
+    pinnedHtml = `<div class="sd-day-pinned"><div class="sdh sdh-day-bar${d.d === TODAY ? ' is-today' : ''}"><div class="sd-wxbar">${wxIco}<div class="sd-wxbar-t">${wxTemp ? `<b>${escH(wxTemp)}</b>` : ''}${wxDesc ? `<small>${escH(wxDesc)}</small>` : ''}</div></div>${barRight}</div></div>`;
   } else {
     const subParts = [];
     if (isEuroLast) subParts.push('вылет (BUD)');
@@ -2119,7 +2184,9 @@ function buildDayShellMeta(bi, d, { hideHead = false } = {}) {
     : '';
   const infoInner = hideHead ? amHtml : amHtml + wxNoteHtml;
   const infoHtml = infoInner ? `<div class="sd-info">${infoInner}</div>` : '';
-  const openHtml = `<div class="sd${d.d === TODAY ? ' today' : ''}" data-d="${d.d}">${hdHtml}<div class="sd-bd">${infoHtml}<div class="stl">`;
+  const openHtml = hideHead
+    ? `${pinnedHtml}<div class="sd sd-no-hd${d.d === TODAY ? ' today' : ''}" data-d="${d.d}"><div class="sd-bd">${infoHtml}<div class="stl">`
+    : `<div class="sd${d.d === TODAY ? ' today' : ''}" data-d="${d.d}">${hdHtml}<div class="sd-bd">${infoHtml}<div class="stl">`;
   const tailHtml = `${d.n ? `<div class="sn"><b>Важно</b><span>${lnk(d.n)}</span></div>` : ''}${D.MVD.has(d.d) ? chkIn(b, bi) : ''}${d.tm ? `<div class="tmr">${svgI('moon', '')}<div><b>На завтра</b>${d.tm.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>` : ''}`;
   return { cacheKey, cached: null, bi, d, nowIdx, cnBySlot, openHtml, tailHtml };
 }
@@ -2172,6 +2239,71 @@ function createDayRowStreamer(bi, d, opts = {}, batchSize = 3) {
   };
 
   return {
+    renderInitial(count = batchSize) {
+      const st = init();
+      if (st.cached) {
+        const cp = st.cached;
+        const end = Math.min(cp.stlParts.length, Math.max(count, count + 2));
+        const sliceHtml = cp.stlParts.slice(0, end).join('');
+        st.partIdx = end;
+        st.opened = true;
+        const finishedRows = st.partIdx >= cp.stlParts.length;
+        const tailNow = finishedRows ? cp.tailHtml : '';
+        if (finishedRows) {
+          st.tailDone = true;
+          st.done = true;
+        }
+        return {
+          html: `${cp.openHtml}${sliceHtml}</div>${tailNow}</div></div>`,
+          more: !st.done
+        };
+      }
+      const { meta, dayCtx } = st;
+      const rows = d.r || [];
+      const chunkParts = [];
+      const preCn = meta.cnBySlot.get(-1);
+      if (preCn) {
+        for (let k = 0; k < preCn.length; k++) {
+          const ch = sConn(preCn[k]);
+          chunkParts.push(ch);
+          st.builtParts.push(ch);
+        }
+      }
+      const end = Math.min(rows.length, count);
+      for (let ri = 0; ri < end; ri++) {
+        const rh = sRow(rows[ri], bi, ri === meta.nowIdx, d.d, ri, rows.length, dayCtx);
+        chunkParts.push(rh);
+        st.builtParts.push(rh);
+        const postCn = meta.cnBySlot.get(ri);
+        if (postCn) {
+          for (let k = 0; k < postCn.length; k++) {
+            const ch = sConn(postCn[k]);
+            chunkParts.push(ch);
+            st.builtParts.push(ch);
+          }
+        }
+      }
+      st.rowIdx = end;
+      st.opened = true;
+      const finishedRows = st.rowIdx >= rows.length;
+      const tailNow = finishedRows ? meta.tailHtml : '';
+      if (finishedRows) {
+        st.tailDone = true;
+        st.done = true;
+        const fullHtml = `${meta.openHtml}${st.builtParts.join('')}</div>${meta.tailHtml}</div></div>`;
+        _sDayPartsCache.set(meta.cacheKey, {
+          d: d.d,
+          openHtml: meta.openHtml,
+          stlParts: st.builtParts,
+          tailHtml: meta.tailHtml,
+          fullHtml
+        });
+      }
+      return {
+        html: `${meta.openHtml}${chunkParts.join('')}</div>${tailNow}</div></div>`,
+        more: !st.done
+      };
+    },
     step(sbd, allAtOnce = false) {
       const st = init();
       if (st.done || !sbd.isConnected) return false;
@@ -2504,7 +2636,7 @@ function applyPlacesFilter(sbd, cat, { animateInd = true, animateList = false, c
 
 function mountPlacesFilterBar(
   sbd,
-  { animate = true, syncIndNow = true, counts: preCounts = null, total: preTotal = null } = {}
+  { animate = true, syncIndNow = true, counts: preCounts = null, total: preTotal = null, skipApply = false } = {}
 ) {
   if (!sbd || S.SGUIDE || S.stab !== 'pl') {
     clearPlacesFilterBar();
@@ -2535,16 +2667,20 @@ function mountPlacesFilterBar(
   const sig = `${total}|${nonEmpty.map(([id]) => `${id}:${counts[id]}`).join(',')}`;
   const existing = $('#sheet > .pl-flt');
   if (existing && !animate && existing.dataset.sig === sig && existing.querySelector('.pl-fchip')) {
-    if (_plFilter === 'all') {
-      for (const child of sbd.children) {
-        if (!child.hidden) {
-          child.classList.add('pl-first');
-          break;
+    if (!skipApply) {
+      if (_plFilter === 'all') {
+        for (const child of sbd.children) {
+          if (!child.hidden) {
+            child.classList.add('pl-first');
+            break;
+          }
         }
+        if (syncIndNow) syncFilterInd(existing, false);
+      } else {
+        applyPlacesFilter(sbd, _plFilter, { animateInd: false, cards, skipInd: !syncIndNow });
       }
-      if (syncIndNow) syncFilterInd(existing, false);
-    } else {
-      applyPlacesFilter(sbd, _plFilter, { animateInd: false, cards, skipInd: !syncIndNow });
+    } else if (syncIndNow) {
+      syncFilterInd(existing, false);
     }
     return;
   }
@@ -2573,15 +2709,17 @@ function mountPlacesFilterBar(
       `<div class="pl-flt${animate ? ' is-in' : ''}" data-sig="${escAttr(sig)}" role="toolbar" aria-label="Фильтр мест">${chipsInner}</div>`
     );
   }
-  if (_plFilter === 'all') {
-    for (const child of sbd.children) {
-      if (!child.hidden) {
-        child.classList.add('pl-first');
-        break;
+  if (!skipApply) {
+    if (_plFilter === 'all') {
+      for (const child of sbd.children) {
+        if (!child.hidden) {
+          child.classList.add('pl-first');
+          break;
+        }
       }
+    } else {
+      applyPlacesFilter(sbd, _plFilter, { animateInd: false, cards, skipInd: true });
     }
-  } else {
-    applyPlacesFilter(sbd, _plFilter, { animateInd: false, cards, skipInd: true });
   }
   if (syncIndNow) {
     syncFilterInd($('#sheet > .pl-flt'), false);
@@ -3042,9 +3180,10 @@ export function renderGuide(opts = {}) {
 
   let h = '';
   let walletPublicBk = null;
+  let wantRefDock = false;
   if (S.GTAB === 'chk') {
     if (fromOpen && !RM()) {
-      const built = buildChecklistInner({ limitTodo: 14 });
+      const built = buildChecklistInner({ limitTodo: 10 });
       h = `<div class="sd ck-card">${built.html}</div>`;
       const rest = built.restTodo;
       if (rest && rest.length) {
@@ -3065,7 +3204,7 @@ export function renderGuide(opts = {}) {
           tripSeq: getTripSeq(),
           rafId: 0,
           landed: false,
-          runStep: () => appendRows(6),
+          runStep: () => appendRows(4),
           flushAll: () => appendRows(0)
         };
       }
@@ -3073,38 +3212,98 @@ export function renderGuide(opts = {}) {
       h = renderChecklistHtml();
     }
   } else if (S.GTAB === 'ref') {
-    h = (D.GUIDE_SECS || [])
-      .map(
-        g =>
-          `<div class="sd"><div class="sdh"><div class="sdd">${svgI(g.ic, '')}</div><div class="sdt"><h4>${g.t}</h4></div></div><div class="sd-bd"><div class="ref-tbl">${g.rows.map(r => `<div class="ref-row"><b>${r[0]}</b><span>${lnk(r[1])}</span></div>`).join('')}</div></div></div>`
-      )
-      .join('');
+    const secs = D.GUIDE_SECS || [];
+    wantRefDock = secs.length >= 2;
+    const dockShellHtml = wantRefDock
+      ? '<div class="sd-passed-dock" aria-label="Предыдущие разделы" hidden><div class="sd-passed-dock-in"></div></div>'
+      : '';
+    h =
+      dockShellHtml +
+      secs
+        .map(
+          (g, idx) =>
+            `<div class="sd" data-dock-sec="ref-${idx}"><div class="sdh"><div class="sdd">${svgI(g.ic, '')}</div><div class="sdt"><h4>${g.t}</h4></div></div><div class="sd-bd"><div class="ref-tbl">${g.rows.map(r => `<div class="ref-row"><b>${r[0]}</b><span>${lnk(r[1])}</span></div>`).join('')}</div></div></div>`
+        )
+        .join('');
   } else {
     const isEuro = !S.TRIP || S.TRIP.id === 'eurotour';
     const bkSub = isEuro ? '⏳ включая рестораны и виньетки' : '⏳ рестораны и билеты';
-    const publicBkHtml = `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Все брони и слоты</h4><small>${bkSub}</small></div></div><div class="sd-bd"><div class="ref-tbl">${D.BK.map(x => `<div class="ref-row"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`).join('')}</div></div></div>`;
+    const bkList = D.BK || [];
     if (isVaultUnlocked()) {
+      const publicBkHtml = `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Все брони и слоты</h4><small>${bkSub}</small></div></div><div class="sd-bd"><div class="ref-tbl">${bkList.map(x => `<div class="ref-row"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`).join('')}</div></div></div>`;
       walletPublicBk = publicBkHtml;
       _lastWalletPublicBk = publicBkHtml;
       h = renderWalletHtml({ pendingBkHtml: publicBkHtml, externalFilters: true });
     } else {
       _lastWalletPublicBk = '';
-      h = publicBkHtml;
+      if (fromOpen && !RM() && bkList.length > 10) {
+        const headRows = bkList
+          .slice(0, 10)
+          .map(x => `<div class="ref-row"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`)
+          .join('');
+        h = `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Все брони и слоты</h4><small>${bkSub}</small></div></div><div class="sd-bd"><div class="ref-tbl">${headRows}</div></div></div>`;
+        let bkCursor = 10;
+        const appendBk = count => {
+          if (!sbd.isConnected || bkCursor >= bkList.length) return false;
+          const tbl = sbd.querySelector('.ref-tbl');
+          if (!tbl || !tbl.isConnected) return false;
+          const end = count > 0 ? Math.min(bkList.length, bkCursor + count) : bkList.length;
+          let chunk = '';
+          for (let i = bkCursor; i < end; i++) {
+            chunk += `<div class="ref-row"><b>${bkList[i][0]}</b><span>${lnk(bkList[i][1])}</span></div>`;
+          }
+          bkCursor = end;
+          if (chunk) tbl.insertAdjacentHTML('beforeend', chunk);
+          return bkCursor < bkList.length;
+        };
+        _pendingSheetFlush = {
+          seq: _sheetSeq,
+          tripSeq: getTripSeq(),
+          rafId: 0,
+          landed: false,
+          runStep: () => appendBk(5),
+          flushAll: () => appendBk(0)
+        };
+      } else {
+        h = `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Все брони и слоты</h4><small>${bkSub}</small></div></div><div class="sd-bd"><div class="ref-tbl">${bkList.map(x => `<div class="ref-row"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`).join('')}</div></div></div>`;
+      }
     }
   }
-  sbd.innerHTML = h;
-  if (walletPublicBk !== null) {
-    bindWalletEvents(sbd, { pendingBkHtml: walletPublicBk, externalFilters: true });
-    mountWalletFilterBar(sbd, walletPublicBk, { animate: !fromOpen && !hadWalletFlt, syncIndNow: false });
+  if (fromOpen) {
+    // Measure & place #tabs / .vw-flt indicators while #sbody is empty — zero sync layout over new rows!
+    if (sbd.firstChild) sbd.textContent = '';
+    if (walletPublicBk !== null) {
+      mountWalletFilterBar(sbd, walletPublicBk, { animate: false, syncIndNow: false });
+    }
+    syncSheetIndicators({
+      tabsAnim: wantAnim,
+      filterAnim: false,
+      scrollWalletActive: walletPublicBk !== null
+    });
+    sbd.innerHTML = h;
+    if (walletPublicBk !== null) {
+      bindWalletEvents(sbd, { pendingBkHtml: walletPublicBk, externalFilters: true });
+    }
+  } else {
+    sbd.innerHTML = h;
+    if (walletPublicBk !== null) {
+      bindWalletEvents(sbd, { pendingBkHtml: walletPublicBk, externalFilters: true });
+      mountWalletFilterBar(sbd, walletPublicBk, { animate: !hadWalletFlt, syncIndNow: false });
+    }
+    syncSheetIndicators({
+      tabsAnim: wantAnim,
+      filterAnim: false,
+      scrollWalletActive: walletPublicBk !== null
+    });
   }
-  syncSheetIndicators({
-    tabsAnim: wantAnim,
-    filterAnim: false,
-    scrollWalletActive: walletPublicBk !== null
-  });
-  sbd.scrollTop = 0;
+  if (wantRefDock) {
+    initDayDock(sbd, (D.GUIDE_SECS || []).length, {
+      deferMetrics: fromOpen && !RM()
+    });
+  }
+  if (!fromOpen) sbd.scrollTop = 0;
   if (!opts.skipStagger) {
-    staggerSheetContent(sbd, { mode: fromOpen ? 'open' : 'tab' });
+    staggerSheetContent(sbd, { mode: fromOpen ? 'open' : 'tab', scrollTop: 0 });
   }
 }
 
@@ -3117,6 +3316,8 @@ export async function openGuide(t = 'chk', opts = {}) {
   if (!wasOpen && sbdInit && sbdInit.scrollTop) sbdInit.scrollTop = 0;
   cancelDeclutter();
   cancelSheetFoldAnim();
+  cancelSheetLandTimer();
+  _pendingOpenCtry = null;
   cancelPendingSheetFlush();
   cancelChecklistAnims();
   clearPlacesFilterBar();
@@ -3172,12 +3373,12 @@ export async function openGuide(t = 'chk', opts = {}) {
     if (seq !== _sheetSeq || tripSeq !== getTripSeq()) return;
     const duringSlide = !sheet.classList.contains('on') || sheet.classList.contains('sheet-anim');
     renderGuide({ animateInd: false, fromOpen: duringSlide });
-    if (S.GTAB === 'chk') pullChecklistSync();
+    if (S.GTAB === 'chk' && !duringSlide) pullChecklistSync();
     return;
   }
   renderGuide({ animateInd: false, fromOpen: !wasOpen });
   triggerOpen();
-  if (S.GTAB === 'chk') pullChecklistSync();
+  if (S.GTAB === 'chk' && wasOpen) pullChecklistSync();
 }
 
 export function renderTab(opts = {}) {
@@ -3211,12 +3412,14 @@ export function renderTab(opts = {}) {
   let plMeta = null;
   let deferredSetup = null;
   let wantMultiDayDock = false;
+  let wantDayPinned = false;
   const canStream = fromOpen && !RM() && restoreScroll == null;
 
   if (S.stab === 'pl') {
     plMeta = buildPlacesEntries(b);
-    if (canStream && _plFilter === 'all' && plMeta.total > 12) {
-      const head = renderEntriesChunk(plMeta.entries, 0, 12);
+    const initPlCount = WIDE() ? 8 : 7;
+    if (canStream && _plFilter === 'all' && plMeta.total > initPlCount) {
+      const head = renderEntriesChunk(plMeta.entries, 0, initPlCount);
       h = head.html;
       let cursor = head.nextIdx;
       deferredSetup = () => {
@@ -3236,7 +3439,7 @@ export function renderTab(opts = {}) {
           tripSeq: getTripSeq(),
           rafId: 0,
           landed: false,
-          runStep: () => appendBatch(5),
+          runStep: () => appendBatch(3),
           flushAll: () => appendBatch(0)
         };
       };
@@ -3247,8 +3450,63 @@ export function renderTab(opts = {}) {
     const bi = S.sb;
     if (S.SDAY) {
       const dd = b.days.find(x => x.d === S.SDAY);
-      if (dd) h = sDay(bi, dd, { hideHead: true });
-      h += bkBlock([S.SDAY]);
+      if (dd) {
+        wantDayPinned = true;
+        const bkStreamer = createBkRowStreamer([S.SDAY], 2);
+        if (canStream && ((dd.r && dd.r.length > 6) || bkStreamer.hasAny)) {
+          const dayStreamer = createDayRowStreamer(bi, dd, { hideHead: true }, 4);
+          const initChunk = dayStreamer.renderInitial(6);
+          h = initChunk.html;
+          let dayDone = !initChunk.more;
+          let bkDone = !bkStreamer.hasAny;
+          if (!dayDone || !bkDone) {
+            deferredSetup = () => {
+              const syncSchAfter = () => {
+                if (WIDE() && !S.SGUIDE && S.stab === 'days' && sbd.isConnected) {
+                  _schRows = [...sbd.querySelectorAll('.sd[data-d] .sr.sr-i, .sd[data-d] .sr-conn.sr-i')];
+                }
+              };
+              _pendingSheetFlush = {
+                seq: _sheetSeq,
+                tripSeq: getTripSeq(),
+                rafId: 0,
+                landed: false,
+                runStep: () => {
+                  if (!sbd.isConnected) return false;
+                  if (!dayDone) {
+                    const more = dayStreamer.step(sbd, false);
+                    syncSchAfter();
+                    if (!more) dayDone = true;
+                    return !dayDone || !bkDone;
+                  }
+                  if (!bkDone) {
+                    const moreBk = bkStreamer.step(sbd, false);
+                    if (!moreBk) bkDone = true;
+                    return !bkDone;
+                  }
+                  return false;
+                },
+                flushAll: () => {
+                  if (!sbd.isConnected) return;
+                  if (!dayDone) {
+                    dayStreamer.step(sbd, true);
+                    dayDone = true;
+                  }
+                  if (!bkDone) {
+                    bkStreamer.step(sbd, true);
+                    bkDone = true;
+                  }
+                  syncSchAfter();
+                }
+              };
+            };
+          }
+        } else {
+          h = sDay(bi, dd, { hideHead: true }) + bkBlock([S.SDAY]);
+        }
+      } else {
+        h += bkBlock([S.SDAY]);
+      }
     } else {
       const days = b.days;
       wantMultiDayDock = days.length >= 2;
@@ -3256,15 +3514,81 @@ export function renderTab(opts = {}) {
         ? '<div class="sd-passed-dock" aria-label="Предыдущие дни" hidden><div class="sd-passed-dock-in"></div></div>'
         : '';
       const todayIdx = days.findIndex(d => d.d === TODAY);
-      const syncEndIdx = Math.min(
-        days.length - 1,
-        todayIdx > 0 ? Math.min(days.length - 1, todayIdx + 1) : Math.min(1, days.length - 1)
-      );
       const allDayKeys = days.map(d => d.d);
-      const hasTrailingDays = syncEndIdx < days.length - 1;
-      const hasBkRows = bkRowsForDays(allDayKeys).length > 0;
       const srcHtml = srcLinks(bi);
-      if (canStream && days.length > 0 && (hasTrailingDays || hasBkRows || Boolean(srcHtml))) {
+      if (canStream && days.length > 0 && todayIdx <= 0) {
+        const day0Streamer = createDayRowStreamer(bi, days[0], {}, 4);
+        const day0Init = day0Streamer.renderInitial(6);
+        h = dockShellHtml + day0Init.html;
+        const streamers = [];
+        if (day0Init.more) streamers.push(day0Streamer);
+        for (let di = 1; di < days.length; di++) {
+          streamers.push(createDayRowStreamer(bi, days[di], {}, 4));
+        }
+        const bkStreamer = createBkRowStreamer(allDayKeys, 2);
+        let dayIdx = 0;
+        let bkDone = !bkStreamer.hasAny;
+        let srcDone = !srcHtml;
+        if (streamers.length || !bkDone || !srcDone) {
+          deferredSetup = () => {
+            const syncSchAfter = () => {
+              if (WIDE() && !S.SGUIDE && S.stab === 'days' && sbd.isConnected) {
+                _schRows = [...sbd.querySelectorAll('.sd[data-d] .sr.sr-i, .sd[data-d] .sr-conn.sr-i')];
+              }
+            };
+            _pendingSheetFlush = {
+              seq: _sheetSeq,
+              tripSeq: getTripSeq(),
+              rafId: 0,
+              landed: false,
+              runStep: () => {
+                if (!sbd.isConnected) return false;
+                while (dayIdx < streamers.length) {
+                  const more = streamers[dayIdx].step(sbd, false);
+                  syncSchAfter();
+                  if (!more) {
+                    dayIdx++;
+                    if (_dayDockActive) _dayDockMetricsDirty = true;
+                  }
+                  const hasMore = dayIdx < streamers.length || !bkDone || !srcDone;
+                  if (!hasMore && _dayDockActive) refreshDayDockMetrics(sbd);
+                  return hasMore;
+                }
+                if (!bkDone) {
+                  const moreBk = bkStreamer.step(sbd, false);
+                  if (!moreBk) bkDone = true;
+                  if (bkDone && srcDone && _dayDockActive) refreshDayDockMetrics(sbd);
+                  return !bkDone || !srcDone;
+                }
+                if (!srcDone) {
+                  srcDone = true;
+                  if (srcHtml) sbd.insertAdjacentHTML('beforeend', srcHtml);
+                  syncSchAfter();
+                  if (_dayDockActive) refreshDayDockMetrics(sbd);
+                }
+                return false;
+              },
+              flushAll: () => {
+                if (!sbd.isConnected) return;
+                while (dayIdx < streamers.length) {
+                  streamers[dayIdx++].step(sbd, true);
+                }
+                if (!bkDone) {
+                  bkStreamer.step(sbd, true);
+                  bkDone = true;
+                }
+                if (!srcDone) {
+                  srcDone = true;
+                  if (srcHtml) sbd.insertAdjacentHTML('beforeend', srcHtml);
+                }
+                syncSchAfter();
+                if (_dayDockActive) refreshDayDockMetrics(sbd);
+              }
+            };
+          };
+        }
+      } else if (canStream && days.length > 0 && todayIdx > 0) {
+        const syncEndIdx = Math.min(days.length - 1, todayIdx);
         h =
           dockShellHtml +
           days
@@ -3277,59 +3601,64 @@ export function renderTab(opts = {}) {
         let dayIdx = 0;
         let bkDone = !bkStreamer.hasAny;
         let srcDone = !srcHtml;
-        deferredSetup = () => {
-          const syncSchAfter = () => {
-            if (WIDE() && !S.SGUIDE && S.stab === 'days' && sbd.isConnected) {
-              _schRows = [...sbd.querySelectorAll('.sd[data-d] .sr.sr-i, .sd[data-d] .sr-conn.sr-i')];
-            }
-          };
-          _pendingSheetFlush = {
-            seq: _sheetSeq,
-            tripSeq: getTripSeq(),
-            rafId: 0,
-            landed: false,
-            runStep: () => {
-              if (!sbd.isConnected) return false;
-              while (dayIdx < streamers.length) {
-                const more = streamers[dayIdx].step(sbd, false);
-                syncSchAfter();
-                if (!more) {
-                  dayIdx++;
+        if (streamers.length || !bkDone || !srcDone) {
+          deferredSetup = () => {
+            const syncSchAfter = () => {
+              if (WIDE() && !S.SGUIDE && S.stab === 'days' && sbd.isConnected) {
+                _schRows = [...sbd.querySelectorAll('.sd[data-d] .sr.sr-i, .sd[data-d] .sr-conn.sr-i')];
+              }
+            };
+            _pendingSheetFlush = {
+              seq: _sheetSeq,
+              tripSeq: getTripSeq(),
+              rafId: 0,
+              landed: false,
+              runStep: () => {
+                if (!sbd.isConnected) return false;
+                while (dayIdx < streamers.length) {
+                  const more = streamers[dayIdx].step(sbd, false);
+                  syncSchAfter();
+                  if (!more) {
+                    dayIdx++;
+                    if (_dayDockActive) _dayDockMetricsDirty = true;
+                  }
+                  const hasMore = dayIdx < streamers.length || !bkDone || !srcDone;
+                  if (!hasMore && _dayDockActive) refreshDayDockMetrics(sbd);
+                  return hasMore;
+                }
+                if (!bkDone) {
+                  const moreBk = bkStreamer.step(sbd, false);
+                  if (!moreBk) bkDone = true;
+                  if (bkDone && srcDone && _dayDockActive) refreshDayDockMetrics(sbd);
+                  return !bkDone || !srcDone;
+                }
+                if (!srcDone) {
+                  srcDone = true;
+                  if (srcHtml) sbd.insertAdjacentHTML('beforeend', srcHtml);
+                  syncSchAfter();
                   if (_dayDockActive) refreshDayDockMetrics(sbd);
                 }
-                return dayIdx < streamers.length || !bkDone || !srcDone;
-              }
-              if (!bkDone) {
-                const moreBk = bkStreamer.step(sbd, false);
-                if (!moreBk) bkDone = true;
-                return !bkDone || !srcDone;
-              }
-              if (!srcDone) {
-                srcDone = true;
-                if (srcHtml) sbd.insertAdjacentHTML('beforeend', srcHtml);
+                return false;
+              },
+              flushAll: () => {
+                if (!sbd.isConnected) return;
+                while (dayIdx < streamers.length) {
+                  streamers[dayIdx++].step(sbd, true);
+                }
+                if (!bkDone) {
+                  bkStreamer.step(sbd, true);
+                  bkDone = true;
+                }
+                if (!srcDone) {
+                  srcDone = true;
+                  if (srcHtml) sbd.insertAdjacentHTML('beforeend', srcHtml);
+                }
                 syncSchAfter();
                 if (_dayDockActive) refreshDayDockMetrics(sbd);
               }
-              return false;
-            },
-            flushAll: () => {
-              if (!sbd.isConnected) return;
-              while (dayIdx < streamers.length) {
-                streamers[dayIdx++].step(sbd, true);
-              }
-              if (!bkDone) {
-                bkStreamer.step(sbd, true);
-                bkDone = true;
-              }
-              if (!srcDone) {
-                srcDone = true;
-                if (srcHtml) sbd.insertAdjacentHTML('beforeend', srcHtml);
-              }
-              syncSchAfter();
-              if (_dayDockActive) refreshDayDockMetrics(sbd);
-            }
+            };
           };
-        };
+        }
       } else {
         h = dockShellHtml + days.map(d => sDay(bi, d)).join('') + bkBlock(allDayKeys) + srcHtml;
       }
@@ -3442,28 +3771,72 @@ export function renderTab(opts = {}) {
     h = `<div class="sd sd-home"><div class="sdh sdh-home"><div class="sdh-top"><div class="sdd">${svgI('bed', '')}</div><div class="sdt"><h4>${escH(o.n || b.n)}</h4>${o.w ? `<small>${escH(o.w)}</small>` : ''}</div></div><div class="sdh-meta"><span class="hm-pill${isBooked ? ' is-ok' : ''}">${isBooked ? '✓ Забронировано' : '⏳ Выбор жилья'}</span>${hmDockHtml}</div></div><div class="sd-bd">${ioHtml}${tblHtml}${notesHtml}${hNote ? `<div class="sn nt"><b>На что смотреть</b><span>${lnk(hNote)}</span></div>` : ''}</div></div>`;
   }
   const hadFlt = Boolean($('#sheet > .pl-flt'));
-  if (h) sbd.innerHTML = h;
-  else sbd.textContent = '';
-  if (!S.SGUIDE && S.stab === 'pl') {
-    mountPlacesFilterBar(sbd, {
-      animate: !fromOpen && (!hadFlt || ctxChanged),
-      syncIndNow: false,
-      counts: plMeta ? plMeta.counts : null,
-      total: plMeta ? plMeta.total : null
-    });
+  if (fromOpen) {
+    // Measure & place #tabs / .pl-flt indicators while #sbody is empty — zero sync layout over new cards/rows!
+    if (sbd.firstChild) sbd.textContent = '';
+    if (!S.SGUIDE && S.stab === 'pl') {
+      mountPlacesFilterBar(sbd, {
+        animate: false,
+        syncIndNow: false,
+        counts: plMeta ? plMeta.counts : null,
+        total: plMeta ? plMeta.total : null,
+        skipApply: true
+      });
+    } else {
+      clearPlacesFilterBar();
+    }
+    syncSheetIndicators({ tabsAnim: wantAnim, filterAnim: false });
+    if (h) sbd.innerHTML = h;
+    if (!S.SGUIDE && S.stab === 'pl') {
+      if (_plFilter === 'all') {
+        for (const child of sbd.children) {
+          if (!child.hidden) {
+            child.classList.add('pl-first');
+            break;
+          }
+        }
+      } else {
+        applyPlacesFilter(sbd, _plFilter, { animateInd: false, skipInd: true });
+      }
+    }
   } else {
-    clearPlacesFilterBar();
+    if (h) sbd.innerHTML = h;
+    else sbd.textContent = '';
+    if (!S.SGUIDE && S.stab === 'pl') {
+      mountPlacesFilterBar(sbd, {
+        animate: !hadFlt || ctxChanged,
+        syncIndNow: false,
+        counts: plMeta ? plMeta.counts : null,
+        total: plMeta ? plMeta.total : null
+      });
+    } else {
+      clearPlacesFilterBar();
+    }
   }
   if (deferredSetup) deferredSetup();
-  if (wantMultiDayDock) initDayDock(sbd, b.days.length);
   const todayEl = restoreScroll == null && S.stab === 'days' && h ? sbd.querySelector('.today') : null;
-  let todayTop = todayEl ? todayEl.offsetTop : -1;
-  if (_dayDockActive && todayEl && todayEl.dataset.d) {
-    const todayEntry = _dayDockEntries.find(x => x.key === todayEl.dataset.d);
-    if (todayEntry) todayTop = todayEntry.jumpY;
+  const firstSd = todayEl ? sbd.querySelector(':scope > .sd[data-d]') : null;
+  const needTodayScroll = Boolean(todayEl && firstSd && todayEl !== firstSd);
+  if (wantMultiDayDock) {
+    initDayDock(sbd, b.days.length, {
+      deferMetrics: fromOpen && !RM() && restoreScroll == null && !needTodayScroll
+    });
   }
-  syncSheetIndicators({ tabsAnim: wantAnim, filterAnim: false });
+  sbd.classList.toggle('has-day-pinned', wantDayPinned);
+  let todayTop = -1;
+  if (needTodayScroll) {
+    todayTop = todayEl.offsetTop;
+    if (_dayDockActive && todayEl.dataset.d) {
+      const todayEntry = _dayDockEntries.find(x => x.key === todayEl.dataset.d);
+      if (todayEntry) todayTop = todayEntry.jumpY;
+    }
+  }
+  if (!fromOpen) {
+    syncSheetIndicators({ tabsAnim: wantAnim, filterAnim: false });
+  }
+  let initScrollTop = 0;
   if (restoreScroll != null) {
+    initScrollTop = restoreScroll;
     sbd.scrollTop = restoreScroll;
     if (_dayDockActive) updateDayDock(sbd, { instant: true });
     requestAnimationFrame(() => {
@@ -3472,14 +3845,19 @@ export function renderTab(opts = {}) {
         if (_dayDockActive) updateDayDock(sbd, { instant: true });
       }
     });
-  } else {
-    sbd.scrollTop = todayTop >= 0 ? Math.max(0, todayTop) : 0;
+  } else if (todayTop > 0) {
+    initScrollTop = todayTop;
+    sbd.scrollTop = todayTop;
     if (_dayDockActive) updateDayDock(sbd, { instant: true });
+  } else if (!fromOpen) {
+    sbd.scrollTop = 0;
   }
   if (!opts.skipStagger) {
-    staggerSheetContent(sbd, { mode: fromOpen ? 'open' : 'tab' });
+    staggerSheetContent(sbd, { mode: fromOpen ? 'open' : 'tab', scrollTop: initScrollTop });
   }
-  initScheduleSyncForBody(sbd);
+  if (!fromOpen || RM()) {
+    initScheduleSyncForBody(sbd);
+  }
 }
 
 function applyBaseStripHighlight(bi) {
@@ -3537,6 +3915,8 @@ export async function openSheet(i, tab, dk, opts = {}) {
   if (!wasOpen && sbdInit && sbdInit.scrollTop) sbdInit.scrollTop = 0;
   cancelDeclutter();
   cancelSheetFoldAnim();
+  cancelSheetLandTimer();
+  _pendingOpenCtry = null;
   cancelPendingSheetFlush();
   cancelChecklistAnims();
   clearPlacesFilterBar();
@@ -3560,8 +3940,12 @@ export async function openSheet(i, tab, dk, opts = {}) {
   S.stab = tab;
   S.SDAY = dk || null;
   const cc = ctB(i);
-  setCtry(cc);
   sheet.dataset.ctry = cc;
+  if (!wasOpen && !WIDE() && !RM()) {
+    _pendingOpenCtry = cc;
+  } else {
+    setCtry(cc);
+  }
   if (!dk) {
     if (wasOpen || WIDE() || RM()) applyBaseStripHighlight(i);
   } else {
@@ -3645,6 +4029,8 @@ export function closeSheet(opts = {}) {
   const fromFold = Boolean(opts && opts._fromFold);
   const sheet = $('#sheet');
 
+  cancelSheetLandTimer();
+  _pendingOpenCtry = null;
   cancelPendingSheetFlush();
   clearSheetStagger();
   if (_dayDockRaf) {
@@ -3902,7 +4288,7 @@ export function initSheetEvents() {
       e => {
         x0 = e.touches[0].clientX;
         y0 = e.touches[0].clientY;
-        lock = e.target && e.target.closest && e.target.closest('.pl-flt, .sd-passed-chips') ? 'flt' : null;
+        lock = e.target && e.target.closest && e.target.closest('.pl-flt, .sd-passed-dock') ? 'flt' : null;
       },
       { passive: true }
     );
@@ -4406,6 +4792,7 @@ export function initSheetEvents() {
     sbd.addEventListener(
       'scroll',
       () => {
+        if (_shStaggerEls.length && sbd.scrollTop !== _shStaggerScroll0) clearSheetStagger();
         if (_pendingSheetFlush) flushPendingSheetContent({ sync: true });
         if (_dayDockActive) scheduleDayDockUpdate(sbd);
         if (!WIDE() || S.SGUIDE || S.stab !== 'days' || !_schRows.length || _schPinnedEl || _schRaf) return;

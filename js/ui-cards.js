@@ -73,7 +73,6 @@ let _railSwitchBusy = false;
 let _dayBrowseBridge = null;
 let _lastMobDockH = null;
 let _lastMobFrontH = null;
-let _stackSettleTimer = null;
 
 // ═══ Unified Desktop (>= 760px) & Mobile (< 760px) Card-to-Tab Morph State ═══
 const DM_TAB_VISIBLE_H = 42;
@@ -83,7 +82,6 @@ const DM_BELOW_TABS_Y = DM_TAB_VISIBLE_H;
 const MM_TAB_VISIBLE_H = 36;
 const MM_TAB_TUCK = 10;
 const MM_TAB_H = MM_TAB_VISIBLE_H + MM_TAB_TUCK;
-const MM_BAR_SHIFT = 46;
 const DM_TAB_GAP = 3;
 const DM_CARD_GAP = 10;
 const DM_FALLBACK_H = 236;
@@ -120,6 +118,16 @@ let _dmBaseBlendTo = null;
 let _dmBaseBlendU = 1;
 let _dmBaseBlendRaf = 0;
 let _dmDayFrontH = 0;
+let _dmDayPopMix = 0;
+let _dmDayPopTargetMix = 0;
+let _dmDayPopH = 0;
+let _dmDayPopTargetH = 0;
+let _dmDayPopRaf = 0;
+let _dmDayFullH = 0;
+let _dmDaySubH = 16;
+let _dmDayNmFs = 17;
+let _dmDayFrontEls = null;
+let _dmTextCtx = null;
 let _dmPopBase = null;
 let _dmClosingPopBase = null;
 let _dmWasPopOpen = false;
@@ -496,7 +504,7 @@ function cancelBaseBlend() {
   _dmBaseBlendU = 1;
 }
 
-function startBaseBlend(fromBase, toBase, durMs = 380) {
+function startBaseBlend(fromBase, toBase, durMs = 400) {
   cancelBaseBlend();
   if (fromBase === toBase || RM()) return;
   _dmBaseBlendFrom = fromBase;
@@ -754,23 +762,54 @@ function activeDayBaseIdx() {
   return Math.max(1, Math.min(activeBaseC, bLen));
 }
 
-function tabSlot(i, count, activeCurBaseIdx, railW, isMob = false) {
+function measureTabFitW(shortName, isWide) {
+  const text = String(shortName || '').trim();
+  const font = isWide
+    ? '700 12.5px Onest, system-ui, sans-serif'
+    : '700 11.5px Onest, system-ui, sans-serif';
+  let textW = text.length * (isWide ? 7.6 : 7.0);
+  try {
+    if (!_dmTextCtx) {
+      const cv = document.createElement('canvas');
+      _dmTextCtx = cv.getContext('2d');
+    }
+    if (_dmTextCtx) {
+      _dmTextCtx.font = font;
+      const m = _dmTextCtx.measureText(text);
+      if (m && Number.isFinite(m.width) && m.width > 0) textW = m.width;
+    }
+  } catch (e) {}
+  const badgeSz = isWide ? 28 : 22;
+  const gap = 6;
+  const padX = 16;
+  const buf = 8;
+  const raw = Math.ceil(textW + badgeSz + gap + padX + buf);
+  return isWide ? dmClamp(raw, 76, 168) : dmClamp(raw, 70, 160);
+}
+
+function tabSlot(i, count, activeCurBaseIdx, railW, isMob = false, cardsOffset = 0) {
   if (count <= 1) return { x: 0, w: railW };
   const gap =
     railW < 360 && count >= 7 ? 1.5 : railW < 400 && count >= 7 ? 2 : DM_TAB_GAP;
   const totalW = railW - gap * (count - 1);
   const equalW = totalW / count;
-  const minActiveW = isMob
-    ? Math.min(164, Math.max(railW <= 340 ? 156 : 142, Math.round(railW * (railW <= 340 ? 0.475 : 0.43))))
-    : Math.min(168, Math.max(152, Math.round(railW * 0.41)));
+  const fallbackW = isMob
+    ? Math.min(160, Math.max(railW <= 340 ? 150 : 138, Math.round(railW * 0.42)))
+    : Math.min(168, Math.max(148, Math.round(railW * 0.40)));
+  const activeCard =
+    activeCurBaseIdx != null && activeCurBaseIdx >= 0 && activeCurBaseIdx < count
+      ? _dmCards[cardsOffset + activeCurBaseIdx]
+      : null;
+  const desiredActiveW =
+    activeCard && activeCard.tabFitW ? activeCard.tabFitW : fallbackW;
   if (
     activeCurBaseIdx != null &&
     activeCurBaseIdx >= 0 &&
     activeCurBaseIdx < count &&
-    equalW < minActiveW
+    equalW < desiredActiveW
   ) {
     const otherCount = count - 1;
-    const activeW = Math.min(totalW - otherCount * 18, minActiveW);
+    const activeW = Math.min(totalW - otherCount * 18, desiredActiveW);
     const otherW = (totalW - activeW) / otherCount;
     if (i < activeCurBaseIdx) {
       return { x: i * (otherW + gap), w: otherW };
@@ -787,17 +826,17 @@ function tabSlot(i, count, activeCurBaseIdx, railW, isMob = false) {
   return { x: i * (equalW + gap), w: equalW };
 }
 
-function blendedTabSlot(i, count, activeFallback, railW, isMob = false) {
+function blendedTabSlot(i, count, activeFallback, railW, isMob = false, cardsOffset = 0) {
   if (_dmBaseBlendU < 0.999) {
     const a0 = _dmBaseBlendFrom != null && _dmBaseBlendFrom < count ? _dmBaseBlendFrom : null;
     const a1 = _dmBaseBlendTo != null && _dmBaseBlendTo < count ? _dmBaseBlendTo : null;
     if (a0 !== a1) {
-      const s0 = tabSlot(i, count, a0, railW, isMob);
-      const s1 = tabSlot(i, count, a1, railW, isMob);
+      const s0 = tabSlot(i, count, a0, railW, isMob, cardsOffset);
+      const s1 = tabSlot(i, count, a1, railW, isMob, cardsOffset);
       return { x: dmLerp(s0.x, s1.x, _dmBaseBlendU), w: dmLerp(s0.w, s1.w, _dmBaseBlendU) };
     }
   }
-  return tabSlot(i, count, activeFallback, railW, isMob);
+  return tabSlot(i, count, activeFallback, railW, isMob, cardsOffset);
 }
 
 function cancelCardMorphAnim() {
@@ -922,7 +961,244 @@ function clearCardMorphInline(el) {
   }
 }
 
+function getDayFrontParts(front) {
+  if (!front || !front.isConnected) {
+    _dmDayFrontEls = null;
+    return null;
+  }
+  if (_dmDayFrontEls && _dmDayFrontEls.front === front) return _dmDayFrontEls;
+  const chd = front.querySelector(':scope > .chd');
+  const num = chd ? chd.querySelector('.num') : null;
+  const nm = chd ? chd.querySelector('.nm') : null;
+  const sub = chd ? chd.querySelector('.sub') : null;
+  const xBtn = chd ? chd.querySelector(':scope > .x') : null;
+  const bdWrap = front.querySelector(':scope > .cbd-wrap');
+  _dmDayFrontEls = { front, chd, num, nm, sub, xBtn, bdWrap };
+  return _dmDayFrontEls;
+}
+
+function cacheDayFrontMetrics(front) {
+  const parts = getDayFrontParts(front);
+  if (!parts) return;
+  const fh = Math.ceil(front.offsetHeight);
+  if (fh > 80) {
+    _dmDayFullH = fh;
+    _dmDayFrontH = fh;
+    S._frontCardH = fh;
+  }
+  if (parts.sub) {
+    const sh = parts.sub.getBoundingClientRect().height;
+    if (sh > 6) _dmDaySubH = Number(sh.toFixed(1));
+  }
+  if (parts.nm) {
+    const fs = parseFloat(getComputedStyle(parts.nm).fontSize);
+    if (fs > 12) _dmDayNmFs = Number(fs.toFixed(2));
+  }
+}
+
+function clearDayPopMorphStyles(front = null) {
+  const el = front || (_dmDayFrontEls && _dmDayFrontEls.front) || $('#cards > .dm-day-front');
+  if (el && el.isConnected) {
+    el.classList.remove('dm-pop-morph');
+    el.style.height = '';
+    el.style.transform = '';
+    el.style.borderRadius = '';
+    const chd = el.querySelector(':scope > .chd');
+    if (chd) {
+      chd.style.padding = '';
+      chd.style.borderBottomColor = '';
+      const num = chd.querySelector('.num');
+      if (num) {
+        num.style.width = '';
+        num.style.height = '';
+        num.style.borderRadius = '';
+        num.style.fontSize = '';
+      }
+      const nm = chd.querySelector('.nm');
+      if (nm) {
+        nm.style.fontSize = '';
+        nm.style.lineHeight = '';
+      }
+      const sub = chd.querySelector('.sub');
+      if (sub) {
+        sub.style.display = '';
+        sub.style.opacity = '';
+        sub.style.maxHeight = '';
+        sub.style.marginTop = '';
+        sub.style.overflow = '';
+      }
+      const xBtn = chd.querySelector(':scope > .x');
+      if (xBtn) {
+        xBtn.style.opacity = '';
+        xBtn.style.pointerEvents = '';
+      }
+    }
+    const bdWrap = el.querySelector(':scope > .cbd-wrap');
+    if (bdWrap) {
+      bdWrap.style.opacity = '';
+      bdWrap.style.visibility = '';
+      bdWrap.style.pointerEvents = '';
+    }
+  }
+  _dmDayFrontEls = null;
+}
+
+function resetDayPopMorph({ clearStyles = true } = {}) {
+  if (_dmDayPopRaf) {
+    cancelAnimationFrame(_dmDayPopRaf);
+    _dmDayPopRaf = 0;
+  }
+  _dmDayPopMix = 0;
+  _dmDayPopTargetMix = 0;
+  _dmDayPopH = 0;
+  _dmDayPopTargetH = 0;
+  if (clearStyles) clearDayPopMorphStyles();
+}
+
+function applyDayPopMorph(u, popH) {
+  const front = $('#cards > .dm-day-front:not(.dm-closing)');
+  const parts = getDayFrontParts(front);
+  if (!parts) return;
+  if (!front.classList.contains('on')) {
+    if (_dmFrontShowTimer) {
+      clearTimeout(_dmFrontShowTimer);
+      _dmFrontShowTimer = null;
+    }
+    front.classList.add('on');
+  }
+  const fullH = _dmDayFullH || _dmDayFrontH || 240;
+  const effPopH = popH > 40 ? popH : _dmLastPopH || 200;
+  const dayH = dmLerp(fullH, 54, u);
+  const dayY = dmLerp(0, -(effPopH - 12), u);
+  const dayScale = dmLerp(1, 0.95, u);
+  const radius = dmLerp(20, 14, u);
+
+  front.classList.add('dm-pop-morph');
+  front.style.height = `${dayH.toFixed(1)}px`;
+  front.style.transform = `translate3d(0,${dayY.toFixed(1)}px,0) scale(${dayScale.toFixed(4)})`;
+  front.style.borderRadius = `${radius.toFixed(1)}px`;
+
+  const { chd, num, nm, sub, xBtn, bdWrap } = parts;
+  if (chd) {
+    const padT = dmLerp(10, 7, u);
+    const padX = dmLerp(13, 11, u);
+    const padB = dmLerp(9, 14, u);
+    chd.style.padding = `${padT.toFixed(1)}px ${padX.toFixed(1)}px ${padB.toFixed(1)}px`;
+    chd.style.borderBottomColor = u > 0.2 ? 'transparent' : '';
+  }
+  if (num) {
+    const sz = dmLerp(30, 24, u);
+    num.style.width = `${sz.toFixed(1)}px`;
+    num.style.height = `${sz.toFixed(1)}px`;
+    num.style.borderRadius = `${dmLerp(9, 7, u).toFixed(1)}px`;
+    num.style.fontSize = `${dmLerp(13, 11.5, u).toFixed(2)}px`;
+  }
+  if (nm) {
+    const baseNm = _dmDayNmFs > 12 ? _dmDayNmFs : 17;
+    nm.style.fontSize = `${dmLerp(baseNm, 13.5, u).toFixed(2)}px`;
+  }
+  if (sub) {
+    if (u > 0.55) {
+      sub.style.display = 'none';
+      sub.style.opacity = '0';
+      sub.style.maxHeight = '0px';
+      sub.style.marginTop = '0px';
+      sub.style.overflow = 'hidden';
+    } else {
+      const subOp = dmClamp(1 - u / 0.55, 0, 1);
+      const baseSubH = _dmDaySubH > 6 ? _dmDaySubH : 16;
+      sub.style.display = '';
+      sub.style.opacity = subOp >= 0.999 ? '1' : subOp.toFixed(3);
+      sub.style.maxHeight = `${(baseSubH * subOp).toFixed(2)}px`;
+      sub.style.marginTop = `${(2 * subOp).toFixed(2)}px`;
+      sub.style.overflow = 'hidden';
+    }
+  }
+  if (xBtn) {
+    const xOp = dmClamp(1 - u * 2.5, 0, 1);
+    xBtn.style.opacity = xOp <= 0.001 ? '0' : xOp >= 0.999 ? '1' : xOp.toFixed(3);
+    xBtn.style.pointerEvents = u > 0.3 ? 'none' : '';
+  }
+  if (bdWrap) {
+    const bdOp = dmClamp(1 - u * 2.2, 0, 1);
+    bdWrap.style.opacity = bdOp <= 0.001 ? '0' : bdOp >= 0.999 ? '1' : bdOp.toFixed(3);
+    bdWrap.style.visibility = bdOp <= 0.02 ? 'hidden' : '';
+    bdWrap.style.pointerEvents = u > 0.1 ? 'none' : '';
+  }
+}
+
+function animateDayPopMorph({ targetMix, targetPopH, durMs = 380, instant = false, onDone = null }) {
+  if (_dmDayPopRaf) {
+    cancelAnimationFrame(_dmDayPopRaf);
+    _dmDayPopRaf = 0;
+  }
+  clearPopGlide();
+  const front = $('#cards > .dm-day-front:not(.dm-closing)');
+  if (!front || WIDE() || !(S.DAY || S.LEGM)) {
+    resetDayPopMorph({ clearStyles: true });
+    if (onDone) onDone();
+    return;
+  }
+  if (_dmDayPopMix <= 0.001 && targetMix > 0) {
+    cacheDayFrontMetrics(front);
+  }
+  const startMix = _dmDayPopMix;
+  const endMix = dmClamp(targetMix, 0, 1);
+  const effTargetH = targetPopH > 40 ? targetPopH : _dmDayPopH || _dmLastPopH || 200;
+  const startPopH = _dmDayPopH > 40 ? _dmDayPopH : effTargetH;
+  const endPopH = effTargetH;
+  _dmDayPopTargetMix = endMix;
+  _dmDayPopTargetH = endPopH;
+
+  const finish = () => {
+    _dmDayPopRaf = 0;
+    _dmDayPopMix = endMix;
+    _dmDayPopH = endPopH;
+    if (endMix <= 0.001) {
+      _dmDayPopMix = 0;
+      clearDayPopMorphStyles(front);
+    } else {
+      applyDayPopMorph(endMix, endPopH);
+    }
+    layoutCardMorph(_dmP);
+    if (onDone) onDone();
+  };
+
+  const mixDist = Math.abs(endMix - startMix);
+  const hDist = Math.abs(endPopH - startPopH);
+  if (instant || RM() || (mixDist < 0.001 && hDist < 0.5)) {
+    finish();
+    return;
+  }
+
+  if (startMix > 0.001 || endMix > 0) {
+    applyDayPopMorph(startMix, startPopH);
+    layoutCardMorph(_dmP);
+  }
+
+  const t0 = performance.now();
+  const tick = now => {
+    if (WIDE() || !(S.DAY || S.LEGM) || !front.isConnected || front.dataset.closing) {
+      resetDayPopMorph({ clearStyles: false });
+      return;
+    }
+    const raw = dmClamp((now - t0) / durMs, 0, 1);
+    const eased = dmEaseOutCubic(raw);
+    _dmDayPopMix = dmLerp(startMix, endMix, eased);
+    _dmDayPopH = dmLerp(startPopH, endPopH, eased);
+    applyDayPopMorph(_dmDayPopMix, _dmDayPopH);
+    layoutCardMorph(_dmP);
+    if (raw < 1) {
+      _dmDayPopRaf = requestAnimationFrame(tick);
+    } else {
+      finish();
+    }
+  };
+  _dmDayPopRaf = requestAnimationFrame(tick);
+}
+
 function removeDayFront(immediate = false) {
+  resetDayPopMorph({ clearStyles: true });
   if (_dmFrontShowTimer) {
     clearTimeout(_dmFrontShowTimer);
     _dmFrontShowTimer = null;
@@ -936,6 +1212,7 @@ function removeDayFront(immediate = false) {
   const fronts = [...cards.querySelectorAll(':scope > .dm-day-front')];
   if (!fronts.length) {
     _dmDayFrontH = 0;
+    _dmDayFullH = 0;
     return;
   }
   if (immediate || RM()) {
@@ -944,6 +1221,7 @@ function removeDayFront(immediate = false) {
       el.remove();
     });
     _dmDayFrontH = 0;
+    _dmDayFullH = 0;
     return;
   }
   fronts.forEach(el => {
@@ -954,6 +1232,7 @@ function removeDayFront(immediate = false) {
     el.style.pointerEvents = 'none';
   });
   _dmDayFrontH = 0;
+  _dmDayFullH = 0;
   _dmFrontRemoveTimer = setTimeout(() => {
     _dmFrontRemoveTimer = null;
     fronts.forEach(el => {
@@ -977,7 +1256,9 @@ function mountDayFront(html, { instant = false, delayMs = 140 } = {}) {
   if (!WIDE()) {
     const fh = Math.ceil(front.offsetHeight);
     _dmDayFrontH = fh > 80 ? fh : 240;
+    _dmDayFullH = _dmDayFrontH;
     S._frontCardH = _dmDayFrontH;
+    cacheDayFrontMetrics(front);
   }
   if (!instant && !RM()) {
     _dmFrontShowTimer = setTimeout(() => {
@@ -1024,6 +1305,7 @@ function makeMorphEntry(el, c, tripId) {
     shortName,
     fullHdH: 0,
     subH: 16,
+    tabFitW: 0,
     _st: makeCardState()
   };
 }
@@ -1188,6 +1470,7 @@ function measureMorphCards(force = false) {
     const sh = r.sub ? r.sub.getBoundingClientRect().height : 0;
     r.fullHdH = hh > 28 ? Number(hh.toFixed(1)) : defHdH;
     r.subH = sh > 8 ? Number(sh.toFixed(1)) : 16;
+    r.tabFitW = measureTabFitW(r.shortName, isWide);
     if (h > 80) {
       heights[i] = h;
     } else {
@@ -1288,40 +1571,15 @@ function syncInlineBarPosition({
     return deskY + readBarH();
   }
 
-  const showMob = _dmTripId === 'istanbul' && !isDay && !isPopOpen && mobBarAmt > 0.01;
-  if (!showMob) {
-    if (_dmBarMode !== 'off') {
-      _dmBarMode = 'off';
-      bar.classList.remove('dm-bar-on', 'mob-bar-on');
-      bar.style.transform = '';
-      bar.style.opacity = '';
-      bar.style.pointerEvents = '';
-      _dmBarTx = '';
-      _dmBarOp = '';
-      _dmBarPe = '';
-    }
-    return 0;
-  }
-  if (_dmBarMode !== 'mob') {
-    _dmBarMode = 'mob';
-    bar.classList.remove('dm-bar-on');
-    bar.classList.add('mob-bar-on');
-  }
-  const yOff = ((1 - mobBarAmt) * 20).toFixed(1);
-  const tx = `translate3d(0,${yOff}px,0)`;
-  const op = mobBarAmt.toFixed(3);
-  const pe = mobBarAmt > 0.5 ? 'auto' : 'none';
-  if (_dmBarTx !== tx) {
-    _dmBarTx = tx;
-    bar.style.transform = tx;
-  }
-  if (_dmBarOp !== op) {
-    _dmBarOp = op;
-    bar.style.opacity = op;
-  }
-  if (_dmBarPe !== pe) {
-    _dmBarPe = pe;
-    bar.style.pointerEvents = pe;
+  if (_dmBarMode !== 'off') {
+    _dmBarMode = 'off';
+    bar.classList.remove('dm-bar-on', 'mob-bar-on');
+    bar.style.transform = '';
+    bar.style.opacity = '';
+    bar.style.pointerEvents = '';
+    _dmBarTx = '';
+    _dmBarOp = '';
+    _dmBarPe = '';
   }
   return 0;
 }
@@ -1459,12 +1717,9 @@ function layoutCardMorph(progress) {
   const s0Active = activeTabIdx != null && activeTabIdx < k ? activeTabIdx : null;
   const s1Active = activeTabIdx != null && activeTabIdx <= k ? activeTabIdx : null;
 
-  const hasBar = Boolean(getCachedBar());
-  const mobBarAmt =
-    isMob && _dmTripId === 'istanbul' && !isDay && !isPopOpen && activePopBase == null && hasBar
-      ? dmSmooth(_dmP)
-      : 0;
-  const mobBarShift = mobBarAmt * MM_BAR_SHIFT;
+  const mobBarAmt = 0;
+  const mobBarShift = 0;
+  const dayPopU = isMob && isDay ? _dmDayPopMix : 0;
 
   let tabVisibleH = isWide ? DM_TAB_VISIBLE_H : MM_TAB_VISIBLE_H;
   let tabTuck = isWide ? DM_TAB_TUCK : MM_TAB_TUCK;
@@ -1476,13 +1731,18 @@ function layoutCardMorph(progress) {
   if (isMob) {
     const hK = _dmFullH[k] || DM_FALLBACK_H;
     const popH = isPopOpen || activePopBase != null ? readMobilePopH() : 0;
-    if (isDay && isPopOpen) {
-      tabVisibleH = 26;
+    if (isDay && dayPopU > 0.0005) {
+      const curFullH = _dmDayFullH || _dmDayFrontH || 240;
+      const curPopH = _dmDayPopH > 40 ? _dmDayPopH : popH || _dmLastPopH || 200;
+      const dayH = dmLerp(curFullH, 54, dayPopU);
+      const dayY = dmLerp(0, -(curPopH - 12), dayPopU);
+      const dayScale = dmLerp(1, 0.95, dayPopU);
+      tabVisibleH = dmLerp(MM_TAB_VISIBLE_H, 26, dayPopU);
       tabTuck = MM_TAB_TUCK;
       tabH = tabVisibleH + tabTuck;
-      tabRowScale = 0.905;
-      mobTabY = -(popH + 24);
-      mobMaxBadge = 18;
+      tabRowScale = dmLerp(0.96, 0.905, dayPopU);
+      mobTabY = -(Math.max(0, -dayY + dayH * dayScale - MM_TAB_TUCK));
+      mobMaxBadge = dmLerp(24, 18, dayPopU);
     } else if (!isDay && activePopBase != null && _dmP >= activePopBase) {
       const popMix = dmClamp(_dmP - activePopBase, 0, 1);
       tabVisibleH = dmLerp(MM_TAB_VISIBLE_H, 30, popMix);
@@ -1490,14 +1750,14 @@ function layoutCardMorph(progress) {
       tabH = tabVisibleH + tabTuck;
       tabRowScale = dmLerp(0.96, 0.95, popMix);
       const baseFrontH = _dmFullH[activePopBase] || DM_FALLBACK_H;
-      const baseTabY = -(baseFrontH - MM_TAB_TUCK + mobBarShift);
+      const baseTabY = -(baseFrontH - MM_TAB_TUCK);
       const popTabY = -(popH - MM_TAB_TUCK);
       mobTabY = dmLerp(baseTabY, popTabY, dmSmooth(popMix));
       mobMaxBadge = dmLerp(24, 20, popMix);
     } else {
       let frontH;
       if (isDay) {
-        const dayFrontH = _dmDayFrontH || 240;
+        const dayFrontH = _dmDayFullH || _dmDayFrontH || 240;
         if (_dmDayOpenStartC != null && _dmP < _dmDayOpenStartC + 1) {
           const startH = _dmFullH[_dmDayOpenStartC] || DM_FALLBACK_H;
           const mix = dmSmooth(dmClamp(_dmP - _dmDayOpenStartC, 0, 1));
@@ -1515,7 +1775,7 @@ function layoutCardMorph(progress) {
         const nextH = k + 1 < n ? _dmFullH[k + 1] || DM_FALLBACK_H : hK;
         frontH = dmLerp(hK, nextH, t);
       }
-      mobTabY = -(frontH - MM_TAB_TUCK + mobBarShift);
+      mobTabY = -(frontH - MM_TAB_TUCK);
     }
   }
 
@@ -1615,8 +1875,8 @@ function layoutCardMorph(progress) {
         localIdx = li;
         if (li < k) {
           const u = dmSmooth(t / 0.90);
-          const s0 = blendedTabSlot(li, k, s0Active, railW, false);
-          const s1 = blendedTabSlot(li, k + 1, s1Active, railW, false);
+          const s0 = blendedTabSlot(li, k, s0Active, railW, false, dayOffset);
+          const s1 = blendedTabSlot(li, k + 1, s1Active, railW, false, dayOffset);
           x = dmLerp(s0.x, s1.x, u);
           w = dmLerp(s0.w, s1.w, u);
           y = 0;
@@ -1644,7 +1904,7 @@ function layoutCardMorph(progress) {
             const fh = s;
             const fx = dmSmooth(t / 0.92);
             const fy = dmSmooth((t - 0.06) / 0.94);
-            const sEnd = blendedTabSlot(k, k + 1, s1Active, railW, false);
+            const sEnd = blendedTabSlot(k, k + 1, s1Active, railW, false, dayOffset);
             x = dmLerp(0, sEnd.x, fx);
             w = dmLerp(railW, sEnd.w, fx);
             y = dmLerp(DM_BELOW_TABS_Y, 0, fy);
@@ -1794,8 +2054,8 @@ function layoutCardMorph(progress) {
         localIdx = li;
         if (li < k) {
           const u = dmSmooth(t / 0.90);
-          const s0 = tabSlot(li, k, null, railW, false);
-          const s1 = tabSlot(li, k + 1, null, railW, false);
+          const s0 = tabSlot(li, k, null, railW, false, split);
+          const s1 = tabSlot(li, k + 1, null, railW, false, split);
           x = dmLerp(s0.x, s1.x, u);
           w = dmLerp(s0.w, s1.w, u);
           y = 0;
@@ -1823,7 +2083,7 @@ function layoutCardMorph(progress) {
             const fh = s;
             const fx = dmSmooth(t / 0.92);
             const fy = dmSmooth((t - 0.06) / 0.94);
-            const sEnd = tabSlot(k, k + 1, null, railW, false);
+            const sEnd = tabSlot(k, k + 1, null, railW, false, split);
             x = dmLerp(0, sEnd.x, fx);
             w = dmLerp(railW, sEnd.w, fx);
             y = dmLerp(DM_BELOW_TABS_Y, 0, fy);
@@ -1906,14 +2166,15 @@ function layoutCardMorph(progress) {
       if (y + h > lowestBottom) lowestBottom = y + h;
     } else {
       // Mobile (< 760px) bottom-anchored 1:1 card-to-tab morph
+      const mobTabR = isDay ? dmLerp(12, 10, dayPopU) : isPopOpen ? 10 : 12;
       const mobTabSideGlide = Boolean(
         (isDay && _dmDayOpenStartC != null && k > _dmDayOpenStartC) ||
           (!isDay && closingBase != null && _dmClosingTargetIdx != null && k > _dmClosingTargetIdx)
       );
       if (i < k) {
         const u = dmSmooth(t / 0.90);
-        const s0 = blendedTabSlot(i, k, s0Active, railW, true);
-        const s1 = blendedTabSlot(i, k + 1, s1Active, railW, true);
+        const s0 = blendedTabSlot(i, k, s0Active, railW, true, 0);
+        const s1 = blendedTabSlot(i, k + 1, s1Active, railW, true, 0);
         x = dmLerp(s0.x, s1.x, u);
         w = dmLerp(s0.w, s1.w, u);
         y = mobTabY;
@@ -1922,12 +2183,12 @@ function layoutCardMorph(progress) {
         isTab = true;
         cardScale = tabRowScale;
         z = 6 + i;
-        radius = isPopOpen ? 10 : 12;
+        radius = mobTabR;
       } else if (i === k) {
         if (mobTabSideGlide) {
           // Subsequent right-side tabs glide cleanly in/off right at tab height without flashing full cards
           const ge = dmSmooth(t);
-          const sEnd = blendedTabSlot(k, k + 1, s1Active, railW, true);
+          const sEnd = blendedTabSlot(k, k + 1, s1Active, railW, true, 0);
           x = dmLerp(railW + 14, sEnd.x, ge);
           w = sEnd.w;
           y = mobTabY;
@@ -1938,7 +2199,7 @@ function layoutCardMorph(progress) {
           isFront = false;
           cardScale = tabRowScale;
           z = 6 + k;
-          radius = isPopOpen ? 10 : 12;
+          radius = mobTabR;
         } else if (k === 0) {
           const s = dmSmooth(t);
           x = 0;
@@ -1950,13 +2211,13 @@ function layoutCardMorph(progress) {
           isFront = !isDay && !isPopOpen && t <= 0.25;
           cardScale = dmLerp(1, tabRowScale, s);
           z = t > 0.03 ? 6 : 22;
-          radius = dmLerp(20, isPopOpen ? 10 : 12, s);
+          radius = dmLerp(20, mobTabR, s);
         } else {
           const s = dmSmooth(t);
           const fh = s;
           const fx = dmSmooth(t / 0.92);
           const fy = dmSmooth((t - 0.06) / 0.94);
-          const sEnd = blendedTabSlot(k, k + 1, s1Active, railW, true);
+          const sEnd = blendedTabSlot(k, k + 1, s1Active, railW, true, 0);
           x = dmLerp(0, sEnd.x, fx);
           w = dmLerp(railW, sEnd.w, fx);
           y = dmLerp(-mobBarShift, mobTabY, fy);
@@ -1966,7 +2227,7 @@ function layoutCardMorph(progress) {
           isFront = !isDay && !isPopOpen && t <= 0.25;
           cardScale = dmLerp(1, tabRowScale, fh);
           z = t <= 0.03 ? 22 : 6 + k;
-          radius = dmLerp(20, isPopOpen ? 10 : 12, fh);
+          radius = dmLerp(20, mobTabR, fh);
         }
       } else {
         // Incoming front card k + 1: linear 1:1 finger tracking + smooth opacity ramp
@@ -2190,8 +2451,10 @@ function layoutCardMorph(progress) {
     const titleKeep =
       foldAmt < 0.2
         ? 1
-        : isCurBase && drawW >= 118
-          ? 1
+        : isCurBase
+          ? drawW >= 64
+            ? 1
+            : dmClamp((drawW - 50) / 14, 0, 1)
           : dmClamp((drawW - 76) / 28, 0, 1);
     const isIconOnly = titleKeep <= 0.02;
     if (r.nts) {
@@ -2298,14 +2561,15 @@ function layoutCardMorph(progress) {
     }
     if (r.nm && !isIconOnly) {
       const baseNmSz = railW <= 360 ? 16 : 18;
+      const mobDayNmSz = isCurBase && drawW < 155 ? 11 : 11.5;
       const tabNmSz = isWide
         ? isCurBase
           ? drawW < 155
             ? 11.5
             : 12
           : 12.5
-        : isPopOpen && isDay
-          ? 11
+        : isDay
+          ? dmLerp(mobDayNmSz, 11, dayPopU)
           : isCurBase && drawW < 155
             ? 11
             : 11.5;
@@ -2411,15 +2675,19 @@ function animateCardP(
 
 function refreshCardMorphMetrics(force = false) {
   if (!ensureCardMorphReady(force)) return;
-  if (!WIDE() && (S.DAY || S.LEGM) && !document.body.classList.contains('pop-open')) {
+  if (!WIDE() && (S.DAY || S.LEGM) && !document.body.classList.contains('pop-open') && _dmDayPopMix <= 0.001) {
     const front = $('#cards > .dm-day-front');
     if (front) {
       const fh = Math.ceil(front.offsetHeight);
       if (fh > 80) {
         _dmDayFrontH = fh;
+        _dmDayFullH = fh;
         S._frontCardH = fh;
       }
     }
+  }
+  if (!WIDE() && (S.DAY || S.LEGM) && _dmDayPopMix > 0.001) {
+    applyDayPopMorph(_dmDayPopMix, _dmDayPopH || readMobilePopH());
   }
   layoutCardMorph(_dmP);
   syncMobileLayoutVars();
@@ -2438,7 +2706,6 @@ function syncMobileLayoutVars(opts = {}) {
   );
   const n = _dmCards.length;
   const targetC = Math.max(0, Math.min(S.cur || 0, Math.max(0, n - 1)));
-  const hasBar = Boolean($('#euroInlineBar'));
 
   let dockH = 0;
   if (!isPopOpen) {
@@ -2446,15 +2713,14 @@ function syncMobileLayoutVars(opts = {}) {
       dockH = MM_TAB_VISIBLE_H;
     } else {
       const hasTabs = targetC > 0 || _dmTargetP > 0.01;
-      const barExtra =
-        _dmTripId === 'istanbul' && hasBar && (targetC >= 1 || _dmTargetP > 0.5) ? MM_BAR_SHIFT : 0;
-      dockH = (hasTabs ? MM_TAB_VISIBLE_H : 0) + barExtra;
+      dockH = hasTabs ? MM_TAB_VISIBLE_H : 0;
     }
   }
 
   let frontH = S._frontCardH || 0;
   if (isDay) {
-    if (_dmDayFrontH > 80) frontH = _dmDayFrontH;
+    if (_dmDayFullH > 80) frontH = _dmDayFullH;
+    else if (_dmDayFrontH > 80) frontH = _dmDayFrontH;
   } else if (_dmFullH[targetC] > 80) {
     frontH = _dmFullH[targetC];
   }
@@ -2477,6 +2743,7 @@ export function syncViewportCardsMode(crossed = false) {
   if (crossed) {
     cancelAllMorphInput({ clearCoast: true });
     clearPopGlide();
+    resetDayPopMorph({ clearStyles: true });
     resetTopDockTransform({ restorePreview: true });
     if (!cards.querySelector('.card2.ov-card') && S.ch) {
       cleanupElevCharts(cards);
@@ -2549,7 +2816,7 @@ export function syncViewportCardsMode(crossed = false) {
         animateCardP(unifiedPFor(tid, S.cur || 0), { instant: true });
       }
     }
-    syncCardStack();
+    syncCardStack({ instant: true });
     return;
   }
   refreshCardMorphMetrics(false);
@@ -2576,11 +2843,6 @@ export function syncCardStack(opts = {}) {
   document.body.classList.remove('cat-dock-pad');
   document.body.classList.toggle('stack-day', !isWide && isDayOrLeg);
   document.body.classList.toggle('stack-base', !isWide && !isDayOrLeg);
-
-  if (_stackSettleTimer && (isPopOpen || !opts || !opts.fromPopClose)) {
-    clearTimeout(_stackSettleTimer);
-    _stackSettleTimer = null;
-  }
 
   const modeChanged = _dmWide !== isWide || _dmUnified !== wantUnified;
   const tripChanged = modeChanged || (!wantUnified && _dmTripId !== tripId);
@@ -2655,6 +2917,7 @@ export function syncCardStack(opts = {}) {
   if (!ensureCardMorphReady(false, tripId)) return;
 
   if (isWide) {
+    if (_dmDayPopMix > 0.001 || _dmDayPopRaf) resetDayPopMorph({ clearStyles: true });
     _dmWasPopOpen = false;
     _dmPopBase = null;
     _dmClosingPopBase = null;
@@ -2673,26 +2936,37 @@ export function syncCardStack(opts = {}) {
   if (isDayOrLeg) {
     _dmPopBase = null;
     _dmClosingPopBase = null;
-    if (isPopOpen !== wasPopOpen || Boolean(opts && opts.fromPopSwap) || popHChanged) {
-      startPopGlide(380);
-    }
-    if (!_dmAnimRaf && !_dmDragActive) layoutCardMorph(_dmP);
-    if (!isPopOpen && opts && opts.fromPopClose && !_stackSettleTimer) {
-      _stackSettleTimer = setTimeout(() => {
-        _stackSettleTimer = null;
-        if (!WIDE() && (S.DAY || S.LEGM) && !document.body.classList.contains('pop-open')) {
-          const front = $('#cards > .dm-day-front');
-          if (front) {
-            const fh = Math.ceil(front.offsetHeight);
-            if (fh > 80 && Math.abs(fh - _dmDayFrontH) > 2) {
-              _dmDayFrontH = fh;
-              S._frontCardH = fh;
-              layoutCardMorph(_dmP);
-              layout({ fromStack: true });
-            }
-          }
+    clearPopGlide();
+    if (isPopOpen && (Boolean(opts && opts.fromPopOpen) || !wasPopOpen || _dmDayPopTargetMix < 0.5)) {
+      animateDayPopMorph({
+        targetMix: 1,
+        targetPopH: popH,
+        durMs: 380,
+        instant: RM() || Boolean(opts && opts.instant)
+      });
+    } else if (
+      isPopOpen &&
+      (Boolean(opts && opts.fromPopSwap) || Math.abs(popH - _dmDayPopTargetH) >= 1)
+    ) {
+      animateDayPopMorph({
+        targetMix: 1,
+        targetPopH: popH,
+        durMs: 280,
+        instant: RM() || Boolean(opts && opts.instant)
+      });
+    } else if (!isPopOpen && (wasPopOpen || _dmDayPopMix > 0.001 || _dmDayPopTargetMix > 0.001)) {
+      const smoothClose = Boolean(opts && opts.fromPopClose) && !RM() && !(opts && opts.instant);
+      animateDayPopMorph({
+        targetMix: 0,
+        targetPopH: _dmDayPopH || _dmLastPopH,
+        durMs: 360,
+        instant: !smoothClose,
+        onDone: () => {
+          syncMobileLayoutVars({ fromPopClose: Boolean(opts && opts.fromPopClose) });
         }
-      }, 420);
+      });
+    } else if (!_dmAnimRaf && !_dmDragActive && !_dmDayPopRaf) {
+      layoutCardMorph(_dmP);
     }
     syncMobileLayoutVars(opts);
     return;
@@ -3304,9 +3578,9 @@ export function selectDay(k, anim = true) {
   mountDayFront(dayCard(k), { instant: !anim || RM() || wasDayOrLeg, delayMs: 140 });
   if (anim && !RM()) {
     if (wasDayOrLeg && prevDayBase != null && prevDayBase !== activeBaseC) {
-      startBaseBlend(prevDayBase, activeBaseC, 380);
+      startBaseBlend(prevDayBase, activeBaseC, 400);
     } else if (!wasDayOrLeg && activeBaseC < Math.floor(startLocalP)) {
-      startBaseBlend(null, activeBaseC, 380);
+      startBaseBlend(null, activeBaseC, 400);
     }
   }
   animateCardP(dayOff + dayCnt, {
@@ -3402,9 +3676,9 @@ export function openLeg(i, anim = true, fromDay = true) {
     mountDayFront(legCard(i), { instant: !anim || RM() || wasDayOrLeg, delayMs: 140 });
     if (anim && !RM()) {
       if (wasDayOrLeg && prevDayBase != null && prevDayBase !== activeBaseC) {
-        startBaseBlend(prevDayBase, activeBaseC, 380);
+        startBaseBlend(prevDayBase, activeBaseC, 400);
       } else if (!wasDayOrLeg && activeBaseC < Math.floor(startLocalP)) {
-        startBaseBlend(null, activeBaseC, 380);
+        startBaseBlend(null, activeBaseC, 400);
       }
     }
     animateCardP(dayOff + dayCnt, {
@@ -4042,7 +4316,16 @@ export function initCards() {
   S.actions.refreshDayCard = () => {
     const cards = $('#cards');
     if (!cards || !S.DAY) return;
+    const keepMix = !WIDE() ? _dmDayPopMix : 0;
+    const keepPopH = !WIDE() ? _dmDayPopH || _dmLastPopH : 0;
     mountDayFront(dayCard(S.DAY), { instant: true });
+    if (keepMix > 0.001) {
+      const front = $('#cards > .dm-day-front:not(.dm-closing)');
+      if (front) cacheDayFrontMetrics(front);
+      _dmDayPopMix = keepMix;
+      _dmDayPopH = keepPopH;
+      applyDayPopMorph(keepMix, keepPopH);
+    }
     layoutCardMorph(_dmP);
     syncMobileLayoutVars();
     if (!WIDE()) layout({ fromStack: true });

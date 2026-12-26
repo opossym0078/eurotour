@@ -67,6 +67,16 @@ function xferIcon(x, hub) {
   return classifyXferText(x && x.n) || classifyXferText(`${(x && x.d) || ''} ${(x && x.ds) || ''}`) || 'xf';
 }
 
+function baseStayKind(b) {
+  const h = b && b.h;
+  if (!h) return 'htl';
+  if (h.kind === 'apt') return 'apt';
+  if (h.kind === 'htl') return 'htl';
+  return /airbnb|apartment|апарт|loft|лофт|квартир|студи/i.test(`${h.n || ''} ${h.room || ''} ${h.u || ''}`)
+    ? 'apt'
+    : 'htl';
+}
+
 let _popSeq = 0;
 let _dotClickSeq = 0;
 let _popW = 0;
@@ -3759,13 +3769,15 @@ export function renderDay(anim = true) {
     if (s.base != null) {
       if (seen.has(s.base)) return;
       seen.add(s.base);
-      const lab = isSingleBase() ? svgI('bed', '') : String(s.base + 1);
-      const hh = 28;
+      const bObj = D.B[s.base];
+      const stayKind = baseStayKind(bObj);
+      const bcc = ctB(s.base);
+      const hh = 30;
       const w = hh;
       const m = L.marker(s.ll, {
         icon: L.divIcon({
           className: '',
-          html: `<div class="bm on" style="width:${w}px;height:${hh}px;--cc:var(--c-${ctB(s.base)});cursor:default">${lab}</div>`,
+          html: `<div class="bm on bm-stay bm-${stayKind}" data-stay="${stayKind}" data-cc="${bcc}" style="width:${w}px;height:${hh}px;--cc:var(--c-${bcc});cursor:default">${svgI(stayKind, '')}</div>`,
           iconSize: [w, hh],
           iconAnchor: [w / 2, hh / 2]
         }),
@@ -3779,7 +3791,6 @@ export function renderDay(anim = true) {
         className: 'lb lbase on'
       });
       S.BT.push({ m, d: 'right', w, hh });
-      const bObj = D.B[s.base];
       m._isBase = true;
       m._baseIdx = s.base;
       tagMarkerNames(m, [`@${s.base}`, s.n, bObj && bObj.n, bObj && shortN(bObj.n), bObj && bObj.h && bObj.h.n]);
@@ -5278,7 +5289,7 @@ export async function showPop(bi, si, opts = {}) {
   hidePopMarkerTip(ll);
 
   S.POPLL = ll;
-  if (WIDE() || wasOpen) {
+  if (WIDE() || isMobileSwap) {
     document.body.classList.add('pop-open');
   }
   if (_popAnimRaf) {
@@ -5429,9 +5440,6 @@ export async function showPop(bi, si, opts = {}) {
     if (isMobileSwap) {
       S.actions.syncCardStack && S.actions.syncCardStack({ fromPopSwap: true });
       layout({ fromStack: true, fromPopSwap: true, popH: pr.height });
-    } else if (wasOpen) {
-      S.actions.syncCardStack && S.actions.syncCardStack();
-      layout({ fromStack: true, popH: pr.height });
     }
   }
 
@@ -5465,7 +5473,7 @@ export async function showPop(bi, si, opts = {}) {
     if (RM()) {
       if (!WIDE()) {
         document.body.classList.add('pop-open');
-        S.actions.syncCardStack && S.actions.syncCardStack();
+        S.actions.syncCardStack && S.actions.syncCardStack({ fromPopOpen: true });
         layout({ fromStack: true });
       }
       pop.style.visibility = '';
@@ -5480,7 +5488,7 @@ export async function showPop(bi, si, opts = {}) {
       cancelDeclutter();
       if (!WIDE()) {
         document.body.classList.add('pop-open');
-        S.actions.syncCardStack && S.actions.syncCardStack();
+        S.actions.syncCardStack && S.actions.syncCardStack({ fromPopOpen: true });
         layout({ fromStack: true });
       }
       pop.style.visibility = '';
@@ -5610,7 +5618,7 @@ export function hidePop(opts = {}) {
     if (!_suppressFlyForPop) schedDeclutter(0);
   }
   window.dispatchEvent(new CustomEvent('eurotour:pop-closed'));
-  const fromPopClose = wasShown && !WIDE();
+  const fromPopClose = wasShown && !WIDE() && !instant;
   S.actions.syncCardStack && S.actions.syncCardStack({ fromPopClose });
   if (!WIDE()) layout({ fromStack: true, fromPopClose });
 

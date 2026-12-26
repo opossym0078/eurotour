@@ -75,6 +75,33 @@ html[data-theme=dark] .bm.on {
   background: color-mix(in srgb, var(--cc, var(--route)) 85%, #fff);
 }
 
+/* Day map base stay marker (.bm-stay: apt house vs htl hotel) */
+.bm.bm-stay {
+  border-radius: 9px;
+  border: 2px solid #fff;
+  background: color-mix(in srgb, var(--cc, var(--route)) 86%, #000);
+  color: #fff;
+  box-shadow: 0 0 0 1px rgba(46, 32, 26, .08), 0 3px 10px color-mix(in srgb, var(--cc, var(--route)) 44%, transparent);
+}
+.bm.bm-stay.bm-apt {
+  border-radius: 11px 11px 8px 8px;
+}
+.bm.bm-stay.bm-htl {
+  border-radius: 8px;
+}
+.bm.bm-stay svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 2.15;
+  display: block;
+}
+html[data-theme=dark] .bm.bm-stay {
+  background: var(--cc, var(--route));
+  color: #141210;
+  border-color: #1c1917;
+  box-shadow: 0 0 0 1.5px rgba(20, 18, 16, .88), 0 3px 10px rgba(0, 0, 0, .55);
+}
+
 /* Sight icon markers in base/leg view (.sm) */
 .sm {
   width: 28px;

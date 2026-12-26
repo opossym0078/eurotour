@@ -76,11 +76,14 @@ html[data-theme=dark] #map {
   box-shadow: var(--lg-sh);
 }
 #sheet {
-  background: var(--lg-solid);
+  background: rgba(252, 250, 249, .92);
   -webkit-backdrop-filter: var(--lg-blur);
   backdrop-filter: var(--lg-blur);
   border-top: 1px solid var(--lg-border);
   box-shadow: var(--lg-sh);
+}
+html[data-theme=dark] #sheet {
+  background: rgba(28, 25, 24, .90);
 }
 body.map-moving #top,
 body.map-moving #gps,
@@ -830,9 +833,6 @@ html[data-theme=dark] #cards > .card2.dm-day-front {
   backdrop-filter: none;
 }
 #sheet.sheet-anim {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  background-color: var(--lg-moving);
   will-change: transform;
 }
 
@@ -1027,6 +1027,7 @@ html[data-theme=dark] #a2hs button {
     top: auto;
     width: 100%;
     max-height: calc(100dvh - var(--topH, 90px) - 72px);
+    overflow: hidden;
     transform: translate3d(0, 18px, 0) scale(.97);
     transform-origin: 50% 100%;
   }
@@ -1034,78 +1035,29 @@ html[data-theme=dark] #a2hs button {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
   }
-
-  /* Compact single-row EuroTour glass banner below Istanbul 1 · Галата */
-  #cards > .trip-bar-inline {
-    display: none;
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    top: auto;
-    height: 40px;
-    padding: 0 11px 0 14px;
-    border-radius: 14px;
-    overflow: hidden;
-    background: var(--lg-card);
-    background-image: linear-gradient(125deg, var(--lg-tint) 0%, transparent 68%);
-    -webkit-backdrop-filter: var(--lg-blur);
-    backdrop-filter: var(--lg-blur);
-    border: 1px solid var(--lg-border);
-    box-shadow: var(--lg-sh);
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    pointer-events: auto;
+  #cards > .card2.dm-day-front.dm-pop-morph {
+    transition: none;
     cursor: pointer;
-    z-index: 18;
-    touch-action: pan-y;
+  }
+  #cards > .card2.dm-day-front > .chd {
+    flex: 0 0 auto;
+    box-sizing: border-box;
+  }
+  #cards > .card2.dm-day-front > .cbd-wrap {
+    display: block;
+    flex: 0 0 auto;
+    transition: none;
+  }
+  #cards > .card2.dm-day-front > .cbd-wrap > .cbd {
+    width: var(--dm-w, 100%);
+    flex: 0 0 auto;
+    transition: none;
     contain: layout style;
   }
-  #cards > .trip-bar-inline.mob-bar-on {
-    display: flex;
-  }
-  #cards > .trip-bar-inline .tb,
-  #cards > .trip-bar-inline .ib-strip {
-    display: none;
-  }
-  #cards > .trip-bar-inline .trip-hd {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-  #cards > .trip-bar-inline .ib-h1 {
-    font-size: 14px;
-    gap: 7px;
-    container-type: normal;
-  }
-  #cards > .trip-bar-inline .ib-h1 .h-short {
-    display: inline;
-  }
-  #cards > .trip-bar-inline .ib-h1 .h-min,
-  #cards > .trip-bar-inline .ib-h1 .h-long {
-    display: none;
-  }
-  #cards > .trip-bar-inline .ib-h1 > span:not(.ht) {
-    display: inline;
-    font-size: 12.5px;
-    color: var(--color-neutral-700);
-  }
-  html[data-theme=dark] #cards > .trip-bar-inline .ib-h1 > span:not(.ht) {
-    color: rgba(243, 239, 236, .78);
-  }
-  #cards > .trip-bar-inline .ib-mob-go {
-    display: inline-grid;
-    place-items: center;
-    flex: 0 0 24px;
-    width: 24px;
-    height: 24px;
-    border-radius: 8px;
-    background: var(--lg-btn);
-    color: var(--color-accent-700);
-    font: 700 13px/1 var(--font-heading);
-  }
-  html[data-theme=dark] #cards > .trip-bar-inline .ib-mob-go {
-    color: var(--btn-txt-dark);
+
+  /* Mobile hides inline EuroTour bar (horizontal swipe switches Istanbul <-> EuroTour) */
+  #cards > .trip-bar-inline {
+    display: none !important;
   }
 
   /* Mobile Location (#pop) uses freed bottom-anchored room */
@@ -1113,48 +1065,12 @@ html[data-theme=dark] #a2hs button {
     max-height: calc(100dvh - var(--topH, 90px) - 88px);
   }
 
-  /* Mobile 3-layer stack when #pop opens over Day/Leg card */
-  body.pop-open.stack-day #cards > .card2.dm-day-front {
-    transform: translate3d(0, calc(-1 * var(--popH, 200px) + 12px), 0) scale(.95);
-    border-radius: 16px 16px 10px 10px;
-    overflow: hidden;
-    cursor: pointer;
-  }
-  body.pop-open.stack-day #cards > .card2.dm-day-front:active {
-    transform: translate3d(0, calc(-1 * var(--popH, 200px) + 12px), 0) scale(.935);
-  }
-  body.pop-open.stack-day #cards > .card2.dm-day-front > .chd {
-    padding: 6px 11px 16px;
-    border-bottom-color: transparent;
-  }
-  body.pop-open.stack-day #cards > .card2.dm-day-front .num {
-    width: 24px;
-    height: 24px;
-    border-radius: 7px;
-    font-size: 11.5px;
-  }
-  body.pop-open.stack-day #cards > .card2.dm-day-front .nm {
-    font-size: 13.5px;
-    line-height: 1.2;
-  }
-  body.pop-open.stack-day #cards > .card2.dm-day-front .sub {
-    display: none;
-  }
-  body.pop-open.stack-day #cards > .card2.dm-day-front > .chd > .x {
-    display: none;
-  }
-  body.pop-open.stack-day #cards > .card2.dm-day-front .cbd-wrap {
-    grid-template-rows: 0fr;
-    opacity: 0;
-    pointer-events: none;
-  }
-  body.pop-open.stack-day #cards > .card2.dm-day-front .cbd-wrap > .cbd {
-    padding-top: 0;
-    padding-bottom: 0;
-  }
-
   #sheet {
     top: calc(max(env(safe-area-inset-top, 0px), var(--sat, 0px)) + 12px);
+  }
+  #sheet.sheet-anim {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
   body.sheet-open #top {
     opacity: 0;
