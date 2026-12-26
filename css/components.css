@@ -1683,7 +1683,7 @@ html[data-theme=dark] #pop .pop-more-ch {
 #pop .pop-more-body {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows .28s cubic-bezier(.22, 1, .36, 1);
+  transition: grid-template-rows .34s cubic-bezier(.22, 1, .36, 1);
 }
 #pop .pop-more-body[hidden] {
   display: none;
@@ -1841,7 +1841,7 @@ html[data-theme=dark][data-ctry=hu] #pop:not([data-ctry]) a.pop-btn-p {
   pointer-events: none;
   opacity: 0;
   will-change: transform, width;
-  transition: transform .26s cubic-bezier(.22, 1, .36, 1), width .26s cubic-bezier(.22, 1, .36, 1);
+  transition: transform .34s cubic-bezier(.22, 1, .36, 1), width .34s cubic-bezier(.22, 1, .36, 1);
 }
 html[data-theme=dark] .tabs-ind {
   background: rgba(255, 255, 255, .14);
@@ -1861,7 +1861,7 @@ html[data-theme=dark] .tabs-ind {
   text-align: center;
   cursor: pointer;
   color: var(--color-neutral-700);
-  transition: color .2s, background-color .2s, transform .14s;
+  transition: color .26s, background-color .2s, transform .14s;
 }
 .tabs button.on {
   color: var(--color-accent-700);
@@ -1883,39 +1883,6 @@ html[data-theme=dark] .tabs button.on {
   scrollbar-width: none;
   contain: layout style;
   pointer-events: auto;
-}
-@media (max-width: 759px) {
-  .sbody {
-    contain: strict;
-    transform: translateZ(0);
-  }
-}
-.sh-skel {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding-top: 8px;
-  pointer-events: none;
-  contain: layout style;
-}
-.sh-skel > i {
-  display: block;
-  height: 76px;
-  border-radius: 14px;
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, .48);
-}
-html[data-theme=dark] .sh-skel > i {
-  background: rgba(255, 255, 255, .048);
-  border-color: var(--lg-border);
-}
-.sh-skel.is-card > i:first-child {
-  height: 152px;
-  border-radius: 18px;
-}
-.sh-skel.is-card > i:nth-child(2) {
-  height: 120px;
-  border-radius: 18px;
 }
 .sbody::-webkit-scrollbar {
   display: none;
@@ -1947,8 +1914,8 @@ html[data-theme=dark] .pl a:not(.btn):not(.pl-dk) {
   padding: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 4px;
+  justify-content: flex-start;
+  gap: 16px;
   border-bottom: 1px solid var(--line);
   background: transparent;
   flex: 0 0 auto;
@@ -1979,7 +1946,7 @@ html[data-theme=dark] .pl a:not(.btn):not(.pl-dk) {
   pointer-events: none;
   opacity: 0;
   will-change: transform;
-  transition: transform .26s cubic-bezier(.22, 1, .36, 1);
+  transition: transform .34s cubic-bezier(.22, 1, .36, 1);
 }
 .pl-fchip {
   position: relative;
@@ -1997,7 +1964,7 @@ html[data-theme=dark] .pl a:not(.btn):not(.pl-dk) {
   cursor: pointer;
   appearance: none;
   -webkit-tap-highlight-color: transparent;
-  transition: color .16s ease;
+  transition: color .22s ease;
 }
 .pl-fchip:hover {
   color: var(--color-neutral-900);
@@ -2435,7 +2402,7 @@ html[data-theme=dark] .vp-det {
   border: 1px solid var(--line);
   box-shadow: none;
   padding: 0;
-  overflow: hidden;
+  overflow: clip;
   contain: layout style;
 }
 html[data-theme=dark] .sd {
@@ -2453,16 +2420,22 @@ html[data-theme=dark] .sd {
   border-color: color-mix(in srgb, var(--color-accent-500) 42%, var(--line));
 }
 .sdh {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 10px;
   align-items: center;
   padding: 11px 12px 10px;
-  background: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-500) 17%, transparent) 0%, var(--lg-tint) 48%, transparent 100%);
+  background-color: #f6f3f1;
+  background-image: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-500) 17%, transparent) 0%, var(--lg-tint) 48%, transparent 100%);
   border-bottom: 1px solid var(--line);
+  border-radius: 17px 17px 0 0;
 }
 html[data-theme=dark] .sdh {
-  background: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-500) 22%, transparent) 0%, var(--lg-tint) 48%, transparent 100%);
+  background-color: #272321;
+  background-image: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-500) 22%, transparent) 0%, var(--lg-tint) 48%, transparent 100%);
 }
 .sd-bd {
   padding: 10px 11px 11px;
@@ -3982,7 +3955,7 @@ html[data-theme=dark] .ck-acc-btn > svg:first-child {
 .ck-acc-body {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows .24s cubic-bezier(.22, 1, .36, 1);
+  transition: grid-template-rows .32s cubic-bezier(.22, 1, .36, 1);
 }
 .ck-acc-body.on {
   grid-template-rows: 1fr;
@@ -4144,7 +4117,7 @@ html[data-theme=dark] #schBack .schb-x:hover {
   to { opacity: 1; clip-path: inset(0 0 0% 0); translate: 0 0; }
 }
 @keyframes pop-swap {
-  from { opacity: .32; translate: 0 6px; }
+  from { opacity: .25; translate: 0 8px; }
   to { opacity: 1; translate: 0 0; }
 }
 
@@ -4154,8 +4127,12 @@ html[data-theme=dark] #schBack .schb-x:hover {
     to { opacity: 1; transform: none; }
   }
   @keyframes rin {
-    from { opacity: 0; transform: translateY(8px); }
-    to { opacity: 1; transform: none; }
+    from { opacity: 0; translate: 0 10px; }
+    to { opacity: 1; translate: 0 0; }
+  }
+  @keyframes fltRowIn {
+    from { opacity: 0; translate: 0 14px; }
+    to { opacity: 1; translate: 0 0; }
   }
   @keyframes rip {
     from { transform: translate(-50%, -50%) scale(0); opacity: .35; }
@@ -4175,30 +4152,33 @@ html[data-theme=dark] #schBack .schb-x:hover {
     100% { transform: scale(1); }
   }
   .ckr.ck-pop .ckb {
-    animation: ckPop .24s cubic-bezier(.22, 1, .36, 1);
+    animation: ckPop .26s cubic-bezier(.22, 1, .36, 1);
   }
   .pl-flt.is-in .pl-fchip {
-    animation: fltIn .24s cubic-bezier(.22, 1, .36, 1) var(--fd, 0ms) both;
+    animation: fltIn .30s cubic-bezier(.22, 1, .36, 1) var(--fd, 0ms) both;
   }
-  #schBack.on { animation: schb-in .22s cubic-bezier(.22, 1, .36, 1) both; }
+  .flt-row-in {
+    animation: fltRowIn .36s cubic-bezier(.22, 1, .36, 1) var(--fd, 0ms) both;
+  }
+  #schBack.on { animation: schb-in .30s cubic-bezier(.22, 1, .36, 1) both; }
   .card2.an { animation: cin .34s cubic-bezier(.2, 0, 0, 1) both; }
-  #pop.on.pop-anim > .pop-in { animation: lgpop .36s cubic-bezier(.22, 1, .36, 1) both; }
-  #pop.on.pop-swap > .pop-in { animation: pop-swap .20s cubic-bezier(.22, 1, .36, 1) both; }
+  #pop.on.pop-anim > .pop-in { animation: lgpop .44s cubic-bezier(.22, 1, .36, 1) both; }
+  #pop.on.pop-swap > .pop-in { animation: pop-swap .28s cubic-bezier(.22, 1, .36, 1) both; }
   #pop.on.pop-anim .pic,
-  #pop.on.pop-anim .pop-pill { animation: pop-line .22s ease-out .03s both; }
+  #pop.on.pop-anim .pop-pill { animation: pop-line .28s ease-out .04s both; }
   #pop.on.pop-anim h3,
-  #pop.on.pop-anim .pop-t { animation: pop-line .24s cubic-bezier(.22, 1, .36, 1) .06s both; }
-  #pop.on.pop-anim .pop-sub { animation: pop-line .24s cubic-bezier(.22, 1, .36, 1) .11s both; }
-  #pop.on.pop-anim .pop-desc { animation: pop-line .26s cubic-bezier(.22, 1, .36, 1) .15s both; }
+  #pop.on.pop-anim .pop-t { animation: pop-line .30s cubic-bezier(.22, 1, .36, 1) .08s both; }
+  #pop.on.pop-anim .pop-sub { animation: pop-line .30s cubic-bezier(.22, 1, .36, 1) .14s both; }
+  #pop.on.pop-anim .pop-desc { animation: pop-line .32s cubic-bezier(.22, 1, .36, 1) .19s both; }
   #pop.on.pop-anim .pop-tbl,
   #pop.on.pop-anim .pop-more,
-  #pop.on.pop-anim > .pop-in > .pop-rows { animation: pop-line .24s cubic-bezier(.22, 1, .36, 1) .21s both; }
-  #pop.on.pop-anim .pop-acts { animation: pop-line .22s cubic-bezier(.22, 1, .36, 1) .10s both; }
-  #pop .pop-more-body.pop-more-open .pop-row { animation: pop-fade .26s ease-out var(--pop-d, 0ms) both; }
+  #pop.on.pop-anim > .pop-in > .pop-rows { animation: pop-line .32s cubic-bezier(.22, 1, .36, 1) .24s both; }
+  #pop.on.pop-anim .pop-acts { animation: pop-line .28s cubic-bezier(.22, 1, .36, 1) .12s both; }
+  #pop .pop-more-body.pop-more-open .pop-row { animation: pop-fade .28s ease-out var(--pop-d, 0ms) both; }
   #pop .pop-more-body.pop-more-open .pop-ri,
-  #pop .pop-more-body.pop-more-open .pop-rt { animation: pop-line .28s cubic-bezier(.22, 1, .36, 1) var(--pop-d, 0ms) both; }
-  #pop .pop-more-body.pop-more-open .pop-rn { animation: pop-wipe .34s cubic-bezier(.22, 1, .36, 1) var(--pop-d, 0ms) both; }
-  .sbody > .an { animation: rin .3s cubic-bezier(.2, 0, 0, 1) both; }
+  #pop .pop-more-body.pop-more-open .pop-rt { animation: pop-line .30s cubic-bezier(.22, 1, .36, 1) var(--pop-d, 0ms) both; }
+  #pop .pop-more-body.pop-more-open .pop-rn { animation: pop-wipe .36s cubic-bezier(.22, 1, .36, 1) var(--pop-d, 0ms) both; }
+  .sbody > .an { animation: rin .32s cubic-bezier(.22, 1, .36, 1) both; }
   .btn, .dtc, .x, .tabs button {
     transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .15s, color .15s, border-color .15s;
   }
@@ -4249,6 +4229,9 @@ html[data-theme=dark] #schBack .schb-x:hover {
 }
 
 @media (max-width: 400px) {
+  .pl-flt {
+    gap: 12px;
+  }
   .sd-logpill {
     max-width: 132px;
   }
@@ -4336,7 +4319,10 @@ html[data-theme=dark] #schBack .schb-x:hover {
   #pop .pop-more-body.pop-more-open .pop-rt,
   #pop .pop-more-body.pop-more-open .pop-rn,
   #schBack.on,
-  .ckr.ck-pop .ckb { animation: none; }
+  .ckr.ck-pop .ckb,
+  .pl-flt.is-in .pl-fchip,
+  .flt-row-in,
+  .sbody > .an { animation: none; }
   .trip-peek, .trip-btn, .trip-chv, .trip-opt, .dtc, .act-dk, .elv-back, .elv-modes, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .tabs-ind, .pl-flt-ind, .pl-fchip, .pl, .pl-dk, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-cpill, .sr-cpill svg, .sr-t .pc, .chk[data-sp], #schBack .schb-go, #schBack .schb-x, .ck-sync, .ck-pbar > i, .ckr, .ckr.ck-out, .ckr.ck-collapse, .ckb, .ckb svg, .ckt, .ck-acc-btn, .ck-acc-btn .ck-chv, .ck-acc-body { transition: none; }
 }
 

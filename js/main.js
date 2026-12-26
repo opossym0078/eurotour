@@ -75,6 +75,7 @@ import {
   focus,
   goCard,
   toCard,
+  morphToTripCard,
   stepSeq,
   stepOverviewBridge,
   setRailTripHandler,
@@ -228,6 +229,8 @@ function curTripIdx() {
 function renderTripHeader(trip) {
   if (!trip) return;
   document.title = trip.docTitle || trip.titleLong || 'EuroTour';
+  const topEl = $('#top');
+  if (topEl) topEl.removeAttribute('data-ctry');
   const hLong = $('#top h1 .h-long');
   const hShort = $('#top h1 .h-short');
   const hMin = $('#top h1 .h-min');
@@ -238,7 +241,6 @@ function renderTripHeader(trip) {
   if (hDates) hDates.textContent = trip.dates || '';
 
   const todayBtn = $('#todayBtn');
-  const topEl = $('#top');
   if (todayBtn) {
     const hasToday = !!(S.ACTIVE_TODAY_TRIP && S.ACTIVE_TODAY_KEY);
     todayBtn.hidden = !hasToday;
@@ -258,7 +260,7 @@ function animateTopSlide(dir) {
       { transform: `translate3d(${dir > 0 ? 28 : -28}px, 0, 0)`, opacity: 0.72 },
       { transform: 'translate3d(0, 0, 0)', opacity: 1 }
     ],
-    { duration: 220, easing: 'cubic-bezier(.22, 1, .36, 1)' }
+    { duration: 340, easing: 'cubic-bezier(.22, 1, .36, 1)' }
   );
 }
 
@@ -301,7 +303,8 @@ export async function switchTrip(tripId, opts = {}) {
     slideDir = 0,
     fromRail = false,
     skipRender = false,
-    targetC = null
+    targetC = null,
+    keepUnifiedP = false
   } = opts;
 
   const trip = S.TRIPS.find(t => t.id === tripId);
@@ -378,12 +381,16 @@ export async function switchTrip(tripId, opts = {}) {
         scrollRailToTrip(trip.id, { smooth: false, targetC: landC });
       }
     } else {
-      S.actions.syncCardStack && S.actions.syncCardStack({ targetP: landC });
+      S.actions.syncCardStack && S.actions.syncCardStack({ targetP: landC, keepUnifiedP });
     }
 
     if (!skipRender) {
-      render(false);
-      fitTripOverview(anim, { cinematic: tripChanged });
+      if (landC > 0) {
+        focus(landC, anim, false);
+      } else {
+        render(false);
+        fitTripOverview(anim, { cinematic: tripChanged });
+      }
     }
   } else {
     initCards();
@@ -411,7 +418,8 @@ export async function switchTrip(tripId, opts = {}) {
     syncVpBtn(false);
     syncInlineBar();
   }
-  S.actions.syncCardStack && S.actions.syncCardStack(S.DAY || S.LEGM ? {} : { targetP: landC });
+  S.actions.syncCardStack &&
+    S.actions.syncCardStack(S.DAY || S.LEGM ? {} : { targetP: landC, keepUnifiedP });
 
   requestAnimationFrame(() => {
     if (seq !== getTripSeq()) return;
@@ -470,6 +478,10 @@ function initInlineBarEvents() {
       const ctrl = e.target.closest('[data-ib]');
       if (!ctrl) {
         e.stopPropagation();
+        if (WIDE()) {
+          morphToTripCard(barTripId, 0, { anim: true, minDurMs: 560 });
+          return;
+        }
         const switched = !S.TRIP || S.TRIP.id !== barTripId;
         if (switched) {
           const ok = await switchTrip(barTripId, { fromRail: true, userInitiated: true, targetC: 0 });
@@ -498,6 +510,10 @@ function initInlineBarEvents() {
       }
 
       if (act === 'fit') {
+        if (WIDE()) {
+          morphToTripCard(barTripId, 0, { anim: true, minDurMs: 560 });
+          return;
+        }
         const switched = !S.TRIP || S.TRIP.id !== barTripId;
         if (switched) {
           await switchTrip(barTripId, { fromRail: true, userInitiated: true });
@@ -606,16 +622,20 @@ function initInteractions() {
         if (nextIdx !== idx) {
           const target = S.CARD[nextIdx];
           if (target.tripId && target.tripId !== curTid) {
-            switchTrip(target.tripId, {
-              fromRail: true,
-              skipRender: true,
-              userInitiated: true,
-              targetC: target.c
-            }).then(ok => {
-              if (!ok) return;
-              focus(target.c, true, false);
-              toCard(target.c, false);
-            });
+            if (WIDE()) {
+              morphToTripCard(target.tripId, target.c, { anim: true, minDurMs: 560 });
+            } else {
+              switchTrip(target.tripId, {
+                fromRail: true,
+                skipRender: true,
+                userInitiated: true,
+                targetC: target.c
+              }).then(ok => {
+                if (!ok) return;
+                focus(target.c, true, false);
+                toCard(target.c, false);
+              });
+            }
           } else {
             goCard(target.c);
           }

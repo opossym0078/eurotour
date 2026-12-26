@@ -121,13 +121,15 @@ let _sheetFoldDoneTimer = null;
 let _sheetInstantRaf1 = 0;
 let _sheetInstantRaf2 = 0;
 let _sheetInstantTimer = null;
-let _sheetOpenRaf = 0;
 let _sheetSlideTimer = null;
 let _sheetSlideEl = null;
 let _sheetSlideOnEnd = null;
 let _sheetSlideOnDone = null;
 let _pendingSheetFlush = null;
 let _activePlaceCardEl = null;
+let _fltStaggerEls = [];
+let _fltStaggerRaf = 0;
+let _fltStaggerTimer = null;
 const _sDayPartsCache = new Map();
 let _tabsIndRaf1 = 0;
 let _tabsIndRaf2 = 0;
@@ -161,25 +163,79 @@ function setActivePlaceCard(el) {
   }
 }
 
+function clearFilterRowStagger() {
+  if (_fltStaggerRaf) {
+    cancelAnimationFrame(_fltStaggerRaf);
+    _fltStaggerRaf = 0;
+  }
+  if (_fltStaggerTimer) {
+    clearTimeout(_fltStaggerTimer);
+    _fltStaggerTimer = null;
+  }
+  if (_fltStaggerEls.length) {
+    for (let i = 0; i < _fltStaggerEls.length; i++) {
+      const it = _fltStaggerEls[i];
+      const el = it.el;
+      if (it.onEnd) {
+        el.removeEventListener('animationend', it.onEnd);
+        el.removeEventListener('animationcancel', it.onEnd);
+      }
+      el.classList.remove('flt-row-in');
+      el.style.removeProperty('--fd');
+      if (el.style.opacity === '0') el.style.opacity = '';
+    }
+    _fltStaggerEls = [];
+  }
+}
+
+function staggerFilterRows(rows) {
+  const hadActive = _fltStaggerEls.length > 0;
+  clearFilterRowStagger();
+  if (RM() || !Array.isArray(rows) || !rows.length) return;
+  const targets = rows.slice(0, 12);
+  const start = () => {
+    const entries = [];
+    for (let i = 0; i < targets.length; i++) {
+      const el = targets[i];
+      if (!el || !el.isConnected) continue;
+      if (el.style.opacity === '0') el.style.opacity = '';
+      el.style.setProperty('--fd', `${i * 36}ms`);
+      const onEnd = ev => {
+        if (ev && ev.target !== el) return;
+        el.removeEventListener('animationend', onEnd);
+        el.removeEventListener('animationcancel', onEnd);
+        el.classList.remove('flt-row-in');
+        el.style.removeProperty('--fd');
+      };
+      el.addEventListener('animationend', onEnd);
+      el.addEventListener('animationcancel', onEnd);
+      el.classList.add('flt-row-in');
+      entries.push({ el, onEnd });
+    }
+    _fltStaggerEls = entries;
+    if (entries.length) {
+      const totalMs = (entries.length - 1) * 36 + 360 + 80;
+      _fltStaggerTimer = setTimeout(clearFilterRowStagger, totalMs);
+    }
+  };
+  if (hadActive) {
+    for (let i = 0; i < targets.length; i++) {
+      if (targets[i] && targets[i].isConnected) targets[i].style.opacity = '0';
+    }
+    _fltStaggerRaf = requestAnimationFrame(() => {
+      _fltStaggerRaf = 0;
+      start();
+    });
+  } else {
+    start();
+  }
+}
+
 function cancelPendingSheetFlush() {
   if (_pendingSheetFlush) {
     if (_pendingSheetFlush.rafId) cancelAnimationFrame(_pendingSheetFlush.rafId);
     _pendingSheetFlush = null;
   }
-}
-
-function mountSheetSkeleton(sbd, kind = 'pl') {
-  if (!sbd) return;
-  sbd.innerHTML =
-    kind === 'card'
-      ? '<div class="sh-skel is-card" aria-hidden="true"><i></i><i></i><i></i></div>'
-      : '<div class="sh-skel" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>';
-}
-
-function clearSheetSkeleton(sbd) {
-  if (!sbd) return;
-  const sk = sbd.querySelector(':scope > .sh-skel');
-  if (sk) sk.remove();
 }
 
 function scheduleAfterPaint(job, fn) {
@@ -259,13 +315,6 @@ function cancelSheetInstantRafs() {
   }
 }
 
-function cancelSheetOpenRaf() {
-  if (_sheetOpenRaf) {
-    cancelAnimationFrame(_sheetOpenRaf);
-    _sheetOpenRaf = 0;
-  }
-}
-
 function clearSheetSlideAnim() {
   if (_sheetSlideTimer) {
     clearTimeout(_sheetSlideTimer);
@@ -281,7 +330,7 @@ function clearSheetSlideAnim() {
   _sheetSlideOnDone = null;
 }
 
-function startSheetSlideAnim(sheet, fallbackMs = 380, onDone = null) {
+function startSheetSlideAnim(sheet, fallbackMs = 480, onDone = null) {
   clearSheetSlideAnim();
   if (!sheet || RM()) {
     if (typeof onDone === 'function') onDone();
@@ -319,7 +368,6 @@ function clearSheetFoldStyles(sheet) {
 }
 
 function cancelSheetFoldAnim() {
-  cancelSheetOpenRaf();
   clearSheetSlideAnim();
   if (_sheetFoldPillTimer) {
     clearTimeout(_sheetFoldPillTimer);
@@ -657,6 +705,7 @@ export function resetSheetCache() {
   _PIDX_BY_BASE.clear();
   _sDayPartsCache.clear();
   cancelPendingSheetFlush();
+  clearFilterRowStagger();
   _sheetStripActive = false;
   resetSheetFilters();
   _plFilterCtx = '';
@@ -2102,7 +2151,7 @@ function mountWalletFilterBar(sbd, publicBkHtml, { animate = true, syncIndNow = 
   }
 }
 
-function applyPlacesFilter(sbd, cat, { animateInd = true, cards = null, skipInd = false } = {}) {
+function applyPlacesFilter(sbd, cat, { animateInd = true, animateList = false, cards = null, skipInd = false } = {}) {
   if (!sbd) return;
   const list = cards || [...sbd.querySelectorAll('.pl[data-fcat]')];
   let next = cat || 'all';
@@ -2169,11 +2218,23 @@ function applyPlacesFilter(sbd, cat, { animateInd = true, cards = null, skipInd 
   }
   flushGrp();
 
+  const visRows = animateList && !RM() ? [] : null;
+  let firstSet = false;
   for (const child of sbd.children) {
     if (child.hidden) continue;
-    child.classList.add('pl-first');
-    break;
+    if (!firstSet) {
+      child.classList.add('pl-first');
+      firstSet = true;
+    }
+    if (
+      visRows &&
+      visRows.length < 12 &&
+      (child.classList.contains('pl') || child.classList.contains('grp') || child.classList.contains('kd'))
+    ) {
+      visRows.push(child);
+    }
   }
+  if (visRows) staggerFilterRows(visRows);
 }
 
 function mountPlacesFilterBar(
@@ -2696,6 +2757,7 @@ function renderChecklistHtml() {
 export function renderGuide(opts = {}) {
   cancelChecklistAnims();
   cancelPendingSheetFlush();
+  clearFilterRowStagger();
   const fromOpen = Boolean(opts && opts.fromOpen);
   const hadWalletFlt = Boolean($('#sheet > .pl-flt.vw-flt'));
   clearPlacesFilterBar();
@@ -2712,98 +2774,38 @@ export function renderGuide(opts = {}) {
     return;
   }
 
-  if (fromOpen && !RM()) {
-    mountSheetSkeleton(sbd, 'card');
-    if (S.GTAB === 'chk') {
-      let built = null;
-      let cursor = 0;
-      let mounted = false;
-      const runStep = () => {
-        if (!sbd.isConnected) return false;
-        if (!mounted) {
-          mounted = true;
-          clearSheetSkeleton(sbd);
-          built = buildChecklistInner({ limitTodo: 3 });
-          sbd.innerHTML = `<div class="sd ck-card">${built.html}</div>`;
-          return Boolean(built.restTodo && built.restTodo.length);
-        }
-        const rest = built && built.restTodo;
-        if (!rest || cursor >= rest.length) return false;
-        const grp = sbd.querySelector('.ck-grp');
-        if (!grp || !grp.isConnected) return false;
-        const end = Math.min(rest.length, cursor + 4);
-        let chunk = '';
-        for (let i = cursor; i < end; i++) chunk += chkRowHtml(rest[i], false);
-        cursor = end;
-        if (chunk) grp.insertAdjacentHTML('beforeend', chunk);
-        return cursor < rest.length;
-      };
-      const flushAll = () => {
-        if (!sbd.isConnected) return;
-        if (!mounted) {
-          mounted = true;
-          sbd.innerHTML = renderChecklistHtml();
-          return;
-        }
-        const rest = built && built.restTodo;
-        if (!rest || cursor >= rest.length) return;
-        const grp = sbd.querySelector('.ck-grp');
-        if (!grp || !grp.isConnected) return;
-        let chunk = '';
-        for (let i = cursor; i < rest.length; i++) chunk += chkRowHtml(rest[i], false);
-        cursor = rest.length;
-        if (chunk) grp.insertAdjacentHTML('beforeend', chunk);
-      };
-      _pendingSheetFlush = {
-        seq: _sheetSeq,
-        tripSeq: getTripSeq(),
-        rafId: 0,
-        landed: false,
-        runStep,
-        flushAll
-      };
-      if (!fromOpen || RM()) {
-        syncSheetIndicators({ tabsAnim: wantAnim, filterAnim: false });
-        sbd.scrollTop = 0;
-      }
-      return;
-    }
-    if (S.GTAB === 'ref') {
-      const secs = D.GUIDE_SECS || [];
-      const renderRefSec = g =>
-        `<div class="sd"><div class="sdh"><div class="sdd">${svgI(g.ic, '')}</div><div class="sdt"><h4>${g.t}</h4></div></div><div class="sd-bd"><div class="ref-tbl">${g.rows.map(r => `<div class="ref-row"><b>${r[0]}</b><span>${lnk(r[1])}</span></div>`).join('')}</div></div></div>`;
-      let cursor = 0;
-      _pendingSheetFlush = {
-        seq: _sheetSeq,
-        tripSeq: getTripSeq(),
-        rafId: 0,
-        landed: false,
-        runStep: () => {
-          if (!sbd.isConnected || cursor >= secs.length) return false;
-          if (cursor === 0) clearSheetSkeleton(sbd);
-          sbd.insertAdjacentHTML('beforeend', renderRefSec(secs[cursor++]));
-          return cursor < secs.length;
-        },
-        flushAll: () => {
-          if (!sbd.isConnected || cursor >= secs.length) return;
-          if (cursor === 0) clearSheetSkeleton(sbd);
-          let rest = '';
-          while (cursor < secs.length) rest += renderRefSec(secs[cursor++]);
-          if (rest) sbd.insertAdjacentHTML('beforeend', rest);
-        }
-      };
-      if (!fromOpen || RM()) {
-        syncSheetIndicators({ tabsAnim: wantAnim, filterAnim: false });
-        sbd.scrollTop = 0;
-      }
-      return;
-    }
-  }
-
   let h = '';
   let walletPublicBk = null;
   if (S.GTAB === 'chk') {
-    h = renderChecklistHtml();
+    if (fromOpen && !RM()) {
+      const built = buildChecklistInner({ limitTodo: 12 });
+      h = `<div class="sd ck-card">${built.html}</div>`;
+      const rest = built.restTodo;
+      if (rest && rest.length) {
+        let cursor = 0;
+        const appendRows = count => {
+          if (!sbd.isConnected || cursor >= rest.length) return false;
+          const grp = sbd.querySelector('.ck-grp');
+          if (!grp || !grp.isConnected) return false;
+          const end = count > 0 ? Math.min(rest.length, cursor + count) : rest.length;
+          let chunk = '';
+          for (let i = cursor; i < end; i++) chunk += chkRowHtml(rest[i], false);
+          cursor = end;
+          if (chunk) grp.insertAdjacentHTML('beforeend', chunk);
+          return cursor < rest.length;
+        };
+        _pendingSheetFlush = {
+          seq: _sheetSeq,
+          tripSeq: getTripSeq(),
+          rafId: 0,
+          landed: false,
+          runStep: () => appendRows(6),
+          flushAll: () => appendRows(0)
+        };
+      }
+    } else {
+      h = renderChecklistHtml();
+    }
   } else if (S.GTAB === 'ref') {
     h = (D.GUIDE_SECS || [])
       .map(
@@ -2829,14 +2831,12 @@ export function renderGuide(opts = {}) {
     bindWalletEvents(sbd, { pendingBkHtml: walletPublicBk, externalFilters: true });
     mountWalletFilterBar(sbd, walletPublicBk, { animate: !fromOpen && !hadWalletFlt, syncIndNow: false });
   }
-  if (!fromOpen || RM()) {
-    syncSheetIndicators({
-      tabsAnim: wantAnim,
-      filterAnim: false,
-      scrollWalletActive: walletPublicBk !== null
-    });
-    sbd.scrollTop = 0;
-  }
+  syncSheetIndicators({
+    tabsAnim: wantAnim,
+    filterAnim: false,
+    scrollWalletActive: walletPublicBk !== null
+  });
+  sbd.scrollTop = 0;
   if (!fromOpen) animateSheetBody();
 }
 
@@ -2882,30 +2882,16 @@ export async function openGuide(t = 'chk', opts = {}) {
       sheet.setAttribute('aria-hidden', 'false');
       return;
     }
-    startSheetSlideAnim(sheet, 380, () => onSheetOpenLanded(seq, tripSeq, sheet));
+    startSheetSlideAnim(sheet, 480, () => onSheetOpenLanded(seq, tripSeq, sheet));
     sheet.classList.add('on');
     document.body.classList.add('sheet-open');
     sheet.setAttribute('aria-hidden', 'false');
-    if (!RM()) {
-      cancelSheetOpenRaf();
-      _sheetOpenRaf = requestAnimationFrame(() => {
-        _sheetOpenRaf = requestAnimationFrame(() => {
-          _sheetOpenRaf = 0;
-          if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet.classList.contains('on')) return;
-          syncSheetIndicators({
-            tabsAnim: false,
-            filterAnim: false,
-            scrollWalletActive: S.SGUIDE && S.GTAB === 'bk' && isVaultUnlocked()
-          });
-        });
-      });
-    }
   };
 
   if (!D.guideLoaded) {
     const sbd = $('#sbody');
     if (sbd) sbd.innerHTML = '<div class="grp">Загрузка справочника…</div>';
-    if (wasOpen || RM()) syncSheetIndicators({ tabsAnim: false, filterAnim: false });
+    syncSheetIndicators({ tabsAnim: false, filterAnim: false });
     triggerOpen();
     try {
       await ensureGuide(S.TRIP);
@@ -2918,16 +2904,6 @@ export async function openGuide(t = 'chk', opts = {}) {
     if (seq !== _sheetSeq || tripSeq !== getTripSeq()) return;
     const duringSlide = !sheet.classList.contains('on') || sheet.classList.contains('sheet-anim');
     renderGuide({ animateInd: false, fromOpen: duringSlide });
-    if (duringSlide && !RM()) {
-      requestAnimationFrame(() => {
-        if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet.classList.contains('on')) return;
-        syncSheetIndicators({
-          tabsAnim: false,
-          filterAnim: false,
-          scrollWalletActive: S.SGUIDE && S.GTAB === 'bk' && isVaultUnlocked()
-        });
-      });
-    }
     if (S.GTAB === 'chk') pullChecklistSync();
     return;
   }
@@ -2940,6 +2916,7 @@ export function renderTab(opts = {}) {
   const b = D.B[S.sb];
   if (!b) return;
   cancelPendingSheetFlush();
+  clearFilterRowStagger();
   const fromOpen = Boolean(opts && opts.fromOpen);
   const restoreScroll = opts && Number.isFinite(opts.scrollTop) ? opts.scrollTop : null;
   const plCtx = `${(S.TRIP && S.TRIP.id) || ''}|${S.sb}|${S.SDAY || ''}|${S.SLEG || 0}`;
@@ -2964,149 +2941,63 @@ export function renderTab(opts = {}) {
   let h = '';
   let plMeta = null;
   let deferredSetup = null;
-  let skelKind = '';
   const canStream = fromOpen && !RM() && restoreScroll == null;
 
   if (S.stab === 'pl') {
-    if (canStream && _plFilter === 'all') {
-      skelKind = 'pl';
-      let plMetaLazy = null;
-      let cursor = 0;
-      let markedFirst = false;
-      let fltMounted = false;
+    plMeta = buildPlacesEntries(b);
+    if (canStream && _plFilter === 'all' && plMeta.total > 9) {
+      const head = renderEntriesChunk(plMeta.entries, 0, 9);
+      h = head.html;
+      let cursor = head.nextIdx;
       deferredSetup = () => {
-        const ensureBuilt = () => {
-          if (plMetaLazy) return plMetaLazy;
-          plMetaLazy = buildPlacesEntries(b);
-          return plMetaLazy;
-        };
-        const ensureFltMounted = () => {
-          if (fltMounted) return;
-          fltMounted = true;
-          const meta = ensureBuilt();
-          mountPlacesFilterBar(sbd, {
-            animate: false,
-            syncIndNow: true,
-            counts: meta.counts,
-            total: meta.total
-          });
-        };
+        if (cursor >= plMeta.entries.length) return;
         const appendBatch = maxCards => {
-          const meta = ensureBuilt();
           if (!sbd.isConnected) {
-            cursor = meta.entries.length;
+            cursor = plMeta.entries.length;
             return false;
           }
-          if (cursor === 0) clearSheetSkeleton(sbd);
-          const res = renderEntriesChunk(meta.entries, cursor, maxCards);
+          const res = renderEntriesChunk(plMeta.entries, cursor, maxCards);
           cursor = res.nextIdx;
-          if (res.html) {
-            sbd.insertAdjacentHTML('beforeend', res.html);
-            if (!markedFirst) {
-              markedFirst = true;
-              for (const child of sbd.children) {
-                if (!child.hidden) {
-                  child.classList.add('pl-first');
-                  break;
-                }
-              }
-            }
-          }
-          return cursor < meta.entries.length;
+          if (res.html) sbd.insertAdjacentHTML('beforeend', res.html);
+          return cursor < plMeta.entries.length;
         };
         _pendingSheetFlush = {
           seq: _sheetSeq,
           tripSeq: getTripSeq(),
           rafId: 0,
           landed: false,
-          runStep: () => {
-            if (!fltMounted) {
-              ensureFltMounted();
-              return true;
-            }
-            return appendBatch(3);
-          },
-          flushAll: () => {
-            ensureFltMounted();
-            appendBatch(0);
-          }
+          runStep: () => appendBatch(5),
+          flushAll: () => appendBatch(0)
         };
       };
     } else {
-      plMeta = buildPlacesEntries(b);
       h = renderEntriesChunk(plMeta.entries, 0, 0).html;
     }
   } else if (S.stab === 'days') {
     const bi = S.sb;
     if (S.SDAY) {
       const dd = b.days.find(x => x.d === S.SDAY);
-      if (dd && canStream) {
-        skelKind = 'card';
-        const dk = S.SDAY;
-        const streamer = createDayRowStreamer(bi, dd, { hideHead: true }, 2);
-        const bkStreamer = createBkRowStreamer([dk], 1);
-        let started = false;
-        let dayDone = false;
-        deferredSetup = () => {
-          const syncSchAfter = () => {
-            if (WIDE() && !S.SGUIDE && S.stab === 'days' && sbd.isConnected) {
-              _schRows = [...sbd.querySelectorAll('.sd[data-d] .sr.sr-i, .sd[data-d] .sr-conn.sr-i')];
-            }
-          };
-          _pendingSheetFlush = {
-            seq: _sheetSeq,
-            tripSeq: getTripSeq(),
-            rafId: 0,
-            landed: false,
-            runStep: () => {
-              if (!sbd.isConnected) return false;
-              if (!started) {
-                started = true;
-                clearSheetSkeleton(sbd);
-              }
-              if (!dayDone) {
-                const more = streamer.step(sbd, false);
-                syncSchAfter();
-                if (!more) dayDone = true;
-                return !dayDone || bkStreamer.hasAny;
-              }
-              const moreBk = bkStreamer.step(sbd, false);
-              if (!moreBk) syncSchAfter();
-              return moreBk;
-            },
-            flushAll: () => {
-              if (!sbd.isConnected) return;
-              if (!started) {
-                started = true;
-                clearSheetSkeleton(sbd);
-              }
-              if (!dayDone) {
-                streamer.step(sbd, true);
-                dayDone = true;
-              }
-              bkStreamer.step(sbd, true);
-              syncSchAfter();
-            }
-          };
-        };
-      } else {
-        if (dd) h = sDay(bi, dd, { hideHead: true });
-        h += bkBlock([S.SDAY]);
-      }
+      if (dd) h = sDay(bi, dd, { hideHead: true });
+      h += bkBlock([S.SDAY]);
     } else {
       const days = b.days;
       const todayIdx = days.findIndex(d => d.d === TODAY);
-      if (canStream && todayIdx <= 0 && days.length > 0) {
-        skelKind = 'card';
-        const streamers = days.map(d => createDayRowStreamer(bi, d, {}, 2));
-        const bkStreamer = createBkRowStreamer(
-          days.map(d => d.d),
-          1
-        );
-        let started = false;
+      const syncEndIdx = todayIdx > 0 ? todayIdx : 0;
+      const allDayKeys = days.map(d => d.d);
+      const hasTrailingDays = syncEndIdx < days.length - 1;
+      const hasBkRows = bkRowsForDays(allDayKeys).length > 0;
+      const srcHtml = srcLinks(bi);
+      if (canStream && days.length > 0 && (hasTrailingDays || hasBkRows || Boolean(srcHtml))) {
+        h = days
+          .slice(0, syncEndIdx + 1)
+          .map(d => sDay(bi, d))
+          .join('');
+        const restDays = days.slice(syncEndIdx + 1);
+        const streamers = restDays.map(d => createDayRowStreamer(bi, d, {}, 4));
+        const bkStreamer = createBkRowStreamer(allDayKeys, 2);
         let dayIdx = 0;
         let bkDone = !bkStreamer.hasAny;
-        let srcDone = false;
+        let srcDone = !srcHtml;
         deferredSetup = () => {
           const syncSchAfter = () => {
             if (WIDE() && !S.SGUIDE && S.stab === 'days' && sbd.isConnected) {
@@ -3120,10 +3011,6 @@ export function renderTab(opts = {}) {
             landed: false,
             runStep: () => {
               if (!sbd.isConnected) return false;
-              if (!started) {
-                started = true;
-                clearSheetSkeleton(sbd);
-              }
               while (dayIdx < streamers.length) {
                 const more = streamers[dayIdx].step(sbd, false);
                 syncSchAfter();
@@ -3137,18 +3024,13 @@ export function renderTab(opts = {}) {
               }
               if (!srcDone) {
                 srcDone = true;
-                const src = srcLinks(bi);
-                if (src) sbd.insertAdjacentHTML('beforeend', src);
+                if (srcHtml) sbd.insertAdjacentHTML('beforeend', srcHtml);
                 syncSchAfter();
               }
               return false;
             },
             flushAll: () => {
               if (!sbd.isConnected) return;
-              if (!started) {
-                started = true;
-                clearSheetSkeleton(sbd);
-              }
               while (dayIdx < streamers.length) {
                 streamers[dayIdx++].step(sbd, true);
               }
@@ -3158,15 +3040,14 @@ export function renderTab(opts = {}) {
               }
               if (!srcDone) {
                 srcDone = true;
-                const src = srcLinks(bi);
-                if (src) sbd.insertAdjacentHTML('beforeend', src);
+                if (srcHtml) sbd.insertAdjacentHTML('beforeend', srcHtml);
               }
               syncSchAfter();
             }
           };
         };
       } else {
-        h = days.map(d => sDay(bi, d)).join('') + bkBlock(days.map(d => d.d)) + srcLinks(bi);
+        h = days.map(d => sDay(bi, d)).join('') + bkBlock(allDayKeys) + srcHtml;
       }
     }
   } else {
@@ -3278,35 +3159,27 @@ export function renderTab(opts = {}) {
   }
   const hadFlt = Boolean($('#sheet > .pl-flt'));
   if (h) sbd.innerHTML = h;
-  else if (skelKind) mountSheetSkeleton(sbd, skelKind);
   else sbd.textContent = '';
   if (!S.SGUIDE && S.stab === 'pl') {
-    if (deferredSetup) {
-      clearPlacesFilterBar();
-      sbd.insertAdjacentHTML('beforebegin', '<div class="pl-flt" role="toolbar" aria-label="Фильтр мест"></div>');
-    } else {
-      mountPlacesFilterBar(sbd, {
-        animate: !fromOpen && (!hadFlt || ctxChanged),
-        syncIndNow: false,
-        counts: plMeta ? plMeta.counts : null,
-        total: plMeta ? plMeta.total : null
-      });
-    }
+    mountPlacesFilterBar(sbd, {
+      animate: !fromOpen && (!hadFlt || ctxChanged),
+      syncIndNow: false,
+      counts: plMeta ? plMeta.counts : null,
+      total: plMeta ? plMeta.total : null
+    });
   } else {
     clearPlacesFilterBar();
   }
   if (deferredSetup) deferredSetup();
   const todayEl = restoreScroll == null && S.stab === 'days' && h ? sbd.querySelector('.today') : null;
   const todayTop = todayEl ? todayEl.offsetTop : -1;
-  if (!fromOpen || RM()) {
-    syncSheetIndicators({ tabsAnim: wantAnim, filterAnim: false });
-  }
+  syncSheetIndicators({ tabsAnim: wantAnim, filterAnim: false });
   if (restoreScroll != null) {
     sbd.scrollTop = restoreScroll;
     requestAnimationFrame(() => {
       if (sbd && sbd.isConnected) sbd.scrollTop = restoreScroll;
     });
-  } else if (!fromOpen || RM() || todayTop >= 0) {
+  } else {
     sbd.scrollTop = todayTop >= 0 ? Math.max(0, todayTop) : 0;
   }
   if (!fromOpen) animateSheetBody();
@@ -3441,26 +3314,16 @@ export async function openSheet(i, tab, dk, opts = {}) {
       sheet.setAttribute('aria-hidden', 'false');
       return;
     }
-    startSheetSlideAnim(sheet, 380, () => onSheetOpenLanded(seq, tripSeq, sheet));
+    startSheetSlideAnim(sheet, 480, () => onSheetOpenLanded(seq, tripSeq, sheet));
     sheet.classList.add('on');
     document.body.classList.add('sheet-open');
     sheet.setAttribute('aria-hidden', 'false');
-    if (!RM()) {
-      cancelSheetOpenRaf();
-      _sheetOpenRaf = requestAnimationFrame(() => {
-        _sheetOpenRaf = requestAnimationFrame(() => {
-          _sheetOpenRaf = 0;
-          if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet.classList.contains('on')) return;
-          syncSheetIndicators({ tabsAnim: false, filterAnim: false });
-        });
-      });
-    }
   };
 
   if (!D.placesExtraLoaded || !D.guideLoaded || !D.viewpointsLoaded) {
     const sbd = $('#sbody');
     if (sbd) sbd.innerHTML = '<div class="grp">Загрузка…</div>';
-    if (wasOpen || RM()) syncSheetIndicators({ tabsAnim: false, filterAnim: false });
+    syncSheetIndicators({ tabsAnim: false, filterAnim: false });
     triggerOpen();
     const results = await Promise.allSettled([
       ensurePlacesExtra(S.TRIP),
@@ -3473,14 +3336,6 @@ export async function openSheet(i, tab, dk, opts = {}) {
     }
     const duringSlide = !sheet.classList.contains('on') || sheet.classList.contains('sheet-anim');
     renderTab({ ...opts, animateInd: false, fromOpen: duringSlide });
-    if (duringSlide && !RM()) {
-      cancelSheetOpenRaf();
-      _sheetOpenRaf = requestAnimationFrame(() => {
-        _sheetOpenRaf = 0;
-        if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet.classList.contains('on')) return;
-        syncSheetIndicators({ tabsAnim: false, filterAnim: false });
-      });
-    }
     return;
   }
   renderTab({ ...opts, animateInd: false, fromOpen: !wasOpen });
@@ -3494,8 +3349,8 @@ export function closeSheet(opts = {}) {
   const fromFold = Boolean(opts && opts._fromFold);
   const sheet = $('#sheet');
 
-  cancelSheetOpenRaf();
   cancelPendingSheetFlush();
+  clearFilterRowStagger();
   const foldAnim = fromFold ? _sheetFoldAnim : null;
   if (fromFold) {
     clearSheetSlideAnim();
@@ -3580,7 +3435,7 @@ export function closeSheet(opts = {}) {
   if (sheet.style.transition) sheet.style.transition = '';
   clearSheetFoldStyles(sheet);
   if (wasOn) {
-    startSheetSlideAnim(sheet, 320, () => {
+    startSheetSlideAnim(sheet, 400, () => {
       if (!sheet.classList.contains('on')) {
         restoreSheetStrip();
         delete sheet.dataset.stab;
@@ -3647,9 +3502,6 @@ export function initSheetEvents() {
       const tb = $('#tabs');
       if (sh && !sh.classList.contains('on') && !RM()) {
         if (tb && !tb.dataset.mode) setSheetTabs('base');
-        const sbdW = $('#sbody');
-        const injectedSkel = Boolean(sbdW && !sbdW.childElementCount);
-        if (injectedSkel) mountSheetSkeleton(sbdW, 'card');
         // 2-frame invisible on-viewport warmup (0.005 alpha = ~1/255, imperceptible)
         // compiles ANGLE/Skia shaders for #sheet + shadow once on idle so first open is 120fps
         sh.style.transition = 'none';
@@ -3663,7 +3515,6 @@ export function initSheetEvents() {
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
             if (!sh.isConnected || sh.classList.contains('on')) return;
-            if (injectedSkel && sbdW && sbdW.querySelector(':scope > .sh-skel')) sbdW.textContent = '';
             sh.style.visibility = '';
             sh.style.opacity = '';
             sh.style.pointerEvents = '';
@@ -3779,13 +3630,15 @@ export function initSheetEvents() {
           S.stab = T[k];
           renderTab();
         }
-        sbd.animate(
-          [
-            { transform: `translateX(${dx < 0 ? 40 : -40}px)`, opacity: 0.3 },
-            { transform: 'none', opacity: 1 }
-          ],
-          { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' }
-        );
+        if (!RM()) {
+          sbd.animate(
+            [
+              { transform: `translateX(${dx < 0 ? 40 : -40}px)`, opacity: 0.3 },
+              { transform: 'none', opacity: 1 }
+            ],
+            { duration: 320, easing: 'cubic-bezier(.22, 1, .36, 1)' }
+          );
+        }
       },
       { passive: true }
     );
@@ -3862,7 +3715,7 @@ export function initSheetEvents() {
       if (dist > 90) {
         closeSheet();
       } else {
-        if (dist > 0) startSheetSlideAnim(sheet, 320);
+        if (dist > 0) startSheetSlideAnim(sheet, 480);
         else clearSheetSlideAnim();
         sheet.style.transform = '';
       }
@@ -3903,7 +3756,9 @@ export function initSheetEvents() {
       if (fltBtn) {
         e.stopPropagation();
         flushPendingSheetContent({ sync: true });
-        applyPlacesFilter(sbd, fltBtn.dataset.pflt, { animateInd: true });
+        const nextCat = fltBtn.dataset.pflt;
+        const changed = nextCat !== _plFilter;
+        applyPlacesFilter(sbd, nextCat, { animateInd: true, animateList: changed });
         if (sbd.scrollTop > 0) sbd.scrollTop = 0;
         return;
       }
@@ -3911,6 +3766,8 @@ export function initSheetEvents() {
       if (wfltBtn) {
         e.stopPropagation();
         const flt = wfltBtn.closest('.pl-flt');
+        const prevBtn = flt ? flt.querySelector('.pl-fchip.on[data-wflt]') : null;
+        const prevId = prevBtn ? prevBtn.dataset.wflt : '';
         const nextId = wfltBtn.dataset.wflt;
         const applied = applyWalletFilter(sbd, nextId, _lastWalletPublicBk);
         const activeId = typeof applied === 'string' && applied ? applied : nextId;
@@ -3921,6 +3778,13 @@ export function initSheetEvents() {
             btn.setAttribute('aria-pressed', isOn ? 'true' : 'false');
           });
           syncFilterInd(flt, true);
+        }
+        if (activeId !== prevId && !RM()) {
+          const vwBody = sbd.querySelector('.vw-body') || sbd;
+          const visRows = [...vwBody.querySelectorAll(':scope > .vw-card, :scope > .vw-sec-hd, :scope > .sd')]
+            .filter(el => !el.hidden)
+            .slice(0, 12);
+          staggerFilterRows(visRows);
         }
         if (typeof wfltBtn.scrollIntoView === 'function') {
           wfltBtn.scrollIntoView({ inline: 'center', block: 'nearest', behavior: RM() ? 'auto' : 'smooth' });
@@ -4293,13 +4157,15 @@ export function initSheetEvents() {
         S.stab = T[k];
         renderTab();
       }
-      sbd.animate(
-        [
-          { transform: `translateX(${d > 0 ? 40 : -40}px)`, opacity: 0.3 },
-          { transform: 'none', opacity: 1 }
-        ],
-        { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' }
-      );
+      if (!RM()) {
+        sbd.animate(
+          [
+            { transform: `translateX(${d > 0 ? 40 : -40}px)`, opacity: 0.3 },
+            { transform: 'none', opacity: 1 }
+          ],
+          { duration: 320, easing: 'cubic-bezier(.22, 1, .36, 1)' }
+        );
+      }
     });
   }
 }

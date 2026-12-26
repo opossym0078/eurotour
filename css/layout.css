@@ -651,7 +651,7 @@ html[data-theme=dark] .ov-slot > .ov-star-num {
   contain: layout style;
 }
 #cards.dm-pop-glide > .card2.dm-card.dm-tab {
-  transition: transform 240ms cubic-bezier(.22, 1, .36, 1);
+  transition: transform 380ms cubic-bezier(.22, 1, .36, 1);
 }
 #cards > .card2.dm-card > .chd,
 #cards > .card2.dm-card > .ov-hd {
@@ -721,7 +721,7 @@ html[data-theme=dark] #cards > .card2.dm-card.dm-front {
   opacity: 0;
   contain: layout style;
   box-shadow: 0 12px 30px rgba(32, 24, 20, .18), 0 2px 6px rgba(32, 24, 20, .08);
-  transition: transform 260ms cubic-bezier(.22, 1, .36, 1), opacity 190ms ease, border-radius 220ms ease;
+  transition: transform .38s cubic-bezier(.22, 1, .36, 1), opacity .28s ease, border-radius .34s ease;
   content-visibility: visible;
 }
 #cards > .card2.dm-day-front::-webkit-scrollbar {
@@ -740,12 +740,12 @@ html[data-theme=dark] #cards > .card2.dm-day-front {
   display: grid;
   grid-template-rows: 1fr;
   opacity: 1;
-  transition: grid-template-rows .28s cubic-bezier(.22, 1, .36, 1), opacity .18s ease;
+  transition: grid-template-rows 380ms cubic-bezier(.22, 1, .36, 1), opacity 280ms ease;
 }
 .cbd-wrap > .cbd {
   min-height: 0;
   overflow: hidden;
-  transition: padding .26s cubic-bezier(.22, 1, .36, 1);
+  transition: padding 380ms cubic-bezier(.22, 1, .36, 1);
 }
 
 /* Popover positioning shell (visual card + bloom animation live on #pop > .pop-in) */
@@ -797,7 +797,7 @@ html[data-theme=dark] #cards > .card2.dm-day-front {
   visibility: hidden;
   pointer-events: none;
   transform: translate3d(0, 105%, 0);
-  transition: transform .26s cubic-bezier(.22, 1, .36, 1), visibility 0s linear .26s;
+  transition: transform .36s cubic-bezier(.32, .72, 0, 1), visibility 0s linear .36s;
   display: flex;
   flex-direction: column;
 }
@@ -814,7 +814,7 @@ html[data-theme=dark] #cards > .card2.dm-day-front {
   visibility: visible;
   pointer-events: auto;
   transform: translate3d(0, 0, 0);
-  transition: transform .32s cubic-bezier(.22, 1, .36, 1), visibility 0s linear 0s;
+  transition: transform .44s cubic-bezier(.22, 1, .36, 1), visibility 0s linear 0s;
 }
 #sheet:not(.on) {
   box-shadow: none;
@@ -1159,13 +1159,13 @@ html[data-theme=dark] #a2hs button {
     pointer-events: none;
   }
   #gps {
-    transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .2s, color .2s, bottom .2s cubic-bezier(.2, 0, 0, 1), opacity .18s;
+    transition: transform .16s cubic-bezier(.2, 0, 0, 1), background-color .24s, color .24s, bottom .32s cubic-bezier(.22, 1, .36, 1), opacity .24s;
   }
   .leaflet-bottom {
-    transition: bottom .2s cubic-bezier(.2, 0, 0, 1), opacity .2s;
+    transition: bottom .32s cubic-bezier(.22, 1, .36, 1), opacity .24s;
   }
   #gtoast {
-    transition: bottom .2s cubic-bezier(.2, 0, 0, 1), transform .22s cubic-bezier(.22, 1, .36, 1), opacity .2s ease;
+    transition: bottom .32s cubic-bezier(.22, 1, .36, 1), transform .26s cubic-bezier(.22, 1, .36, 1), opacity .24s ease;
   }
 }
 
@@ -1288,7 +1288,7 @@ html[data-theme=dark] #a2hs button {
     width: var(--sw);
     border-radius: 18px 18px 0 0;
     display: block;
-    overflow: hidden;
+    overflow: visible;
     scroll-snap-type: none;
     padding: 0;
     gap: 0;
@@ -1333,7 +1333,7 @@ html[data-theme=dark] #a2hs button {
     gap: 4px 10px;
     align-items: center;
     pointer-events: auto;
-    z-index: 12;
+    z-index: 26;
     cursor: pointer;
     touch-action: pan-x;
     contain: layout style;

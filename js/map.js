@@ -5361,7 +5361,7 @@ export async function showPop(bi, si, opts = {}) {
               _popMoreTimer = null;
               body.removeEventListener('transitionend', onExpandEnd);
               syncAfter();
-            }, 360);
+            }, 420);
           });
         });
       } else {
@@ -5391,7 +5391,7 @@ export async function showPop(bi, si, opts = {}) {
         };
         body.addEventListener('transitionend', onCollapseEnd);
         body.classList.remove('pop-more-open');
-        _popMoreTimer = setTimeout(finishCollapse, 340);
+        _popMoreTimer = setTimeout(finishCollapse, 400);
       }
     };
   }
@@ -5494,7 +5494,7 @@ export async function showPop(bi, si, opts = {}) {
           document.body.classList.remove('map-moving');
         }
         schedDeclutter(0);
-      }, 520);
+      }, 600);
     });
   };
 
@@ -5512,7 +5512,7 @@ export async function showPop(bi, si, opts = {}) {
         _popSwapTimer = setTimeout(() => {
           _popSwapTimer = null;
           pop.classList.remove('pop-swap');
-        }, 240);
+        }, 300);
       });
     }
     glideMap(map, { center: targetCenter, zoom: z }, { anim: !RM() });
@@ -5640,7 +5640,7 @@ export function hidePop(opts = {}) {
         { opacity: 1, scale: '1' },
         { opacity: 0, scale: '0.94' }
       ],
-      { duration: 200, easing: 'cubic-bezier(.4, 0, .2, 1)', fill: 'forwards' }
+      { duration: 280, easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'forwards' }
     );
     const done = () => {
       if (finished) return;
@@ -5660,7 +5660,7 @@ export function hidePop(opts = {}) {
     anim.oncancel = () => {
       if (_popCloseAnim === anim) _popCloseAnim = null;
     };
-    _popCloseTimer = setTimeout(done, 240);
+    _popCloseTimer = setTimeout(done, 340);
     return;
   }
 
