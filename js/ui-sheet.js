@@ -17,7 +17,7 @@ import {
   showToast
 } from './state.js';
 import { svgI, WAI } from './icons.js';
-import { sunset } from './geo.js';
+import { sunset, hv } from './geo.js';
 import {
   D,
   isSingleBase,
@@ -2009,6 +2009,67 @@ function addBasePlaceTargets(placeSet, baseIdx) {
   }
 }
 
+function hasBaseWord(hay, needle) {
+  if (!hay || !needle) return false;
+  let k = hay.indexOf(needle);
+  while (k >= 0) {
+    if (k === 0 || !WORD_CHAR_RE.test(hay[k - 1])) return true;
+    k = hay.indexOf(needle, k + 1);
+  }
+  return false;
+}
+
+function walkDurTagForTi(dayKey, ti) {
+  if (!dayKey || !Array.isArray(ti) || ti.length !== 2) return '';
+  const tl = D.TIMELINE && D.TIMELINE[dayKey];
+  if (!Array.isArray(tl) || !tl.length) return '';
+  const a = Math.min(ti[0], ti[1]);
+  const b = Math.max(ti[0], ti[1]);
+  if (a < 0 || b >= tl.length) return '';
+  const dayWalks = D.WALK.filter(w => w.d === dayKey);
+  if (!dayWalks.length) return '';
+  let totalKm = 0;
+  let singleFullW = null;
+  for (let si = a; si <= b; si++) {
+    const st = tl[si];
+    if (!Array.isArray(st) || st[0] !== 'w') return '';
+    const w = dayWalks[st[1]];
+    if (!w || !Array.isArray(w.c) || w.c.length < 2) return '';
+    if (st.length >= 4) {
+      const lo = Math.max(0, Math.min(w.c.length - 1, Math.min(st[2], st[3])));
+      const hi = Math.max(0, Math.min(w.c.length - 1, Math.max(st[2], st[3])));
+      for (let k = lo + 1; k <= hi; k++) totalKm += hv(w.c[k - 1], w.c[k]);
+      if (a === b && lo === 0 && hi === w.c.length - 1) singleFullW = w;
+    } else {
+      for (let k = 1; k < w.c.length; k++) totalKm += hv(w.c[k - 1], w.c[k]);
+      if (a === b) singleFullW = w;
+    }
+  }
+  if (totalKm < 0.25) return '';
+  let minStr = '';
+  if (singleFullW && singleFullW.t) {
+    const mH = /(~?\d+(?:[.,]\d+)?\s*ч(?:\s*\d+\s*мин)?)/i.exec(singleFullW.t);
+    const mM = /(~?\d+\s*мин)/i.exec(singleFullW.t);
+    if (mH) minStr = mH[1].trim();
+    else if (mM) minStr = mM[1].trim();
+  }
+  if (!minStr) {
+    const mins = Math.max(4, Math.round((totalKm / 4.4) * 60));
+    if (mins >= 60) {
+      const h = Math.floor(mins / 60);
+      const rm = mins % 60;
+      minStr = rm ? `${h} ч ${rm} мин` : `${h} ч`;
+    } else {
+      minStr = `${mins} мин`;
+    }
+  }
+  const distStr =
+    totalKm >= 0.95
+      ? `${totalKm.toFixed(1).replace('.', ',')} км`
+      : `${Math.round((totalKm * 1000) / 10) * 10} м`;
+  return `${minStr} · ${distStr}`;
+}
+
 function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0, dayCtx = null) {
   const raw = String(r[1] || '');
   const lines = raw
@@ -2086,7 +2147,7 @@ function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0, dayCtx = null) {
   if (ctx.isMvd) {
     if (
       ctx.prevObj &&
-      ((ctx.prevBaseLow && restLow.includes(ctx.prevBaseLow)) ||
+      ((ctx.prevBaseLow && hasBaseWord(restLow, ctx.prevBaseLow)) ||
         hasPrevHotel ||
         HOTEL_CHECKOUT_RE.test(plainLow) ||
         (rowIdx === 0 && HOTEL_LEAVE_RE.test(plainLow) && !HOTEL_CHECKIN_RE.test(plainLow)))
@@ -2095,7 +2156,7 @@ function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0, dayCtx = null) {
     }
     if (
       ctx.curObj &&
-      ((ctx.curBaseLow && restLow.includes(ctx.curBaseLow)) ||
+      ((ctx.curBaseLow && hasBaseWord(restLow, ctx.curBaseLow)) ||
         hasCurHotel ||
         HOTEL_CHECKIN_RE.test(plainLow) ||
         ((rowIdx < 0 || rowIdx >= 2) && HOTEL_BASE_RE.test(plainLow) && !HOTEL_CHECKOUT_RE.test(plainLow)))
@@ -2105,14 +2166,14 @@ function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0, dayCtx = null) {
   } else {
     if (
       ctx.curObj &&
-      ((ctx.curBaseLow && restLow.includes(ctx.curBaseLow)) ||
+      ((ctx.curBaseLow && hasBaseWord(restLow, ctx.curBaseLow)) ||
         hasCurHotel ||
         HOTEL_BASE_RE.test(plainLow) ||
         (rowIdx === 0 && !placeSet.size && HOTEL_LEAVE_RE.test(plainLow)))
     ) {
       addBasePlaceTargets(placeSet, bi);
     }
-    if (ctx.prevObj && ((ctx.prevBaseLow && restLow.includes(ctx.prevBaseLow)) || hasPrevHotel)) {
+    if (ctx.prevObj && ((ctx.prevBaseLow && hasBaseWord(restLow, ctx.prevBaseLow)) || hasPrevHotel)) {
       addBasePlaceTargets(placeSet, bi - 1);
     }
   }
@@ -2136,8 +2197,11 @@ function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0, dayCtx = null) {
   const shAttr = headPlain ? ` data-sh="${escAttr(headPlain)}"` : '';
   const isInter = placeSet.size > 0 || Boolean(legText) || Boolean(explicitTi);
   const nowPill = isNow ? '<i class="nwb">сейчас</i>' : '';
-  const metaHtml = durTag
-    ? `<div class="sr-meta"><span class="sr-leg">${svgI(modeIco, '')}${escH(durTag)}</span>${nowPill}</div>`
+  const walkTag = !durTag && !r[2] && explicitTi ? walkDurTagForTi(dayKey, explicitTi) : '';
+  const effDurTag = durTag || walkTag;
+  const effModeIco = durTag ? modeIco : walkTag ? 'wlk' : modeIco;
+  const metaHtml = effDurTag
+    ? `<div class="sr-meta"><span class="sr-leg">${svgI(effModeIco, '')}${escH(effDurTag)}</span>${nowPill}</div>`
     : '';
   const headIco = r[2] && !durTag ? `<i class="cr">${svgI(modeIco, '')}</i>` : '';
   const subHtml = noteCh.html ? `<div class="sr-sub">${noteCh.html}</div>` : '';
