@@ -1,7 +1,7 @@
 /* ═══ Eurotour Layout Shell, Safe-Area Insets & Responsive Breakpoints ═══ */
 
-/* Circular radial View Transition for light/dark theme toggle (bare spec-compliant selectors;
-   static-literal WAAPI circle() in main.js keeps clip-path fast on GPU 120fps and CPU) */
+/* Organic liquid oil-ripple View Transition for light/dark theme toggle (bare spec-compliant selectors;
+   pre-eased WAAPI polygon() keyframes in main.js keep clip-path smooth on GPU 60–120fps) */
 ::view-transition-group(root) {
   animation: none;
 }
@@ -112,12 +112,16 @@ html.theme-snap #sheet {
   padding: 9px 10px 9px 14px;
   border-radius: 20px;
   overflow: hidden;
-  background-image: linear-gradient(125deg, var(--lg-tint) 0%, transparent 68%);
+  background-image: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-500) 26%, transparent) 0%, color-mix(in srgb, var(--color-accent-500) 12%, transparent) 48%, transparent 82%);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px 10px;
   align-items: center;
   z-index: 5;
+}
+html[data-theme=dark] #top,
+html[data-theme=dark] #topGhost {
+  background-image: linear-gradient(125deg, var(--lg-tint) 0%, transparent 68%);
 }
 #topGhost {
   pointer-events: none;
@@ -744,13 +748,13 @@ html[data-theme=dark] .ov-slot > .ov-star-num {
   font-weight: 700;
 }
 #cards > .card2.dm-card.ov-card.dm-tab > .ov-hd {
-  background: linear-gradient(125deg, rgba(77, 140, 224, .13) 0%, rgba(217, 83, 85, .10) 35%, rgba(41, 155, 124, .10) 68%, rgba(227, 162, 46, .13) 100%);
+  background: linear-gradient(125deg, rgba(38, 99, 168, .28) 0%, rgba(192, 57, 59, .22) 35%, rgba(28, 124, 99, .22) 68%, rgba(181, 118, 20, .26) 100%);
 }
 html[data-theme=dark] #cards > .card2.dm-card.ov-card.dm-tab > .ov-hd {
   background: linear-gradient(125deg, rgba(77, 140, 224, .20) 0%, rgba(217, 83, 85, .15) 35%, rgba(41, 155, 124, .15) 68%, rgba(227, 162, 46, .20) 100%);
 }
 #cards > .card2.dm-card.ov-card[data-trip-id="istanbul"].dm-tab > .ov-hd {
-  background: linear-gradient(125deg, rgba(194, 68, 134, .16) 0%, rgba(224, 108, 66, .11) 55%, rgba(77, 140, 224, .13) 100%);
+  background: linear-gradient(125deg, rgba(159, 43, 104, .30) 0%, rgba(204, 86, 46, .22) 55%, rgba(38, 99, 168, .24) 100%);
 }
 html[data-theme=dark] #cards > .card2.dm-card.ov-card[data-trip-id="istanbul"].dm-tab > .ov-hd {
   background: linear-gradient(125deg, rgba(194, 68, 134, .24) 0%, rgba(224, 108, 66, .16) 55%, rgba(77, 140, 224, .18) 100%);
@@ -1354,7 +1358,7 @@ html[data-theme=dark] #a2hs button {
     border-radius: 20px;
     overflow: hidden;
     background: var(--lg-card);
-    background-image: linear-gradient(125deg, var(--lg-tint) 0%, transparent 68%);
+    background-image: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-500) 26%, transparent) 0%, color-mix(in srgb, var(--color-accent-500) 12%, transparent) 48%, transparent 82%);
     -webkit-backdrop-filter: var(--lg-blur);
     backdrop-filter: var(--lg-blur);
     border: 1px solid var(--lg-border);
@@ -1367,6 +1371,9 @@ html[data-theme=dark] #a2hs button {
     cursor: pointer;
     touch-action: pan-x;
     contain: layout style;
+  }
+  html[data-theme=dark] #cards > .trip-bar-inline {
+    background-image: linear-gradient(125deg, var(--lg-tint) 0%, transparent 68%);
   }
   #cards > .trip-bar-inline.dm-bar-on {
     display: grid;

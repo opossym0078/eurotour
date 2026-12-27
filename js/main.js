@@ -146,6 +146,55 @@ function eurotourBack() {
 window.EurotourBack = eurotourBack;
 
 let _activeThemeVt = null;
+let _themeWaveSeed = 0;
+
+function buildOilWaveFrames(cx, cy, endR) {
+  const STEPS = 32;
+  const VERTS = 120;
+  const maxAmp = Math.max(24, Math.min(44, endR * 0.038));
+  const fullR = endR + maxAmp + 24;
+  // Golden-angle phase rotation so each toggle has a fresh organic oil ripple
+  const ph1 = ((++_themeWaveSeed * 2.39996) % (Math.PI * 2));
+  const ph2 = ph1 * 1.618 + 1.2;
+  const ph3 = ph1 * 0.73 + 2.5;
+  const ph4 = ph1 * 2.1 + 0.7;
+  const frames = [];
+
+  for (let s = 0; s <= STEPS; s++) {
+    const u = s / STEPS;
+    // C∞-smooth viscous oil spread curve (soft release, unhurried fluid sweep, gentle cushion)
+    const sCurve = u * u * (3 - 2 * u);
+    const e = s === 0 ? 0 : s === STEPS ? 1 : sCurve * 0.68 + (1 - Math.pow(1 - u, 2.3)) * 0.32;
+    const baseR = fullR * e;
+    // Ripple envelope grows swiftly out of the button and tapers smoothly past all 4 corners
+    const env = s === 0 || s === STEPS ? 0 : Math.pow(Math.sin(Math.PI * u), 0.48);
+    const amp = Math.min(maxAmp, baseR * 0.16 + 8) * env;
+    const d1 = u * 2.2;
+    const d2 = -u * 4.4;
+    const d3 = u * 5.8;
+    const d4 = -u * 7.2;
+    const pts = new Array(VERTS);
+
+    for (let i = 0; i < VERTS; i++) {
+      const a = (i / VERTS) * Math.PI * 2;
+      const w =
+        amp > 0.05
+          ? amp *
+            (0.28 * Math.sin(4 * a + ph1 + d1) +
+              0.34 * Math.sin(11 * a + ph2 + d2) +
+              0.24 * Math.sin(17 * a + ph3 + d3) +
+              0.14 * Math.sin(25 * a + ph4 + d4))
+          : 0;
+      const r = Math.max(0, baseR + w);
+      const px = cx + r * Math.cos(a);
+      const py = cy + r * Math.sin(a);
+      pts[i] = `${px.toFixed(1)}px ${py.toFixed(1)}px`;
+    }
+    frames.push(`polygon(${pts.join(',')})`);
+  }
+  return frames;
+}
+
 function toggleThemeAt(btn) {
   if (!window.__thm) return;
   const next = DARK() ? 'light' : 'dark';
@@ -170,13 +219,8 @@ function toggleThemeAt(btn) {
   const hasRect = !!(r && r.width > 0 && r.height > 0);
   const cx = hasRect ? r.left + r.width / 2 : vw - 40;
   const cy = hasRect ? r.top + r.height / 2 : 40;
-  const endR = Math.hypot(Math.max(cx, vw - cx), Math.max(cy, vh - cy)) + 2;
-  const xS = cx.toFixed(1) + 'px';
-  const yS = cy.toFixed(1) + 'px';
-  const rS = endR.toFixed(1) + 'px';
-  root.style.setProperty('--vt-x', xS);
-  root.style.setProperty('--vt-y', yS);
-  root.style.setProperty('--vt-r', rS);
+  const endR = Math.hypot(Math.max(cx, vw - cx), Math.max(cy, vh - cy)) + 4;
+  const waveFrames = buildOilWaveFrames(cx, cy, endR);
   let vt;
   try {
     vt = document.startViewTransition(() => {
@@ -194,11 +238,11 @@ function toggleThemeAt(btn) {
       if (_activeThemeVt !== vt) return;
       root.animate(
         {
-          clipPath: [`circle(0px at ${xS} ${yS})`, `circle(${rS} at ${xS} ${yS})`]
+          clipPath: waveFrames
         },
         {
-          duration: 540,
-          easing: 'cubic-bezier(.4, 0, .2, 1)',
+          duration: 760,
+          easing: 'linear',
           pseudoElement: '::view-transition-new(root)',
           fill: 'both'
         }

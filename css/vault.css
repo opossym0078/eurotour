@@ -110,7 +110,7 @@ html[data-theme=dark] .vm-backdrop {
   align-items: center;
   padding: 12px 14px 11px;
   margin-bottom: 0;
-  background: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-500) 17%, transparent) 0%, var(--lg-tint) 48%, transparent 100%);
+  background: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-500) 34%, transparent) 0%, color-mix(in srgb, var(--color-accent-500) 19%, transparent) 48%, color-mix(in srgb, var(--color-accent-500) 6%, transparent) 100%);
   border-bottom: 1px solid var(--line);
 }
 html[data-theme=dark] .vm-hd {
@@ -397,7 +397,7 @@ html[data-theme=dark] .vw-card.vw-next {
   flex-direction: column;
   gap: 8px;
   padding: 10px 11px 9px;
-  background: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-500) 17%, transparent) 0%, var(--lg-tint) 48%, transparent 100%);
+  background: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-500) 34%, transparent) 0%, color-mix(in srgb, var(--color-accent-500) 19%, transparent) 48%, color-mix(in srgb, var(--color-accent-500) 6%, transparent) 100%);
   border-bottom: 1px solid var(--line);
 }
 html[data-theme=dark] .vw-hero {
@@ -881,7 +881,7 @@ html[data-theme=dark] .vv-overlay {
   gap: 10px;
   align-items: center;
   padding: calc(var(--safe-top, 0px) + 10px) 12px 10px;
-  background: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-500) 17%, transparent) 0%, var(--lg-tint) 48%, transparent 100%);
+  background: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-500) 34%, transparent) 0%, color-mix(in srgb, var(--color-accent-500) 19%, transparent) 48%, color-mix(in srgb, var(--color-accent-500) 6%, transparent) 100%);
   border-bottom: 1px solid var(--line);
 }
 html[data-theme=dark] .vv-hd {
