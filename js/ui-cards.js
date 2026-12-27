@@ -130,6 +130,7 @@ let _dmDayFrontEls = null;
 let _dmTextCtx = null;
 let _dmPopBase = null;
 let _dmClosingPopBase = null;
+let _dmPopTripId = '';
 let _dmWasPopOpen = false;
 let _dmLastPopH = 0;
 let _dmPopGlideTimer = null;
@@ -139,6 +140,10 @@ let _dmTopTx = '';
 let _dmTopOp = '';
 let _dmTopPe = '';
 let _dmTopPreviewTrip = '';
+let _dmTopGhostEl = null;
+let _dmTopGhostKey = '';
+let _dmTopGhostTx = '';
+let _dmTopGhostVis = false;
 let _dmBarH = 0;
 let _dmBarMode = '';
 let _dmBarTx = '';
@@ -301,6 +306,10 @@ function readBarH() {
   return _dmBarH || readTopInnerH();
 }
 
+function isUnifiedRail() {
+  return hasUnifiedRail();
+}
+
 function isUnifiedDesk() {
   return WIDE() && hasUnifiedRail();
 }
@@ -327,31 +336,149 @@ function decodeUnifiedP(pInt) {
   return { tripId: _dmTripId || curTripId(), c: idx };
 }
 
+function buildStripMarkup(trip, core, activeC = 0, { ghost = false } = {}) {
+  if (!core) return '';
+  const bArr = core.B || [];
+  const single = !!(trip && trip.singleBase);
+  const ti = ghost ? ' tabindex="-1"' : '';
+  if (single && bArr.length) {
+    const b0 = bArr[0];
+    return (b0.days || [])
+      .map(
+        (d, idx) =>
+          `<div class="sg on${d.d === TD0 ? ' has-now' : ''}" style="--n:1" data-i="${idx + 1}" data-d="${d.d}"><button class="dy${isPast(d.d) ? ' past' : ''}${d.d === TD0 ? ' now' : ''}"${ti} data-d="${d.d}" style="--g:${coreDayGrad(core, d.d)}" aria-label="${d.d} · ${escH(d.t)}"></button><small>${d.d.split('.')[0]}</small></div>`
+      )
+      .join('');
+  }
+  return bArr
+    .map(
+      (b, i) =>
+        `<div class="sg${activeC === 0 || i === activeC - 1 ? ' on' : ''}${b.days.some(d => d.d === TD0) ? ' has-now' : ''}" style="--n:${b.days.length}" data-i="${i + 1}">${b.days
+          .map(
+            d =>
+              `<button class="dy${isPast(d.d) ? ' past' : ''}${d.d === TD0 ? ' now' : ''}"${ti} data-d="${d.d}" style="--g:${coreDayGrad(core, d.d)}" aria-label="${d.d} · ${escH(d.t)}"></button>`
+          )
+          .join('')}<small>${b.days[0].d.split('.')[0]}</small></div>`
+    )
+    .join('');
+}
+
 function renderStripForCore(trip, core, activeC = 0) {
   const strip = $('#strip');
   if (!strip || !core) return;
-  const bArr = core.B || [];
-  const single = !!(trip && trip.singleBase);
-  if (single && bArr.length) {
-    const b0 = bArr[0];
-    strip.innerHTML = (b0.days || [])
-      .map(
-        (d, idx) =>
-          `<div class="sg on${d.d === TD0 ? ' has-now' : ''}" style="--n:1" data-i="${idx + 1}" data-d="${d.d}"><button class="dy${isPast(d.d) ? ' past' : ''}${d.d === TD0 ? ' now' : ''}" data-d="${d.d}" style="--g:${coreDayGrad(core, d.d)}" aria-label="${d.d} · ${escH(d.t)}"></button><small>${d.d.split('.')[0]}</small></div>`
-      )
-      .join('');
-  } else {
-    strip.innerHTML = bArr
-      .map(
-        (b, i) =>
-          `<div class="sg${activeC === 0 || i === activeC - 1 ? ' on' : ''}${b.days.some(d => d.d === TD0) ? ' has-now' : ''}" style="--n:${b.days.length}" data-i="${i + 1}">${b.days
-            .map(
-              d =>
-                `<button class="dy${isPast(d.d) ? ' past' : ''}${d.d === TD0 ? ' now' : ''}" data-d="${d.d}" style="--g:${coreDayGrad(core, d.d)}" aria-label="${d.d} · ${escH(d.t)}"></button>`
-            )
-            .join('')}<small>${b.days[0].d.split('.')[0]}</small></div>`
-      )
-      .join('');
+  strip.innerHTML = buildStripMarkup(trip, core, activeC);
+}
+
+function getOrCreateTopGhost() {
+  if (_dmTopGhostEl && _dmTopGhostEl.isConnected) return _dmTopGhostEl;
+  let el = $('#topGhost');
+  if (!el) {
+    const topEl = getCachedTop();
+    if (!topEl || !topEl.parentNode) return null;
+    el = document.createElement('header');
+    el.id = 'topGhost';
+    el.className = 'top-ghost';
+    el.setAttribute('aria-hidden', 'true');
+    el.hidden = true;
+    topEl.insertAdjacentElement('afterend', el);
+  }
+  _dmTopGhostEl = el;
+  return el;
+}
+
+function populateTopGhost(neighborId) {
+  const el = getOrCreateTopGhost();
+  if (!el) return null;
+  const vUnlocked = isVaultUnlocked();
+  const vpOn = !!S.VP_ON;
+  const hasToday = !!(S.ACTIVE_TODAY_TRIP && S.ACTIVE_TODAY_KEY);
+  const key = `${neighborId}|${vUnlocked ? 1 : 0}|${vpOn ? 1 : 0}|${hasToday ? 1 : 0}`;
+  if (_dmTopGhostKey === key && el.childElementCount > 0) return el;
+  const trip = (S.TRIPS || []).find(t => t.id === neighborId);
+  const core = getTripCore(neighborId);
+  if (!trip || !core) return null;
+  const tLong = trip.titleLong || trip.titleShort || '';
+  const tShort = trip.titleShort || tLong;
+  const tMin = trip.titleMin || tShort;
+  const dates = trip.dates || '';
+  el.dataset.ctry = trip.cc || (neighborId === 'istanbul' ? 'tr' : 'fr');
+  el.classList.toggle('has-today', hasToday);
+  const stripHtml = buildStripMarkup(trip, core, 0, { ghost: true });
+  el.innerHTML =
+    `<div class="trip-hd"><div class="tg-h1"><span class="ht"><i class="h-long">${escH(tLong)}</i><i class="h-short">${escH(tShort)}</i><i class="h-min">${escH(tMin)}</i></span><span>${escH(dates)}</span></div></div>` +
+    `<div class="tb">` +
+    `<button class="btn btn-secondary btn-icon tg-vault${vUnlocked ? ' unlocked' : ''}" type="button" tabindex="-1">${svgI(vUnlocked ? 'unlock' : 'lock')}</button>` +
+    `<button class="btn btn-secondary btn-icon tg-theme" type="button" tabindex="-1"><svg class="ic th-m" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><svg class="ic th-s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-2.93 1.41-1.41m11.32-11.32 1.41-1.41M2 12h2m16 0h2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41"/></svg></button>` +
+    `<button class="btn btn-secondary btn-icon tg-vp${vpOn ? ' on' : ''}" type="button" tabindex="-1"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg></button>` +
+    `<button class="btn btn-secondary btn-icon" type="button" tabindex="-1"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>` +
+    `<button class="tg-today" type="button" tabindex="-1"${hasToday ? '' : ' hidden'}>Сегодня</button>` +
+    `</div>` +
+    `<div class="ib-strip top-ghost-strip">${stripHtml}</div>`;
+  _dmTopGhostKey = key;
+  return el;
+}
+
+function hideMobileTopGhost({ resetTop = false } = {}) {
+  const ghost = _dmTopGhostEl && _dmTopGhostEl.isConnected ? _dmTopGhostEl : $('#topGhost');
+  if (ghost) {
+    if (_dmTopGhostVis || !ghost.hidden) {
+      _dmTopGhostVis = false;
+      ghost.hidden = true;
+    }
+    if (_dmTopGhostTx !== '' || ghost.style.transform) {
+      _dmTopGhostTx = '';
+      ghost.style.transform = '';
+    }
+  }
+  if (resetTop) {
+    const topEl = getCachedTop();
+    if (topEl && (_dmTopTx !== '' || topEl.style.transform)) {
+      _dmTopTx = '';
+      topEl.style.transform = '';
+    }
+  }
+}
+
+function applyMobileTopGlide(rawU) {
+  const topEl = getCachedTop();
+  if (!topEl) return;
+  const curId = curTripId();
+  const u = dmClamp(rawU, 0, 1);
+  const settledOnCurrent =
+    (curId === 'istanbul' && u <= 0.001) || (curId === 'eurotour' && u >= 0.999);
+  if (settledOnCurrent) {
+    hideMobileTopGhost({ resetTop: true });
+    return;
+  }
+  const neighborId = curId === 'istanbul' ? 'eurotour' : 'istanbul';
+  const ghost = populateTopGhost(neighborId);
+  const topStride = Math.max(innerWidth || 0, (topEl.offsetWidth || 360) + 20);
+  const istTx = `translate3d(${(-u * topStride).toFixed(1)}px,0,0)`;
+  const euroTx = `translate3d(${((1 - u) * topStride).toFixed(1)}px,0,0)`;
+  const topTx = curId === 'istanbul' ? istTx : euroTx;
+  const ghostTx = curId === 'istanbul' ? euroTx : istTx;
+
+  if (_dmTopTx !== topTx) {
+    _dmTopTx = topTx;
+    topEl.style.transform = topTx;
+  }
+  if (_dmTopOp !== '') {
+    _dmTopOp = '';
+    topEl.style.opacity = '';
+  }
+  if (_dmTopPe !== '') {
+    _dmTopPe = '';
+    topEl.style.pointerEvents = '';
+  }
+  if (ghost) {
+    if (!_dmTopGhostVis || ghost.hidden) {
+      _dmTopGhostVis = true;
+      ghost.hidden = false;
+    }
+    if (_dmTopGhostTx !== ghostTx) {
+      _dmTopGhostTx = ghostTx;
+      ghost.style.transform = ghostTx;
+    }
   }
 }
 
@@ -455,6 +582,7 @@ function resetTopDockTransform({ restorePreview = true } = {}) {
       topEl.style.pointerEvents = '';
     }
   }
+  hideMobileTopGhost({ resetTop: false });
   if (restorePreview && _dmTopPreviewTrip) syncTopHeaderPreview('');
 }
 
@@ -657,6 +785,11 @@ function morphToCard(
 ) {
   cancelAllMorphInput({ clearCoast: true });
   if (!keepClosingDay) clearClosingDayState();
+  if (!document.body.classList.contains('pop-open')) {
+    _dmPopBase = null;
+    _dmClosingPopBase = null;
+    _dmPopTripId = '';
+  }
   const fSeq = _dmFocusSeq;
   const tripId = curTripId();
   if (!ensureCardMorphReady(false, tripId)) return;
@@ -690,7 +823,7 @@ export function morphToTripCard(
   { anim = true, minDurMs = 560, preserveBridge = false } = {}
 ) {
   if (!tripId) return false;
-  if (!isUnifiedDesk()) {
+  if (!isUnifiedRail()) {
     if (tripId === curTripId()) {
       morphToCard(targetC, { anim, preserveBridge });
       return true;
@@ -705,7 +838,9 @@ export function morphToTripCard(
   cancelAllMorphInput({ clearCoast: true });
   clearClosingDayState();
   const fSeq = _dmFocusSeq;
-  if (S.DAY || S.LEGM) {
+  const wasDay = Boolean(S.DAY || S.LEGM);
+  const prevTrip = curTripId();
+  if (wasDay) {
     S.DAY = null;
     S.lastDay = null;
     S.LEGM = null;
@@ -719,10 +854,17 @@ export function morphToTripCard(
     _dmClosingTargetIdx = null;
     _dmClosingDayTripId = '';
     _dmClosingDayFrontH = 0;
+    _dmPopBase = null;
+    _dmClosingPopBase = null;
+    _dmPopTripId = '';
+    _dmWasPopOpen = false;
     document.body.classList.remove('cat-dock-pad', 'stack-day');
   }
   if (!ensureCardMorphReady(false, curTripId())) return false;
   if (!preserveBridge) _dayBrowseBridge = null;
+  if (wasDay && !WIDE() && _dmUnified && prevTrip !== tripId) {
+    _dmP = prevTrip === 'istanbul' ? _dmSplit - 1 : _dmSplit;
+  }
   const destP = unifiedPFor(tripId, targetC);
   const dist = Math.abs(destP - _dmP);
   const runInstant = !anim || RM() || dist < 0.002;
@@ -1320,7 +1462,7 @@ function collectMorphCards(tripId = curTripId()) {
     _dmSplit = 0;
     return false;
   }
-  const wantUnified = isUnifiedDesk();
+  const wantUnified = isUnifiedRail();
   if (wantUnified) {
     const istList = [];
     const euroList = [];
@@ -1341,7 +1483,7 @@ function collectMorphCards(tripId = curTripId()) {
       _dmUnified = true;
       _dmSplit = istList.length;
       _dmTripId = tripId;
-      _dmWide = true;
+      _dmWide = WIDE();
       _dmActive = true;
       return true;
     }
@@ -1392,7 +1534,7 @@ function measureMorphCards(force = false) {
   if (!_dmCards.length) return false;
   const isWide = WIDE();
   const { railW, railH } = readCardRailMetrics();
-  const key = `${isWide ? (_dmUnified ? 'U' : 'D') : 'M'}|${_dmUnified ? 'all' : _dmTripId}|${railW}`;
+  const key = `${isWide ? (_dmUnified ? 'UD' : 'D') : _dmUnified ? 'UM' : 'M'}|${_dmUnified ? 'all' : _dmTripId}|${railW}`;
   if (!force && _dmMeasureKey === key && _dmFullH.length === _dmCards.length && _dmFullH.every(h => h > 80)) {
     _dmRailW = railW;
     _dmRailH = railH;
@@ -1498,7 +1640,7 @@ function measureMorphCards(force = false) {
 
 function ensureCardMorphReady(forceMeasure = false, tripId = curTripId()) {
   const isWide = WIDE();
-  const wantUnified = isUnifiedDesk();
+  const wantUnified = isUnifiedRail();
   const needCollect =
     !_dmActive ||
     _dmWide !== isWide ||
@@ -1601,14 +1743,19 @@ function layoutCardMorph(progress) {
   const closingBase = !isDay ? _dmClosingDayBase : null;
   const dayMode = isWide && (isDay || closingBase != null);
   const unified = isWide && _dmUnified && !dayMode && _dmSplit > 0 && _dmSplit < n;
+  const mobDayMode = isMob && (isDay || closingBase != null);
+  const popTrip = _dmPopTripId || curTripId();
+  const popTripCount = _dmUnified ? (popTrip === 'eurotour' ? n - _dmSplit : _dmSplit) : n;
   const activePopBase =
     isMob && !isDay
       ? isPopOpen
         ? _dmPopBase != null
           ? _dmPopBase
-          : Math.min(n - 1, Math.max(0, S.cur || 0))
+          : Math.min(Math.max(0, popTripCount - 1), Math.max(0, S.cur || 0))
         : _dmClosingPopBase
       : null;
+  const mobPopMode = isMob && !mobDayMode && activePopBase != null;
+  const mobUnified = isMob && _dmUnified && !mobDayMode && !mobPopMode && _dmSplit > 0 && _dmSplit < n;
 
   const railW = _dmRailW || 400;
   const railH = _dmRailH || 600;
@@ -1619,6 +1766,10 @@ function layoutCardMorph(progress) {
   let dayOffset = 0;
   let dayCount = n;
   let closingIstFade = 0;
+  let mobOffset = 0;
+  let mobCount = n;
+  let mobInZoneB = false;
+  let mobZoneBU = 0;
 
   let localP = 0;
   let k = 0;
@@ -1650,12 +1801,14 @@ function layoutCardMorph(progress) {
       !isDay && closingBase != null && _dmUnified && dayTrip === 'istanbul'
         ? dmSmooth((dayCount - localP) / 0.9)
         : 0;
+    if (_dmTopGhostVis) hideMobileTopGhost({ resetTop: false });
     applyTopDockStyle(0, readTopInnerH());
   } else if (unified) {
     _dmP = dmClamp(progress, 0, n - 1);
     inIst = _dmP <= lastIst;
     inDock = _dmP > lastIst && _dmP < split;
     inEuro = _dmP >= split;
+    if (_dmTopGhostVis) hideMobileTopGhost({ resetTop: false });
     if (inIst) {
       k = Math.min(lastIst, Math.floor(_dmP));
       t = dmClamp(_dmP - k, 0, 1);
@@ -1694,19 +1847,73 @@ function layoutCardMorph(progress) {
       syncTopHeaderPreview('eurotour');
       applyTopDockStyle(0, readTopInnerH());
     }
-  } else {
-    const maxP = isDay || closingBase != null || activePopBase != null ? n : n - 1;
+  } else if (isWide) {
+    const maxP = isDay || closingBase != null ? n : n - 1;
     _dmP = dmClamp(progress, 0, maxP);
     k = Math.min(n - 1, Math.floor(_dmP));
     t = dmClamp(_dmP - k, 0, 1);
     const hK = _dmFullH[k] || DM_FALLBACK_H;
-    if (isWide) {
-      trailY =
-        k === 0
-          ? dmLerp(hK + DM_CARD_GAP, DM_BELOW_TABS_Y, t)
-          : dmLerp(DM_BELOW_TABS_Y + hK + DM_CARD_GAP, DM_BELOW_TABS_Y, t);
-      applyTopDockStyle(0, readTopInnerH());
+    trailY =
+      k === 0
+        ? dmLerp(hK + DM_CARD_GAP, DM_BELOW_TABS_Y, t)
+        : dmLerp(DM_BELOW_TABS_Y + hK + DM_CARD_GAP, DM_BELOW_TABS_Y, t);
+    if (_dmTopGhostVis) hideMobileTopGhost({ resetTop: false });
+    applyTopDockStyle(0, readTopInnerH());
+  } else if (mobDayMode) {
+    dayTrip = (isDay ? _dmDayTripId : _dmClosingDayTripId) || curTripId();
+    mobOffset = _dmUnified && dayTrip === 'eurotour' ? split : 0;
+    mobCount = _dmUnified ? (dayTrip === 'eurotour' ? n - split : split) : n;
+    dayOffset = mobOffset;
+    dayCount = mobCount;
+    _dmP = dmClamp(progress, mobOffset, mobOffset + mobCount);
+    localP = _dmP - mobOffset;
+    k = Math.min(mobCount - 1, Math.floor(localP));
+    t = dmClamp(localP - k, 0, 1);
+    hideMobileTopGhost({ resetTop: true });
+  } else if (mobPopMode) {
+    mobOffset = _dmUnified && popTrip === 'eurotour' ? split : 0;
+    mobCount = _dmUnified ? (popTrip === 'eurotour' ? n - split : split) : n;
+    _dmP = dmClamp(progress, mobOffset, mobOffset + mobCount);
+    localP = _dmP - mobOffset;
+    k = Math.min(mobCount - 1, Math.floor(localP));
+    t = dmClamp(localP - k, 0, 1);
+    hideMobileTopGhost({ resetTop: true });
+  } else if (mobUnified) {
+    _dmP = dmClamp(progress, 0, n - 1);
+    const rawU = dmClamp(_dmP - lastIst, 0, 1);
+    applyMobileTopGlide(rawU);
+    if (_dmP <= lastIst) {
+      // Zone A: Istanbul (0..split-1)
+      mobOffset = 0;
+      mobCount = split;
+      localP = _dmP;
+      k = Math.min(lastIst, Math.floor(localP));
+      t = dmClamp(localP - k, 0, 1);
+    } else if (_dmP < split) {
+      // Zone B: smooth 1:1 horizontal trip transition (u ∈ (0, 1))
+      mobInZoneB = true;
+      mobZoneBU = rawU;
+      mobOffset = 0;
+      mobCount = n;
+      localP = _dmP;
+      k = lastIst;
+      t = rawU;
+    } else {
+      // Zone C: EuroTour (split..n-1)
+      mobOffset = split;
+      mobCount = n - split;
+      localP = _dmP - split;
+      k = Math.min(mobCount - 1, Math.floor(localP));
+      t = dmClamp(localP - k, 0, 1);
     }
+  } else {
+    mobOffset = 0;
+    mobCount = n;
+    _dmP = dmClamp(progress, 0, n - 1);
+    localP = _dmP;
+    k = Math.min(n - 1, Math.floor(localP));
+    t = dmClamp(localP - k, 0, 1);
+    hideMobileTopGhost({ resetTop: true });
   }
 
   const activeTabIdx = isDay
@@ -1729,53 +1936,58 @@ function layoutCardMorph(progress) {
   let mobMaxBadge = 24;
 
   if (isMob) {
-    const hK = _dmFullH[k] || DM_FALLBACK_H;
-    const popH = isPopOpen || activePopBase != null ? readMobilePopH() : 0;
-    if (isDay && dayPopU > 0.0005) {
-      const curFullH = _dmDayFullH || _dmDayFrontH || 240;
-      const curPopH = _dmDayPopH > 40 ? _dmDayPopH : popH || _dmLastPopH || 200;
-      const dayH = dmLerp(curFullH, 54, dayPopU);
-      const dayY = dmLerp(0, -(curPopH - 12), dayPopU);
-      const dayScale = dmLerp(1, 0.95, dayPopU);
-      tabVisibleH = dmLerp(MM_TAB_VISIBLE_H, 26, dayPopU);
-      tabTuck = MM_TAB_TUCK;
-      tabH = tabVisibleH + tabTuck;
-      tabRowScale = dmLerp(0.96, 0.905, dayPopU);
-      mobTabY = -(Math.max(0, -dayY + dayH * dayScale - MM_TAB_TUCK));
-      mobMaxBadge = dmLerp(24, 18, dayPopU);
-    } else if (!isDay && activePopBase != null && _dmP >= activePopBase) {
-      const popMix = dmClamp(_dmP - activePopBase, 0, 1);
-      tabVisibleH = dmLerp(MM_TAB_VISIBLE_H, 30, popMix);
-      tabTuck = MM_TAB_TUCK;
-      tabH = tabVisibleH + tabTuck;
-      tabRowScale = dmLerp(0.96, 0.95, popMix);
-      const baseFrontH = _dmFullH[activePopBase] || DM_FALLBACK_H;
-      const baseTabY = -(baseFrontH - MM_TAB_TUCK);
-      const popTabY = -(popH - MM_TAB_TUCK);
-      mobTabY = dmLerp(baseTabY, popTabY, dmSmooth(popMix));
-      mobMaxBadge = dmLerp(24, 20, popMix);
+    if (mobInZoneB) {
+      const istLastH = _dmFullH[lastIst] || DM_FALLBACK_H;
+      mobTabY = -(istLastH - MM_TAB_TUCK);
     } else {
-      let frontH;
-      if (isDay) {
-        const dayFrontH = _dmDayFullH || _dmDayFrontH || 240;
-        if (_dmDayOpenStartC != null && _dmP < _dmDayOpenStartC + 1) {
-          const startH = _dmFullH[_dmDayOpenStartC] || DM_FALLBACK_H;
-          const mix = dmSmooth(dmClamp(_dmP - _dmDayOpenStartC, 0, 1));
-          frontH = dmLerp(startH, dayFrontH, mix);
-        } else {
-          frontH = dayFrontH;
-        }
-      } else if (closingBase != null && _dmClosingTargetIdx != null) {
-        const startH = _dmClosingDayFrontH || 240;
-        const endH = _dmFullH[_dmClosingTargetIdx] || DM_FALLBACK_H;
-        const span = Math.max(1, n - _dmClosingTargetIdx);
-        const mix = dmSmooth(dmClamp((n - _dmP) / span, 0, 1));
-        frontH = dmLerp(startH, endH, mix);
+      const hK = _dmFullH[mobOffset + k] || DM_FALLBACK_H;
+      const popH = isPopOpen || activePopBase != null ? readMobilePopH() : 0;
+      if (isDay && dayPopU > 0.0005) {
+        const curFullH = _dmDayFullH || _dmDayFrontH || 240;
+        const curPopH = _dmDayPopH > 40 ? _dmDayPopH : popH || _dmLastPopH || 200;
+        const dayH = dmLerp(curFullH, 54, dayPopU);
+        const dayY = dmLerp(0, -(curPopH - 12), dayPopU);
+        const dayScale = dmLerp(1, 0.95, dayPopU);
+        tabVisibleH = dmLerp(MM_TAB_VISIBLE_H, 26, dayPopU);
+        tabTuck = MM_TAB_TUCK;
+        tabH = tabVisibleH + tabTuck;
+        tabRowScale = dmLerp(0.96, 0.905, dayPopU);
+        mobTabY = -(Math.max(0, -dayY + dayH * dayScale - MM_TAB_TUCK));
+        mobMaxBadge = dmLerp(24, 18, dayPopU);
+      } else if (!isDay && activePopBase != null && localP >= activePopBase) {
+        const popMix = dmClamp(localP - activePopBase, 0, 1);
+        tabVisibleH = dmLerp(MM_TAB_VISIBLE_H, 30, popMix);
+        tabTuck = MM_TAB_TUCK;
+        tabH = tabVisibleH + tabTuck;
+        tabRowScale = dmLerp(0.96, 0.95, popMix);
+        const baseFrontH = _dmFullH[mobOffset + activePopBase] || DM_FALLBACK_H;
+        const baseTabY = -(baseFrontH - MM_TAB_TUCK);
+        const popTabY = -(popH - MM_TAB_TUCK);
+        mobTabY = dmLerp(baseTabY, popTabY, dmSmooth(popMix));
+        mobMaxBadge = dmLerp(24, 20, popMix);
       } else {
-        const nextH = k + 1 < n ? _dmFullH[k + 1] || DM_FALLBACK_H : hK;
-        frontH = dmLerp(hK, nextH, t);
+        let frontH;
+        if (isDay) {
+          const dayFrontH = _dmDayFullH || _dmDayFrontH || 240;
+          if (_dmDayOpenStartC != null && localP < _dmDayOpenStartC + 1) {
+            const startH = _dmFullH[mobOffset + _dmDayOpenStartC] || DM_FALLBACK_H;
+            const mix = dmSmooth(dmClamp(localP - _dmDayOpenStartC, 0, 1));
+            frontH = dmLerp(startH, dayFrontH, mix);
+          } else {
+            frontH = dayFrontH;
+          }
+        } else if (closingBase != null && _dmClosingTargetIdx != null) {
+          const startH = _dmClosingDayFrontH || 240;
+          const endH = _dmFullH[mobOffset + _dmClosingTargetIdx] || DM_FALLBACK_H;
+          const span = Math.max(1, mobCount - _dmClosingTargetIdx);
+          const mix = dmSmooth(dmClamp((mobCount - localP) / span, 0, 1));
+          frontH = dmLerp(startH, endH, mix);
+        } else {
+          const nextH = k + 1 < mobCount ? _dmFullH[mobOffset + k + 1] || DM_FALLBACK_H : hK;
+          frontH = dmLerp(hK, nextH, t);
+        }
+        mobTabY = -(frontH - MM_TAB_TUCK);
       }
-      mobTabY = -(frontH - MM_TAB_TUCK);
     }
   }
 
@@ -1816,12 +2028,20 @@ function layoutCardMorph(progress) {
       if (inEuro && i < split) hideCard = true;
     } else if (isWide) {
       hideCard = false;
+    } else if (mobInZoneB) {
+      hideCard = i > split;
     } else {
-      hideCard = Boolean(
-        (activePopBase != null && i > activePopBase) ||
-          i > k + 1 ||
-          (i === k + 1 && (mobHideIncoming || t <= 0.002))
-      );
+      const inMobSlice = i >= mobOffset && i < mobOffset + mobCount;
+      if (!inMobSlice) {
+        hideCard = true;
+      } else {
+        const li = i - mobOffset;
+        hideCard = Boolean(
+          (activePopBase != null && li > activePopBase) ||
+            li > k + 1 ||
+            (li === k + 1 && (mobHideIncoming || t <= 0.002))
+        );
+      }
     }
 
     if (hideCard) {
@@ -2164,17 +2384,64 @@ function layoutCardMorph(progress) {
         z = pos === 1 && t > 0.03 ? 22 : Math.max(1, 22 - pos);
       }
       if (y + h > lowestBottom) lowestBottom = y + h;
+    } else if (mobInZoneB) {
+      // Mobile (< 760px) Zone B: smooth 1:1 horizontal glide between Istanbul (0..1) and EuroTour (2)
+      const u = mobZoneBU;
+      const stride = railW + 24;
+      if (i < lastIst) {
+        // Folded Istanbul Обзор tab glides left in exact 1:1 lockstep directly above 1 · Галата
+        const s = tabSlot(i, lastIst, null, railW, true, 0);
+        cardScale = tabRowScale;
+        x = s.x - (u * stride) / cardScale;
+        w = s.w;
+        y = mobTabY;
+        h = tabH;
+        op = dmLerp(1, 0.35, dmSmooth((u - 0.15) / 0.85));
+        foldAmt = 1;
+        isTab = true;
+        isFront = false;
+        z = 6 + i;
+        radius = 12;
+      } else if (i === lastIst) {
+        // Istanbul 1 · Галата front card glides smoothly left
+        x = -u * stride;
+        y = 0;
+        w = railW;
+        h = fullH;
+        op = dmLerp(1, 0.35, dmSmooth((u - 0.15) / 0.85));
+        foldAmt = 0;
+        isTab = false;
+        isFront = u <= 0.5;
+        cardScale = 1;
+        z = 22;
+        radius = 20;
+      } else {
+        // EuroTour Обзор (i === split) glides smoothly in from the right
+        x = dmLerp(stride, 0, u);
+        y = 0;
+        w = railW;
+        h = fullH;
+        op = dmLerp(0.35, 1, dmSmooth(u / 0.65));
+        foldAmt = 0;
+        isTab = false;
+        isFront = u > 0.5;
+        cardScale = 1;
+        z = 24;
+        radius = 20;
+      }
     } else {
       // Mobile (< 760px) bottom-anchored 1:1 card-to-tab morph
+      const li = i - mobOffset;
+      localIdx = li;
       const mobTabR = isDay ? dmLerp(12, 10, dayPopU) : isPopOpen ? 10 : 12;
       const mobTabSideGlide = Boolean(
         (isDay && _dmDayOpenStartC != null && k > _dmDayOpenStartC) ||
           (!isDay && closingBase != null && _dmClosingTargetIdx != null && k > _dmClosingTargetIdx)
       );
-      if (i < k) {
+      if (li < k) {
         const u = dmSmooth(t / 0.90);
-        const s0 = blendedTabSlot(i, k, s0Active, railW, true, 0);
-        const s1 = blendedTabSlot(i, k + 1, s1Active, railW, true, 0);
+        const s0 = blendedTabSlot(li, k, s0Active, railW, true, mobOffset);
+        const s1 = blendedTabSlot(li, k + 1, s1Active, railW, true, mobOffset);
         x = dmLerp(s0.x, s1.x, u);
         w = dmLerp(s0.w, s1.w, u);
         y = mobTabY;
@@ -2182,13 +2449,13 @@ function layoutCardMorph(progress) {
         foldAmt = 1;
         isTab = true;
         cardScale = tabRowScale;
-        z = 6 + i;
+        z = 6 + li;
         radius = mobTabR;
-      } else if (i === k) {
+      } else if (li === k) {
         if (mobTabSideGlide) {
           // Subsequent right-side tabs glide cleanly in/off right at tab height without flashing full cards
           const ge = dmSmooth(t);
-          const sEnd = blendedTabSlot(k, k + 1, s1Active, railW, true, 0);
+          const sEnd = blendedTabSlot(k, k + 1, s1Active, railW, true, mobOffset);
           x = dmLerp(railW + 14, sEnd.x, ge);
           w = sEnd.w;
           y = mobTabY;
@@ -2217,7 +2484,7 @@ function layoutCardMorph(progress) {
           const fh = s;
           const fx = dmSmooth(t / 0.92);
           const fy = dmSmooth((t - 0.06) / 0.94);
-          const sEnd = blendedTabSlot(k, k + 1, s1Active, railW, true, 0);
+          const sEnd = blendedTabSlot(k, k + 1, s1Active, railW, true, mobOffset);
           x = dmLerp(0, sEnd.x, fx);
           w = dmLerp(railW, sEnd.w, fx);
           y = dmLerp(-mobBarShift, mobTabY, fy);
@@ -2610,16 +2877,21 @@ function animateCardP(
   if (!ensureCardMorphReady()) return;
   const isDay = Boolean(S.DAY || S.LEGM);
   const closingBase = !isDay ? _dmClosingDayBase : null;
+  const isMobPop = !WIDE() && !isDay && (_dmPopBase != null || _dmClosingPopBase != null);
   let minP = 0;
   let maxP = _dmCards.length - 1;
-  if (WIDE() && (isDay || closingBase != null)) {
+  if (isDay || closingBase != null) {
     const dayTrip = (isDay ? _dmDayTripId : _dmClosingDayTripId) || curTripId();
     const dayOff = _dmUnified && dayTrip === 'eurotour' ? _dmSplit : 0;
     const dayCnt = _dmUnified ? (dayTrip === 'eurotour' ? _dmCards.length - _dmSplit : _dmSplit) : _dmCards.length;
     minP = dayOff;
     maxP = dayOff + dayCnt;
-  } else if (isDay || closingBase != null || _dmPopBase != null || _dmClosingPopBase != null) {
-    maxP = _dmCards.length;
+  } else if (isMobPop) {
+    const popTrip = _dmPopTripId || curTripId();
+    const popOff = _dmUnified && popTrip === 'eurotour' ? _dmSplit : 0;
+    const popCnt = _dmUnified ? (popTrip === 'eurotour' ? _dmCards.length - _dmSplit : _dmSplit) : _dmCards.length;
+    minP = popOff;
+    maxP = popOff + popCnt;
   }
   const clampedTarget = dmClamp(targetP, minP, maxP);
   _dmTargetP = clampedTarget;
@@ -2637,8 +2909,9 @@ function animateCardP(
       _dmClosingDayTripId = '';
       _dmClosingDayFrontH = 0;
     }
-    if (_dmClosingPopBase != null && !_dmWasPopOpen && clampedTarget <= _dmClosingPopBase) {
+    if (_dmClosingPopBase != null && !_dmWasPopOpen && clampedTarget <= minP + _dmClosingPopBase) {
       _dmClosingPopBase = null;
+      _dmPopTripId = '';
     }
     if (!deferLayout) syncMobileLayoutVars();
     if (onDone) onDone();
@@ -2662,8 +2935,9 @@ function animateCardP(
         _dmClosingDayTripId = '';
         _dmClosingDayFrontH = 0;
       }
-      if (_dmClosingPopBase != null && !_dmWasPopOpen && clampedTarget <= _dmClosingPopBase) {
+      if (_dmClosingPopBase != null && !_dmWasPopOpen && clampedTarget <= minP + _dmClosingPopBase) {
         _dmClosingPopBase = null;
+        _dmPopTripId = '';
       }
       layoutCardMorph(clampedTarget);
       if (!deferLayout) syncMobileLayoutVars();
@@ -2704,15 +2978,19 @@ function syncMobileLayoutVars(opts = {}) {
   const isPopOpen = Boolean(
     document.body.classList.contains('pop-open') && popEl && popEl.classList.contains('on')
   );
-  const n = _dmCards.length;
-  const targetC = Math.max(0, Math.min(S.cur || 0, Math.max(0, n - 1)));
+  const tripId = curTripId();
+  const offset = tripBaseOffset(tripId);
+  const count = activeTripCardCount(tripId);
+  const targetC = Math.max(0, Math.min(S.cur || 0, Math.max(0, count - 1)));
+  const unifiedIdx = offset + targetC;
 
   let dockH = 0;
   if (!isPopOpen) {
     if (isDay) {
       dockH = MM_TAB_VISIBLE_H;
     } else {
-      const hasTabs = targetC > 0 || _dmTargetP > 0.01;
+      const localTargetP = _dmTargetP - offset;
+      const hasTabs = targetC > 0 || (localTargetP > 0.01 && localTargetP < count);
       dockH = hasTabs ? MM_TAB_VISIBLE_H : 0;
     }
   }
@@ -2721,8 +2999,8 @@ function syncMobileLayoutVars(opts = {}) {
   if (isDay) {
     if (_dmDayFullH > 80) frontH = _dmDayFullH;
     else if (_dmDayFrontH > 80) frontH = _dmDayFrontH;
-  } else if (_dmFullH[targetC] > 80) {
-    frontH = _dmFullH[targetC];
+  } else if (_dmFullH[unifiedIdx] > 80) {
+    frontH = _dmFullH[unifiedIdx];
   }
 
   const changed = dockH !== _lastMobDockH || (frontH > 0 && frontH !== _lastMobFrontH);
@@ -2762,6 +3040,7 @@ export function syncViewportCardsMode(crossed = false) {
     _dmBarMode = '';
     _dmPopBase = null;
     _dmClosingPopBase = null;
+    _dmPopTripId = '';
     _dmWasPopOpen = false;
     ensureCardMorphReady(true);
     const tid = curTripId();
@@ -2807,11 +3086,12 @@ export function syncViewportCardsMode(crossed = false) {
           popEl.classList.contains('on')
       );
       if (isPopOpen) {
-        const baseC = Math.max(0, Math.min(S.cur || 0, Math.max(0, _dmCards.length - 1)));
+        const baseC = Math.max(0, Math.min(S.cur || 0, Math.max(0, activeTripCardCount(tid) - 1)));
         _dmPopBase = baseC;
+        _dmPopTripId = tid;
         _dmWasPopOpen = true;
         _dmLastPopH = readMobilePopH();
-        animateCardP(baseC + 1, { instant: true });
+        animateCardP(tripBaseOffset(tid) + baseC + 1, { instant: true });
       } else {
         animateCardP(unifiedPFor(tid, S.cur || 0), { instant: true });
       }
@@ -2829,7 +3109,7 @@ export function syncCardStack(opts = {}) {
   if (dock && !dock.hidden) dock.hidden = true;
 
   const isWide = WIDE();
-  const wantUnified = isUnifiedDesk();
+  const wantUnified = isUnifiedRail();
   const tripId = curTripId();
   const isDayOrLeg = Boolean(S.DAY || S.LEGM);
   const popEl = !isWide ? $('#pop') : null;
@@ -2848,10 +3128,14 @@ export function syncCardStack(opts = {}) {
   const tripChanged = modeChanged || (!wantUnified && _dmTripId !== tripId);
 
   if (wantUnified && !modeChanged && _dmTripId !== tripId) {
-    // Unified desktop rail already holds both trips — just sync active trip & .cur without resetting!
+    // Unified rail already holds both trips — sync active trip, clear #topGhost & .cur with zero reset!
     _dmTripId = tripId;
     _dmTopPreviewTrip = '';
     resetTopDockTransform({ restorePreview: false });
+    _dmPopBase = null;
+    _dmClosingPopBase = null;
+    _dmPopTripId = '';
+    _dmWasPopOpen = false;
     if (isDayOrLeg) {
       _dmDayBase = activeDayBaseIdx();
       _dmDayTripId = tripId;
@@ -2895,6 +3179,7 @@ export function syncCardStack(opts = {}) {
     _dmClosingDayFrontH = 0;
     _dmPopBase = null;
     _dmClosingPopBase = null;
+    _dmPopTripId = '';
     _dmWasPopOpen = false;
     _dmBarMode = '';
     ensureCardMorphReady(true, tripId);
@@ -2921,6 +3206,7 @@ export function syncCardStack(opts = {}) {
     _dmWasPopOpen = false;
     _dmPopBase = null;
     _dmClosingPopBase = null;
+    _dmPopTripId = '';
     if (!_dmAnimRaf && !_dmWheelRaf && !_dmDragActive) layoutCardMorph(_dmP);
     syncMobileLayoutVars(opts);
     return;
@@ -2936,6 +3222,7 @@ export function syncCardStack(opts = {}) {
   if (isDayOrLeg) {
     _dmPopBase = null;
     _dmClosingPopBase = null;
+    _dmPopTripId = '';
     clearPopGlide();
     if (isPopOpen && (Boolean(opts && opts.fromPopOpen) || !wasPopOpen || _dmDayPopTargetMix < 0.5)) {
       animateDayPopMorph({
@@ -2973,11 +3260,14 @@ export function syncCardStack(opts = {}) {
   }
 
   // Mobile Base/Overview 2-layer stack when #pop opens / swaps / closes
+  const tripOff = tripBaseOffset(tripId);
+  const tripCnt = activeTripCardCount(tripId);
   if (isPopOpen && !wasPopOpen) {
-    const baseC = Math.max(0, Math.min(S.cur || 0, Math.max(0, _dmCards.length - 1)));
+    const baseC = Math.max(0, Math.min(S.cur || 0, Math.max(0, tripCnt - 1)));
     _dmPopBase = baseC;
+    _dmPopTripId = tripId;
     _dmClosingPopBase = null;
-    animateCardP(baseC + 1, { instant: RM(), durMs: 380, ease: dmEaseOutQuart });
+    animateCardP(tripOff + baseC + 1, { instant: RM(), durMs: 380, ease: dmEaseOutQuart });
     syncMobileLayoutVars(opts);
     return;
   }
@@ -2991,16 +3281,17 @@ export function syncCardStack(opts = {}) {
   }
   if (!isPopOpen && wasPopOpen) {
     const prevPopBase =
-      _dmPopBase != null ? _dmPopBase : Math.max(0, Math.min(S.cur || 0, Math.max(0, _dmCards.length - 1)));
+      _dmPopBase != null ? _dmPopBase : Math.max(0, Math.min(S.cur || 0, Math.max(0, tripCnt - 1)));
     _dmPopBase = null;
     _dmClosingPopBase = prevPopBase;
-    const landC = Math.max(0, Math.min(S.cur || 0, Math.max(0, _dmCards.length - 1)));
-    animateCardP(landC, {
+    const landC = Math.max(0, Math.min(S.cur || 0, Math.max(0, tripCnt - 1)));
+    animateCardP(tripOff + landC, {
       instant: RM() || !(opts && opts.fromPopClose),
       durMs: 360,
       ease: dmEaseOutQuart,
       onDone: () => {
         _dmClosingPopBase = null;
+        _dmPopTripId = '';
         layoutCardMorph(_dmP);
         syncMobileLayoutVars();
       }
@@ -3148,7 +3439,7 @@ export function scrollRailToTrip(tripId, { smooth = true, targetC = 0 } = {}) {
   syncActiveOffId();
   syncInlineBar();
   const useSmooth = !!smooth && !RM();
-  const wantUnified = isUnifiedDesk();
+  const wantUnified = isUnifiedRail();
   const tripChanged = !wantUnified && _dmTripId !== tripId;
   const localC = typeof targetC === 'number' && Number.isFinite(targetC) ? Math.max(0, targetC) : 0;
   ensureCardMorphReady(tripChanged, tripId);
@@ -3180,6 +3471,7 @@ export function resetCardsScroll() {
   _dmClosingDayFrontH = 0;
   _dmPopBase = null;
   _dmClosingPopBase = null;
+  _dmPopTripId = '';
   _dmWasPopOpen = false;
   resetTopDockTransform({ restorePreview: false });
   _dmTopPreviewTrip = '';
@@ -3457,6 +3749,7 @@ function runDayOrLegClose({ targetIdx, prevDayBase, prevDayTrip, prevFrontH, ani
   _dmClosingDayFrontH = prevFrontH;
   _dmPopBase = null;
   _dmClosingPopBase = null;
+  _dmPopTripId = '';
   _dmWasPopOpen = false;
   if (S.POPLL) hidePop({ instant: true });
   const runInstant = !anim || RM();
@@ -3566,6 +3859,7 @@ export function selectDay(k, anim = true) {
   _dmClosingDayFrontH = 0;
   _dmPopBase = null;
   _dmClosingPopBase = null;
+  _dmPopTripId = '';
   _dmWasPopOpen = false;
   _dmDayBase = activeBaseC;
   _dmDayTripId = tid;
@@ -3664,6 +3958,7 @@ export function openLeg(i, anim = true, fromDay = true) {
     _dmClosingDayFrontH = 0;
     _dmPopBase = null;
     _dmClosingPopBase = null;
+    _dmPopTripId = '';
     _dmWasPopOpen = false;
     _dmDayBase = activeBaseC;
     _dmDayTripId = tid;
@@ -3877,6 +4172,10 @@ export function goSeq(n) {
     if (nextTrip && _railTripHandler) {
       const nextId = nextTrip.id;
       _dayBrowseBridge = nextId;
+      if (!WIDE() && isUnifiedRail()) {
+        morphToTripCard(nextId, 0, { anim: true, minDurMs: 440, preserveBridge: true });
+        return true;
+      }
       Promise.resolve(_railTripHandler(nextId, { fromRail: false, anim: true, userInitiated: true })).then(() => {
         if (!S.DAY && !S.LEGM && S.cur === 0 && curTripId() === nextId) {
           _dayBrowseBridge = nextId;
@@ -4183,6 +4482,7 @@ export function buildOverviewCards() {
     _dmDayFrontH = 0;
     _dmPopBase = null;
     _dmClosingPopBase = null;
+    _dmPopTripId = '';
     _dmWasPopOpen = false;
     _dmTopH = 0;
     _dmTopPreviewTrip = '';
@@ -4278,26 +4578,16 @@ function runWheelChase(now) {
 
 function stepMobileTrackpadCard(dir) {
   _dayBrowseBridge = null;
-  const curTarget = Math.round(_dmTargetP);
-  const maxIdx = Array.isArray(D.B) ? D.B.length : 0;
-  if (dir > 0) {
-    if (curTarget < maxIdx) {
-      morphToCard(Math.min(maxIdx, curTarget + 1), { anim: true });
-      return;
-    }
-    if (isSingleBase() && curTripId() === 'istanbul' && hasUnifiedRail() && _railTripHandler && !_railSwitchBusy) {
-      cancelAllMorphInput({ clearCoast: true });
-      triggerRailTripSwitch('eurotour', { targetC: 0, anim: true });
-    }
-  } else if (dir < 0) {
-    if (curTarget > 0) {
-      morphToCard(Math.max(0, curTarget - 1), { anim: true });
-      return;
-    }
-    if (curTripId() === 'eurotour' && hasUnifiedRail() && _railTripHandler && !_railSwitchBusy) {
-      cancelAllMorphInput({ clearCoast: true });
-      triggerRailTripSwitch('istanbul', { targetC: 1, anim: true });
-    }
+  if (!ensureCardMorphReady()) return;
+  const curP = Math.round(_dmTargetP);
+  const maxP = Math.max(0, _dmCards.length - 1);
+  const nextP = dmClamp(curP + dir, 0, maxP);
+  if (nextP === curP) return;
+  const { tripId, c } = decodeUnifiedP(nextP);
+  if (tripId !== curTripId()) {
+    morphToTripCard(tripId, c, { anim: true, minDurMs: 420 });
+  } else {
+    morphToCard(c, { anim: true });
   }
 }
 
@@ -4565,8 +4855,8 @@ export function initCards() {
       !e.target.closest('button,[data-go],[data-lg],[data-day],[data-dsh],[data-sh],[data-guide],[data-ov-ctry],#offb,[data-off-trip],.elv,a')
     ) {
       if (clickedTrip && clickedTrip !== curTripId()) {
-        if (isUnifiedDesk()) {
-          morphToTripCard(clickedTrip, clickedC, { anim: true, minDurMs: 560 });
+        if (isUnifiedRail()) {
+          morphToTripCard(clickedTrip, clickedC, { anim: true, minDurMs: WIDE() ? 560 : 420 });
         } else {
           await ensureTrip(true);
           focus(clickedC, true, false);
@@ -4585,7 +4875,9 @@ export function initCards() {
     }
     if (ovc && ovcCc) {
       const switched = !!(clickedTrip && clickedTrip !== curTripId());
-      await ensureTrip(true, { keepUnifiedP: isUnifiedDesk() });
+      if (switched) {
+        await ensureTrip(true, { keepUnifiedP: isUnifiedRail() });
+      }
       selectOverviewCountry(ovcCc);
       if (switched) {
         scrollRailToTrip(clickedTrip || curTripId(), { smooth: true });
@@ -4601,7 +4893,9 @@ export function initCards() {
     }
     if (dy) {
       if (dyKey) {
-        await ensureTrip(true);
+        if (clickedTrip && clickedTrip !== curTripId()) {
+          await ensureTrip(true);
+        }
         selectDay(dyKey);
       }
       return;
@@ -4615,7 +4909,9 @@ export function initCards() {
       return;
     }
     if (lg) {
-      await ensureTrip(true);
+      if (clickedTrip && clickedTrip !== curTripId()) {
+        await ensureTrip(true);
+      }
       openLeg(lgVal);
       return;
     }
@@ -4633,12 +4929,16 @@ export function initCards() {
       return;
     }
     if (gd) {
-      await ensureTrip(false);
+      if (clickedTrip && clickedTrip !== curTripId()) {
+        await ensureTrip(false);
+      }
       openGuide(gdTab, { originEl: gd });
       return;
     }
     if (sh) {
-      await ensureTrip(false, { targetC: clickedC != null ? clickedC : 0 });
+      if (clickedTrip && clickedTrip !== curTripId()) {
+        await ensureTrip(false, { targetC: clickedC != null ? clickedC : 0 });
+      }
       S.SLEG = shLeg ? 1 : shIdx > 0 ? 2 : 0;
       openSheet(shIdx, shTab, null, { originEl: sh });
     }
@@ -4652,7 +4952,6 @@ export function initCards() {
   let dragStartP = 0;
   let dragLastPos = 0;
   let dragDir = 0;
-  let dragOverpull = 0;
   let touchActive = false;
   let touchInElv = false;
   let touchLock = '';
@@ -4678,7 +4977,6 @@ export function initCards() {
       touchLock = '';
       bridgeCommitted = false;
       dragDir = 0;
-      dragOverpull = 0;
       x0 = e.touches[0].clientX;
       y0 = e.touches[0].clientY;
     },
@@ -4765,7 +5063,6 @@ export function initCards() {
         dragAnchorX = curX;
         dragLastPos = curX;
         dragDir = dx < 0 ? 1 : -1;
-        dragOverpull = 0;
       }
       const step = curX - dragLastPos;
       if (Math.abs(step) >= 1.5) {
@@ -4774,7 +5071,6 @@ export function initCards() {
       }
       const maxP = Math.max(0, _dmCards.length - 1);
       const rawP = dragStartP - (curX - dragAnchorX) / DM_MOB_DRAG_PX;
-      dragOverpull = rawP > maxP ? rawP - maxP : rawP < 0 ? rawP : 0;
       _dmDragPendingP = dmClamp(rawP, 0, maxP);
       scheduleDragLayout();
     },
@@ -4790,17 +5086,6 @@ export function initCards() {
     }
     _dmDragActive = false;
     _dmSuppressClickUntil = performance.now() + 340;
-
-    if (!WIDE() && hasUnifiedRail() && _railTripHandler && !_railSwitchBusy) {
-      if (dragOverpull > 0.22 && curTripId() === 'istanbul') {
-        triggerRailTripSwitch('eurotour', { targetC: 0, anim: true });
-        return true;
-      }
-      if (dragOverpull < -0.22 && curTripId() === 'eurotour') {
-        triggerRailTripSwitch('istanbul', { targetC: 1, anim: true });
-        return true;
-      }
-    }
 
     const maxP = Math.max(0, _dmCards.length - 1);
     const dir = dragDir || (_dmP >= dragStartP ? 1 : -1);

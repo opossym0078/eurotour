@@ -337,7 +337,7 @@ export async function switchTrip(tripId, opts = {}) {
   setActiveTripState(trip, S.TRIPS);
   setCtry(trip.cc || 'fr');
   renderTripHeader(trip);
-  if (!fromRail && dir) animateTopSlide(dir);
+  if (!fromRail && !(inRailOverview && !WIDE()) && dir) animateTopSlide(dir);
 
   if (!applyCachedTripCore(trip.id)) {
     try {
@@ -555,6 +555,7 @@ function initInteractions() {
       e => {
         const el = e.target.closest('.btn,.dtc,.x,.tabs button,.pl');
         if (!el || el.disabled || el.id === 'themeBtn' || el.dataset.ib === 'theme') return;
+        if (!WIDE() && el.matches('[data-sh],[data-dsh],[data-guide]') && el.closest('#cards')) return;
         const r = el.getBoundingClientRect();
         const s = Math.hypot(r.width, r.height) * 2;
         const sp = document.createElement('span');
@@ -573,7 +574,7 @@ function initInteractions() {
         const rm = () => sp.remove();
         sp.addEventListener('animationend', rm, { once: true });
         sp.addEventListener('animationcancel', rm, { once: true });
-        setTimeout(rm, 600);
+        setTimeout(rm, 960);
       },
       { passive: true }
     );
@@ -622,9 +623,7 @@ function initInteractions() {
         if (nextIdx !== idx) {
           const target = S.CARD[nextIdx];
           if (target.tripId && target.tripId !== curTid) {
-            if (WIDE()) {
-              morphToTripCard(target.tripId, target.c, { anim: true, minDurMs: 560 });
-            } else {
+            if (!morphToTripCard(target.tripId, target.c, { anim: true, minDurMs: WIDE() ? 560 : 420 })) {
               switchTrip(target.tripId, {
                 fromRail: true,
                 skipRender: true,

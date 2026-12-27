@@ -124,6 +124,9 @@ let _sheetSlideTimer = null;
 let _sheetSlideEl = null;
 let _sheetSlideOnEnd = null;
 let _sheetSlideOnDone = null;
+let _sheetOpenRaf = 0;
+let _sheetOpenRaf2 = 0;
+let _plFoldDelayTimer = null;
 let _pendingSheetFlush = null;
 let _activePlaceCardEl = null;
 let _shStaggerEls = [];
@@ -141,7 +144,6 @@ let _dayDockHideTimer = null;
 const DAY_DOCK_ROW_H = 46;
 const DAY_DOCK_GAP = 8;
 const DAY_DOCK_H = DAY_DOCK_ROW_H + DAY_DOCK_GAP;
-const DAY_PIN_H = 58;
 let _pendingOpenCtry = null;
 let _sheetLandTimer = null;
 let _shStaggerScroll0 = 0;
@@ -236,13 +238,21 @@ function staggerSheetContent(sbd, { mode = 'tab', scrollTop = null } = {}) {
 
   const isOpen = mode === 'open';
   const isFilter = mode === 'filter';
+  const isMobOpen = isOpen && !WIDE();
   const initScroll = scrollTop != null ? scrollTop : isOpen ? 0 : sbd.scrollTop;
   _shStaggerScroll0 = initScroll;
 
   const targets = [];
+  const maxTargets = isMobOpen ? 8 : SH_STAGGER_MAX;
   if (isOpen && initScroll <= 0) {
     // Fast initial-open path: zero getBoundingClientRect() / zero sync layout reflow before Frame 1
-    const maxOpen = !S.SGUIDE && S.stab === 'pl' ? 10 : !S.SGUIDE && S.stab === 'days' ? 12 : 16;
+    const maxOpen = isMobOpen
+      ? 8
+      : !S.SGUIDE && S.stab === 'pl'
+        ? 10
+        : !S.SGUIDE && S.stab === 'days'
+          ? 12
+          : 16;
     for (let i = 0; i < cands.length && targets.length < maxOpen; i++) {
       const el = cands[i];
       if (!el || el.hidden) continue;
@@ -251,9 +261,7 @@ function staggerSheetContent(sbd, { mode = 'tab', scrollTop = null } = {}) {
   } else {
     // Batch read — capture visible viewport items in exact top-to-bottom order
     const sbdRect = sbd.getBoundingClientRect();
-    const topEdge =
-      sbdRect.top +
-      (_dayDockActive ? _dayDockH : sbd.classList.contains('has-day-pinned') ? DAY_PIN_H : 0);
+    const topEdge = sbdRect.top + (_dayDockActive ? _dayDockH : 0);
     const viewH = sbdRect.height || sbd.clientHeight || window.innerHeight || 720;
     const bottomEdge = sbdRect.top + viewH + 24;
 
@@ -268,20 +276,20 @@ function staggerSheetContent(sbd, { mode = 'tab', scrollTop = null } = {}) {
         continue;
       }
       targets.push(el);
-      if (targets.length >= SH_STAGGER_MAX) break;
+      if (targets.length >= maxTargets) break;
     }
 
     if (!targets.length) {
-      for (let i = 0; i < cands.length && targets.length < SH_STAGGER_MAX; i++) {
+      for (let i = 0; i < cands.length && targets.length < maxTargets; i++) {
         if (cands[i] && !cands[i].hidden) targets.push(cands[i]);
       }
     }
   }
   if (!targets.length) return;
 
-  const baseDelay = isOpen ? 85 : isFilter ? 0 : 20;
-  const rawStep = isOpen ? 28 : isFilter ? 32 : 26;
-  const maxDelay = isOpen ? 520 : isFilter ? 520 : 480;
+  const baseDelay = isMobOpen ? 45 : isOpen ? 85 : isFilter ? 0 : 20;
+  const rawStep = isMobOpen ? 24 : isOpen ? 28 : isFilter ? 32 : 26;
+  const maxDelay = isMobOpen ? 215 : isOpen ? 520 : isFilter ? 520 : 480;
   const step =
     targets.length > 1
       ? Math.min(rawStep, Math.max(14, Math.floor((maxDelay - baseDelay) / (targets.length - 1))))
@@ -305,7 +313,8 @@ function staggerSheetContent(sbd, { mode = 'tab', scrollTop = null } = {}) {
     }
     _shStaggerEls = applied;
     if (applied.length) {
-      _shStaggerTimer = setTimeout(clearSheetStagger, lastDelay + 380 + 80);
+      const animDur = isMobOpen ? 280 : 360;
+      _shStaggerTimer = setTimeout(clearSheetStagger, lastDelay + animDur + 80);
     }
   };
 
@@ -323,6 +332,11 @@ function staggerSheetContent(sbd, { mode = 'tab', scrollTop = null } = {}) {
   }
 }
 
+function getMultiDayDock() {
+  const sheet = $('#sheet');
+  return sheet ? sheet.querySelector(':scope > .sd-ext-dock.is-multi-dock') : null;
+}
+
 function clearDayDock(sbd = $('#sbody')) {
   if (_dayDockRaf) {
     cancelAnimationFrame(_dayDockRaf);
@@ -338,20 +352,20 @@ function clearDayDock(sbd = $('#sbody')) {
   _dayDockEntries = [];
   _dayDockPassedCnt = 0;
   _dayDockH = 0;
+  document.querySelectorAll('#sheet > .sd-ext-dock').forEach(el => el.remove());
   if (sbd && sbd.isConnected) {
-    sbd.classList.remove('has-day-dock', 'has-day-pinned');
+    sbd.classList.remove('has-day-dock', 'has-day-pinned', 'is-today');
     sbd.style.removeProperty('--sd-dock-h');
     sbd.style.removeProperty('--sd-ref-tail');
-    const dock = sbd.querySelector(':scope > .sd-passed-dock');
-    if (dock) {
-      dock.hidden = true;
-      const dockIn = dock.querySelector(':scope > .sd-passed-dock-in');
-      if (dockIn) {
-        dockIn.classList.remove('is-leaving');
-        dockIn.textContent = '';
-      }
-    }
   }
+}
+
+function mountDayPinDock(sbd, pinnedHtml, { isToday = false } = {}) {
+  clearDayDock(sbd);
+  if (!sbd || !sbd.isConnected || !pinnedHtml) return;
+  sbd.insertAdjacentHTML('beforebegin', `<div class="sd-ext-dock is-day-pin">${pinnedHtml}</div>`);
+  sbd.classList.add('has-day-pinned');
+  if (isToday) sbd.classList.add('is-today');
 }
 
 function refreshDayDockMetrics(sbd, { syncNow = false } = {}) {
@@ -416,9 +430,9 @@ function refreshDayDockMetrics(sbd, { syncNow = false } = {}) {
 }
 
 function renderDayDock(sbd, nextCnt, { instant = false, forceRender = false } = {}) {
-  const dock = sbd.querySelector(':scope > .sd-passed-dock');
+  const dock = getMultiDayDock();
   if (!dock) return;
-  const dockIn = dock.querySelector(':scope > .sd-passed-dock-in');
+  const dockIn = dock.querySelector(':scope > .sd-ext-dock-in');
   if (!dockIn) return;
 
   if (!forceRender && nextCnt === _dayDockPassedCnt) return;
@@ -528,11 +542,13 @@ function scheduleDayDockUpdate(sbd) {
   });
 }
 
-function initDayDock(sbd, totalDays, { deferMetrics = false } = {}) {
+function initDayDock(sbd, totalDays, { deferMetrics = false, ariaLabel = 'Предыдущие дни' } = {}) {
   clearDayDock(sbd);
   if (!sbd || !sbd.isConnected || totalDays < 2) return;
-  const dock = sbd.querySelector(':scope > .sd-passed-dock');
-  if (!dock) return;
+  sbd.insertAdjacentHTML(
+    'beforebegin',
+    `<div class="sd-ext-dock is-multi-dock" aria-label="${escAttr(ariaLabel)}" hidden><div class="sd-ext-dock-in"></div></div>`
+  );
   _dayDockActive = true;
   _dayDockTotalDays = totalDays;
   sbd.classList.add('has-day-dock');
@@ -565,6 +581,26 @@ function cancelSheetLandTimer() {
   if (_sheetLandTimer) {
     clearTimeout(_sheetLandTimer);
     _sheetLandTimer = null;
+  }
+}
+
+function cancelSheetOpenRaf() {
+  if (_sheetOpenRaf) {
+    cancelAnimationFrame(_sheetOpenRaf);
+    _sheetOpenRaf = 0;
+  }
+  if (_sheetOpenRaf2) {
+    cancelAnimationFrame(_sheetOpenRaf2);
+    _sheetOpenRaf2 = 0;
+  }
+  const sh = $('#sheet');
+  if (sh) sh.classList.remove('sheet-prep');
+}
+
+function cancelPlFoldDelay() {
+  if (_plFoldDelayTimer) {
+    clearTimeout(_plFoldDelayTimer);
+    _plFoldDelayTimer = null;
   }
 }
 
@@ -638,8 +674,8 @@ function onSheetOpenLanded(seq, tripSeq, sheet) {
     finishPostLand();
     return;
   }
-  // Delay 50ms after transitionend so slide landing frame & blur restore paint cleanly first
-  _sheetLandTimer = setTimeout(finishPostLand, 50);
+  // Delay 90ms after transitionend so slide landing & stagger finish 100% before setCtry/streaming
+  _sheetLandTimer = setTimeout(finishPostLand, 90);
 }
 
 function cancelSheetInstantRafs() {
@@ -859,6 +895,7 @@ function collapseSheetToSchedulePill(ctx) {
 }
 
 function handleExternalScheduleCleared() {
+  cancelPlFoldDelay();
   const wasFolding = Boolean(_sheetFoldAnim);
   clearScheduleRowClasses();
   hideMobileSchedulePill();
@@ -871,6 +908,7 @@ export function hasMobileScheduleReturn() {
 }
 
 export function clearMobileScheduleReturn({ restoreBounds = false } = {}) {
+  cancelPlFoldDelay();
   const wasFolding = Boolean(_sheetFoldAnim);
   const dayKey = (_mobileSchReturn && _mobileSchReturn.dayKey) || '';
   _mobileSchReturn = null;
@@ -882,6 +920,7 @@ export function clearMobileScheduleReturn({ restoreBounds = false } = {}) {
 }
 
 export function dismissScheduleFocus() {
+  cancelPlFoldDelay();
   const wasFolding = Boolean(_sheetFoldAnim);
   const hasMob = Boolean(_mobileSchReturn);
   const wasFromPlaces = Boolean(_mobileSchReturn && _mobileSchReturn.fromPlaces);
@@ -976,7 +1015,7 @@ function pickScrollScheduleRow(sbd) {
   if (sbd.scrollTop <= 6) return _schRows[0];
   if (sbd.scrollTop + sbd.clientHeight >= sbd.scrollHeight - 6) return _schRows[_schRows.length - 1];
   const rect = sbd.getBoundingClientRect();
-  const topInset = _dayDockActive ? _dayDockH : sbd.classList.contains('has-day-pinned') ? DAY_PIN_H : 0;
+  const topInset = _dayDockActive ? _dayDockH : 0;
   const focusY = rect.top + topInset + (rect.height - topInset) * 0.34;
   let best = null;
   let bestDist = Infinity;
@@ -1047,6 +1086,8 @@ export function resetSheetCache() {
   _PIDX = null;
   _PIDX_BY_BASE.clear();
   _sDayPartsCache.clear();
+  cancelSheetOpenRaf();
+  cancelPlFoldDelay();
   cancelSheetLandTimer();
   _pendingOpenCtry = null;
   cancelPendingSheetFlush();
@@ -2132,7 +2173,7 @@ function buildDayShellMeta(bi, d, { hideHead = false } = {}) {
     const todayHtml = d.d === TODAY ? '<span class="tdy">сегодня</span>' : '';
     const barRight =
       todayHtml || logPillHtml ? `<div class="sd-bar-r">${todayHtml}${logPillHtml}</div>` : '';
-    pinnedHtml = `<div class="sd-day-pinned"><div class="sdh sdh-day-bar${d.d === TODAY ? ' is-today' : ''}"><div class="sd-wxbar">${wxIco}<div class="sd-wxbar-t">${wxTemp ? `<b>${escH(wxTemp)}</b>` : ''}${wxDesc ? `<small>${escH(wxDesc)}</small>` : ''}</div></div>${barRight}</div></div>`;
+    pinnedHtml = `<div class="sdh sdh-day-bar${d.d === TODAY ? ' is-today' : ''}"><div class="sd-wxbar">${wxIco}<div class="sd-wxbar-t">${wxTemp ? `<b>${escH(wxTemp)}</b>` : ''}${wxDesc ? `<small>${escH(wxDesc)}</small>` : ''}</div></div>${barRight}</div>`;
   } else {
     const subParts = [];
     if (isEuroLast) subParts.push('вылет (BUD)');
@@ -2185,10 +2226,10 @@ function buildDayShellMeta(bi, d, { hideHead = false } = {}) {
   const infoInner = hideHead ? amHtml : amHtml + wxNoteHtml;
   const infoHtml = infoInner ? `<div class="sd-info">${infoInner}</div>` : '';
   const openHtml = hideHead
-    ? `${pinnedHtml}<div class="sd sd-no-hd${d.d === TODAY ? ' today' : ''}" data-d="${d.d}"><div class="sd-bd">${infoHtml}<div class="stl">`
+    ? `<div class="sd sd-no-hd${d.d === TODAY ? ' today' : ''}" data-d="${d.d}"><div class="sd-bd">${infoHtml}<div class="stl">`
     : `<div class="sd${d.d === TODAY ? ' today' : ''}" data-d="${d.d}">${hdHtml}<div class="sd-bd">${infoHtml}<div class="stl">`;
   const tailHtml = `${d.n ? `<div class="sn"><b>Важно</b><span>${lnk(d.n)}</span></div>` : ''}${D.MVD.has(d.d) ? chkIn(b, bi) : ''}${d.tm ? `<div class="tmr">${svgI('moon', '')}<div><b>На завтра</b>${d.tm.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>` : ''}`;
-  return { cacheKey, cached: null, bi, d, nowIdx, cnBySlot, openHtml, tailHtml };
+  return { cacheKey, cached: null, bi, d, nowIdx, cnBySlot, openHtml, tailHtml, pinnedHtml };
 }
 
 function getDayParts(bi, d, opts = {}) {
@@ -2204,7 +2245,14 @@ function getDayParts(bi, d, opts = {}) {
     if (postCn) postCn.forEach(cn => stlParts.push(sConn(cn)));
   });
   const fullHtml = `${meta.openHtml}${stlParts.join('')}</div>${meta.tailHtml}</div></div>`;
-  const parts = { d: d.d, openHtml: meta.openHtml, stlParts, tailHtml: meta.tailHtml, fullHtml };
+  const parts = {
+    d: d.d,
+    openHtml: meta.openHtml,
+    stlParts,
+    tailHtml: meta.tailHtml,
+    pinnedHtml: meta.pinnedHtml || '',
+    fullHtml
+  };
   _sDayPartsCache.set(meta.cacheKey, parts);
   return parts;
 }
@@ -2255,6 +2303,7 @@ function createDayRowStreamer(bi, d, opts = {}, batchSize = 3) {
         }
         return {
           html: `${cp.openHtml}${sliceHtml}</div>${tailNow}</div></div>`,
+          pinnedHtml: cp.pinnedHtml || '',
           more: !st.done
         };
       }
@@ -2296,11 +2345,13 @@ function createDayRowStreamer(bi, d, opts = {}, batchSize = 3) {
           openHtml: meta.openHtml,
           stlParts: st.builtParts,
           tailHtml: meta.tailHtml,
+          pinnedHtml: meta.pinnedHtml || '',
           fullHtml
         });
       }
       return {
         html: `${meta.openHtml}${chunkParts.join('')}</div>${tailNow}</div></div>`,
+        pinnedHtml: meta.pinnedHtml || '',
         more: !st.done
       };
     },
@@ -2408,6 +2459,7 @@ function createDayRowStreamer(bi, d, opts = {}, batchSize = 3) {
           openHtml: meta.openHtml,
           stlParts: st.builtParts,
           tailHtml: meta.tailHtml,
+          pinnedHtml: meta.pinnedHtml || '',
           fullHtml
         });
       }
@@ -3158,6 +3210,7 @@ function renderChecklistHtml() {
 }
 
 export function renderGuide(opts = {}) {
+  cancelPlFoldDelay();
   cancelChecklistAnims();
   cancelPendingSheetFlush();
   clearSheetStagger();
@@ -3214,17 +3267,12 @@ export function renderGuide(opts = {}) {
   } else if (S.GTAB === 'ref') {
     const secs = D.GUIDE_SECS || [];
     wantRefDock = secs.length >= 2;
-    const dockShellHtml = wantRefDock
-      ? '<div class="sd-passed-dock" aria-label="Предыдущие разделы" hidden><div class="sd-passed-dock-in"></div></div>'
-      : '';
-    h =
-      dockShellHtml +
-      secs
-        .map(
-          (g, idx) =>
-            `<div class="sd" data-dock-sec="ref-${idx}"><div class="sdh"><div class="sdd">${svgI(g.ic, '')}</div><div class="sdt"><h4>${g.t}</h4></div></div><div class="sd-bd"><div class="ref-tbl">${g.rows.map(r => `<div class="ref-row"><b>${r[0]}</b><span>${lnk(r[1])}</span></div>`).join('')}</div></div></div>`
-        )
-        .join('');
+    h = secs
+      .map(
+        (g, idx) =>
+          `<div class="sd" data-dock-sec="ref-${idx}"><div class="sdh"><div class="sdd">${svgI(g.ic, '')}</div><div class="sdt"><h4>${g.t}</h4></div></div><div class="sd-bd"><div class="ref-tbl">${g.rows.map(r => `<div class="ref-row"><b>${r[0]}</b><span>${lnk(r[1])}</span></div>`).join('')}</div></div></div>`
+      )
+      .join('');
   } else {
     const isEuro = !S.TRIP || S.TRIP.id === 'eurotour';
     const bkSub = isEuro ? '⏳ включая рестораны и виньетки' : '⏳ рестораны и билеты';
@@ -3298,7 +3346,8 @@ export function renderGuide(opts = {}) {
   }
   if (wantRefDock) {
     initDayDock(sbd, (D.GUIDE_SECS || []).length, {
-      deferMetrics: fromOpen && !RM()
+      deferMetrics: fromOpen && !RM(),
+      ariaLabel: 'Предыдущие разделы'
     });
   }
   if (!fromOpen) sbd.scrollTop = 0;
@@ -3315,12 +3364,15 @@ export async function openGuide(t = 'chk', opts = {}) {
   const sbdInit = $('#sbody');
   if (!wasOpen && sbdInit && sbdInit.scrollTop) sbdInit.scrollTop = 0;
   cancelDeclutter();
+  cancelSheetOpenRaf();
+  cancelPlFoldDelay();
   cancelSheetFoldAnim();
   cancelSheetLandTimer();
   _pendingOpenCtry = null;
   cancelPendingSheetFlush();
   cancelChecklistAnims();
   clearPlacesFilterBar();
+  clearDayDock(sbdInit);
   resetSheetFilters();
   _plFilterCtx = '';
   restoreSheetStrip();
@@ -3351,10 +3403,33 @@ export async function openGuide(t = 'chk', opts = {}) {
       sheet.setAttribute('aria-hidden', 'false');
       return;
     }
-    startSheetSlideAnim(sheet, 480, () => onSheetOpenLanded(seq, tripSeq, sheet));
-    sheet.classList.add('on');
-    document.body.classList.add('sheet-open');
-    sheet.setAttribute('aria-hidden', 'false');
+    if (RM()) {
+      startSheetSlideAnim(sheet, 440, () => onSheetOpenLanded(seq, tripSeq, sheet));
+      sheet.classList.add('on');
+      document.body.classList.add('sheet-open');
+      sheet.setAttribute('aria-hidden', 'false');
+      return;
+    }
+    sheet.classList.add('sheet-prep', 'sheet-anim');
+    _sheetOpenRaf = requestAnimationFrame(() => {
+      _sheetOpenRaf = 0;
+      if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet.isConnected) {
+        sheet.classList.remove('sheet-prep', 'sheet-anim');
+        return;
+      }
+      _sheetOpenRaf2 = requestAnimationFrame(() => {
+        _sheetOpenRaf2 = 0;
+        if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet.isConnected) {
+          sheet.classList.remove('sheet-prep', 'sheet-anim');
+          return;
+        }
+        sheet.classList.remove('sheet-prep');
+        startSheetSlideAnim(sheet, 440, () => onSheetOpenLanded(seq, tripSeq, sheet));
+        sheet.classList.add('on');
+        document.body.classList.add('sheet-open');
+        sheet.setAttribute('aria-hidden', 'false');
+      });
+    });
   };
 
   if (!D.guideLoaded) {
@@ -3384,6 +3459,7 @@ export async function openGuide(t = 'chk', opts = {}) {
 export function renderTab(opts = {}) {
   const b = D.B[S.sb];
   if (!b) return;
+  cancelPlFoldDelay();
   cancelPendingSheetFlush();
   clearSheetStagger();
   const fromOpen = Boolean(opts && opts.fromOpen);
@@ -3413,6 +3489,7 @@ export function renderTab(opts = {}) {
   let deferredSetup = null;
   let wantMultiDayDock = false;
   let wantDayPinned = false;
+  let dayPinnedHtml = '';
   const canStream = fromOpen && !RM() && restoreScroll == null;
 
   if (S.stab === 'pl') {
@@ -3456,6 +3533,7 @@ export function renderTab(opts = {}) {
         if (canStream && ((dd.r && dd.r.length > 6) || bkStreamer.hasAny)) {
           const dayStreamer = createDayRowStreamer(bi, dd, { hideHead: true }, 4);
           const initChunk = dayStreamer.renderInitial(6);
+          dayPinnedHtml = initChunk.pinnedHtml || '';
           h = initChunk.html;
           let dayDone = !initChunk.more;
           let bkDone = !bkStreamer.hasAny;
@@ -3502,7 +3580,9 @@ export function renderTab(opts = {}) {
             };
           }
         } else {
-          h = sDay(bi, dd, { hideHead: true }) + bkBlock([S.SDAY]);
+          const dayParts = getDayParts(bi, dd, { hideHead: true });
+          dayPinnedHtml = dayParts.pinnedHtml || '';
+          h = dayParts.fullHtml + bkBlock([S.SDAY]);
         }
       } else {
         h += bkBlock([S.SDAY]);
@@ -3510,16 +3590,13 @@ export function renderTab(opts = {}) {
     } else {
       const days = b.days;
       wantMultiDayDock = days.length >= 2;
-      const dockShellHtml = wantMultiDayDock
-        ? '<div class="sd-passed-dock" aria-label="Предыдущие дни" hidden><div class="sd-passed-dock-in"></div></div>'
-        : '';
       const todayIdx = days.findIndex(d => d.d === TODAY);
       const allDayKeys = days.map(d => d.d);
       const srcHtml = srcLinks(bi);
       if (canStream && days.length > 0 && todayIdx <= 0) {
         const day0Streamer = createDayRowStreamer(bi, days[0], {}, 4);
         const day0Init = day0Streamer.renderInitial(6);
-        h = dockShellHtml + day0Init.html;
+        h = day0Init.html;
         const streamers = [];
         if (day0Init.more) streamers.push(day0Streamer);
         for (let di = 1; di < days.length; di++) {
@@ -3589,12 +3666,10 @@ export function renderTab(opts = {}) {
         }
       } else if (canStream && days.length > 0 && todayIdx > 0) {
         const syncEndIdx = Math.min(days.length - 1, todayIdx);
-        h =
-          dockShellHtml +
-          days
-            .slice(0, syncEndIdx + 1)
-            .map(d => sDay(bi, d))
-            .join('');
+        h = days
+          .slice(0, syncEndIdx + 1)
+          .map(d => sDay(bi, d))
+          .join('');
         const restDays = days.slice(syncEndIdx + 1);
         const streamers = restDays.map(d => createDayRowStreamer(bi, d, {}, 4));
         const bkStreamer = createBkRowStreamer(allDayKeys, 2);
@@ -3660,7 +3735,7 @@ export function renderTab(opts = {}) {
           };
         }
       } else {
-        h = dockShellHtml + days.map(d => sDay(bi, d)).join('') + bkBlock(allDayKeys) + srcHtml;
+        h = days.map(d => sDay(bi, d)).join('') + bkBlock(allDayKeys) + srcHtml;
       }
     }
   } else {
@@ -3821,8 +3896,9 @@ export function renderTab(opts = {}) {
     initDayDock(sbd, b.days.length, {
       deferMetrics: fromOpen && !RM() && restoreScroll == null && !needTodayScroll
     });
+  } else if (wantDayPinned && dayPinnedHtml) {
+    mountDayPinDock(sbd, dayPinnedHtml, { isToday: S.SDAY === TODAY });
   }
-  sbd.classList.toggle('has-day-pinned', wantDayPinned);
   let todayTop = -1;
   if (needTodayScroll) {
     todayTop = todayEl.offsetTop;
@@ -3914,12 +3990,15 @@ export async function openSheet(i, tab, dk, opts = {}) {
   const sbdInit = $('#sbody');
   if (!wasOpen && sbdInit && sbdInit.scrollTop) sbdInit.scrollTop = 0;
   cancelDeclutter();
+  cancelSheetOpenRaf();
+  cancelPlFoldDelay();
   cancelSheetFoldAnim();
   cancelSheetLandTimer();
   _pendingOpenCtry = null;
   cancelPendingSheetFlush();
   cancelChecklistAnims();
   clearPlacesFilterBar();
+  clearDayDock(sbdInit);
   clearTimeout(_sheetPopTimer);
   _sheetPopTimer = null;
   if (keepFilter) {
@@ -3994,10 +4073,33 @@ export async function openSheet(i, tab, dk, opts = {}) {
       sheet.setAttribute('aria-hidden', 'false');
       return;
     }
-    startSheetSlideAnim(sheet, 480, () => onSheetOpenLanded(seq, tripSeq, sheet));
-    sheet.classList.add('on');
-    document.body.classList.add('sheet-open');
-    sheet.setAttribute('aria-hidden', 'false');
+    if (RM()) {
+      startSheetSlideAnim(sheet, 440, () => onSheetOpenLanded(seq, tripSeq, sheet));
+      sheet.classList.add('on');
+      document.body.classList.add('sheet-open');
+      sheet.setAttribute('aria-hidden', 'false');
+      return;
+    }
+    sheet.classList.add('sheet-prep', 'sheet-anim');
+    _sheetOpenRaf = requestAnimationFrame(() => {
+      _sheetOpenRaf = 0;
+      if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet.isConnected) {
+        sheet.classList.remove('sheet-prep', 'sheet-anim');
+        return;
+      }
+      _sheetOpenRaf2 = requestAnimationFrame(() => {
+        _sheetOpenRaf2 = 0;
+        if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet.isConnected) {
+          sheet.classList.remove('sheet-prep', 'sheet-anim');
+          return;
+        }
+        sheet.classList.remove('sheet-prep');
+        startSheetSlideAnim(sheet, 440, () => onSheetOpenLanded(seq, tripSeq, sheet));
+        sheet.classList.add('on');
+        document.body.classList.add('sheet-open');
+        sheet.setAttribute('aria-hidden', 'false');
+      });
+    });
   };
 
   if (!D.placesExtraLoaded || !D.guideLoaded || !D.viewpointsLoaded) {
@@ -4029,6 +4131,8 @@ export function closeSheet(opts = {}) {
   const fromFold = Boolean(opts && opts._fromFold);
   const sheet = $('#sheet');
 
+  cancelSheetOpenRaf();
+  cancelPlFoldDelay();
   cancelSheetLandTimer();
   _pendingOpenCtry = null;
   cancelPendingSheetFlush();
@@ -4288,7 +4392,7 @@ export function initSheetEvents() {
       e => {
         x0 = e.touches[0].clientX;
         y0 = e.touches[0].clientY;
-        lock = e.target && e.target.closest && e.target.closest('.pl-flt, .sd-passed-dock') ? 'flt' : null;
+        lock = e.target && e.target.closest && e.target.closest('.pl-flt, .sd-ext-dock') ? 'flt' : null;
       },
       { passive: true }
     );
@@ -4349,7 +4453,7 @@ export function initSheetEvents() {
           drag = 0;
           return;
         }
-        const fltEl = e.target && e.target.closest ? e.target.closest('.pl-flt') : null;
+        const fltEl = e.target && e.target.closest ? e.target.closest('.pl-flt, .sd-ext-dock.is-multi-dock') : null;
         if (fltEl) {
           drag = 0;
           return;
@@ -4447,6 +4551,12 @@ export function initSheetEvents() {
     );
 
     sheet.addEventListener('click', e => {
+      const jumpDayBtn = e.target.closest('[data-jump-day]');
+      if (jumpDayBtn) {
+        e.stopPropagation();
+        jumpToDockedDay(sbd, jumpDayBtn.dataset.jumpDay);
+        return;
+      }
       const fltBtn = e.target.closest('.pl-fchip[data-pflt]');
       if (fltBtn) {
         e.stopPropagation();
@@ -4485,12 +4595,6 @@ export function initSheetEvents() {
     });
 
     sbd.onclick = e => {
-      const jumpDayBtn = e.target.closest('[data-jump-day]');
-      if (jumpDayBtn) {
-        e.stopPropagation();
-        jumpToDockedDay(sbd, jumpDayBtn.dataset.jumpDay);
-        return;
-      }
       const vo = e.target.closest('[data-vault-open]');
       if (vo && !e.target.closest('.vw-root')) {
         e.stopPropagation();
@@ -4654,7 +4758,9 @@ export function initSheetEvents() {
           showPop({ vp: 1, v: it.v, d: it.d, ll: it.v.ll, n: it.v.n, keepZoom: true });
           return;
         }
-        if (_sheetFoldAnim) return;
+        if (_sheetFoldAnim || _plFoldDelayTimer) return;
+        const seq = _sheetSeq;
+        const tripSeq = getTripSeq();
         const cc =
           (sheet && sheet.dataset.ctry) ||
           document.documentElement.dataset.ctry ||
@@ -4674,12 +4780,21 @@ export function initSheetEvents() {
           plFilter: _plFilter,
           cc
         };
-        _mobileSchReturn = ctx;
-        collapseSheetToSchedulePill(ctx);
-        _sheetPopTimer = setTimeout(() => {
-          _sheetPopTimer = null;
-          showPop({ vp: 1, v: it.v, d: it.d, ll: it.v.ll, n: it.v.n, keepZoom: true });
-        }, RM() ? 0 : 120);
+        const runFold = () => {
+          _plFoldDelayTimer = null;
+          if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet.classList.contains('on')) return;
+          _mobileSchReturn = ctx;
+          collapseSheetToSchedulePill(ctx);
+          _sheetPopTimer = setTimeout(() => {
+            _sheetPopTimer = null;
+            showPop({ vp: 1, v: it.v, d: it.d, ll: it.v.ll, n: it.v.n, keepZoom: true });
+          }, RM() ? 0 : 120);
+        };
+        if (RM()) {
+          runFold();
+        } else {
+          _plFoldDelayTimer = setTimeout(runFold, 110);
+        }
         return;
       }
       const r = e.target.closest('.pl,.pc');
@@ -4694,7 +4809,9 @@ export function initSheetEvents() {
           return;
         }
         if (r.classList.contains('pl')) {
-          if (_sheetFoldAnim) return;
+          if (_sheetFoldAnim || _plFoldDelayTimer) return;
+          const seq = _sheetSeq;
+          const tripSeq = getTripSeq();
           const sObj = D.B[pb] && D.B[pb].all && D.B[pb].all[j];
           const title = sObj ? nm(sObj[0]) : (r.querySelector('h4')?.textContent?.trim() || '');
           const cc =
@@ -4716,12 +4833,21 @@ export function initSheetEvents() {
             plFilter: _plFilter,
             cc
           };
-          _mobileSchReturn = ctx;
-          collapseSheetToSchedulePill(ctx);
-          _sheetPopTimer = setTimeout(() => {
-            _sheetPopTimer = null;
-            showPop(pb, j, { keepZoom: true });
-          }, RM() ? 0 : 120);
+          const runFold = () => {
+            _plFoldDelayTimer = null;
+            if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet.classList.contains('on')) return;
+            _mobileSchReturn = ctx;
+            collapseSheetToSchedulePill(ctx);
+            _sheetPopTimer = setTimeout(() => {
+              _sheetPopTimer = null;
+              showPop(pb, j, { keepZoom: true });
+            }, RM() ? 0 : 120);
+          };
+          if (RM()) {
+            runFold();
+          } else {
+            _plFoldDelayTimer = setTimeout(runFold, 110);
+          }
           return;
         }
         hideMobileSchedulePill();

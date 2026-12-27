@@ -1803,12 +1803,6 @@ html[data-theme=dark][data-ctry=hu] #pop:not([data-ctry]) a.pop-btn-p {
 }
 
 /* ═══ Sheet Header, Tabs & Body ═══ */
-#sheet {
-  --sh-mask: #faf8f7;
-}
-html[data-theme=dark] #sheet {
-  --sh-mask: #1c1918;
-}
 .shd {
   padding: 10px 16px 0;
   display: grid;
@@ -1881,7 +1875,7 @@ html[data-theme=dark] .tabs button.on {
   flex: 1;
   margin: 10px 16px 0;
   padding: 0 0 calc(env(safe-area-inset-bottom, 0px) + 12px);
-  border-radius: 20px 20px 0 0;
+  border-radius: 18px 18px 0 0;
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
@@ -2438,11 +2432,12 @@ html[data-theme=dark] .sd {
   background-image: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-500) 17%, transparent) 0%, var(--lg-tint) 48%, transparent 100%);
   border-bottom: 1px solid var(--line);
   border-radius: 17px 17px 0 0;
-  box-shadow: 0 -20px 0 0 var(--sh-mask);
+  box-shadow: inset 0 1px 0 var(--line);
 }
 html[data-theme=dark] .sdh {
   background-color: #272321;
   background-image: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-500) 22%, transparent) 0%, var(--lg-tint) 48%, transparent 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10);
 }
 .sd-bd {
   position: relative;
@@ -2557,17 +2552,15 @@ html[data-theme=dark] .sd-wxpill {
   margin-left: 0;
 }
 
-/* Single-day Schedule pinned weather + distance bar (.sd-day-pinned / .sdh.sdh-day-bar) */
-.sd-day-pinned {
-  position: sticky;
-  top: 0;
-  z-index: 7;
-  padding: 0 0 8px;
-  background: var(--sh-mask);
-  box-shadow: 0 -16px 0 0 var(--sh-mask);
+/* Single-day Schedule pinned weather + distance bar (.sd-ext-dock.is-day-pin / #sbody.has-day-pinned) */
+.sd-ext-dock {
+  flex: 0 0 auto;
+  overflow: visible;
+  background: transparent;
 }
-.sd-day-pinned + .sd {
-  margin-top: 0;
+.sd-ext-dock.is-day-pin {
+  margin: 10px 16px 0;
+  pointer-events: auto;
 }
 .sdh.sdh-day-bar {
   display: flex;
@@ -2576,7 +2569,7 @@ html[data-theme=dark] .sd-wxpill {
   gap: 8px;
   padding: 9px 11px;
 }
-.sd-day-pinned > .sdh.sdh-day-bar {
+.sd-ext-dock.is-day-pin > .sdh.sdh-day-bar {
   position: static;
   top: auto;
   z-index: auto;
@@ -2585,12 +2578,58 @@ html[data-theme=dark] .sd-wxpill {
   border-radius: 16px;
   box-shadow: 0 3px 10px rgba(32, 24, 20, .07), 0 1px 2px rgba(32, 24, 20, .04);
 }
-html[data-theme=dark] .sd-day-pinned > .sdh.sdh-day-bar {
+html[data-theme=dark] .sd-ext-dock.is-day-pin > .sdh.sdh-day-bar {
   border-color: var(--lg-border);
   box-shadow: 0 4px 12px rgba(0, 0, 0, .30);
 }
-.sd-day-pinned > .sdh.sdh-day-bar.is-today {
+.sd-ext-dock.is-day-pin > .sdh.sdh-day-bar.is-today {
   border-color: color-mix(in srgb, var(--color-accent-500) 42%, var(--line));
+}
+#sbody.has-day-pinned {
+  margin: 8px 16px 0;
+  border-radius: 18px 18px 0 0;
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  background: rgba(255, 255, 255, .60);
+  padding: 10px 11px calc(env(safe-area-inset-bottom, 0px) + 16px);
+  clip-path: none;
+}
+html[data-theme=dark] #sbody.has-day-pinned {
+  background: rgba(255, 255, 255, .055);
+  border-color: var(--lg-border);
+}
+#sbody.has-day-pinned.is-today {
+  border-color: color-mix(in srgb, var(--color-accent-500) 42%, var(--line));
+}
+@media (min-width: 760px) {
+  #sbody.has-day-pinned {
+    margin: 8px 16px 12px;
+    border-bottom: 1px solid var(--line);
+    border-radius: 18px;
+  }
+  html[data-theme=dark] #sbody.has-day-pinned {
+    border-bottom-color: var(--lg-border);
+  }
+  #sbody.has-day-pinned.is-today {
+    border-color: color-mix(in srgb, var(--color-accent-500) 42%, var(--line));
+  }
+}
+#sbody.has-day-pinned > .sd.sd-no-hd {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+#sbody.has-day-pinned > .sd.sd-no-hd > .sd-bd {
+  padding: 0;
+}
+#sbody.has-day-pinned > .sd:not(.sd-no-hd) {
+  margin-top: 12px;
+  border-radius: 14px;
+}
+#sbody.has-day-pinned > .sd:not(.sd-no-hd) > .sdh {
+  border-radius: 13px 13px 0 0;
 }
 #sbody.has-day-pinned .sd > .sdh {
   position: relative;
@@ -2678,24 +2717,28 @@ html[data-theme=dark] .sd-logpill {
   display: block;
 }
 
-/* Multi-day base schedule single-row proportional day tabs dock (.sd-passed-dock / .sd-day-tabs) */
-.sd-passed-dock {
-  position: sticky;
-  top: 0;
-  z-index: 7;
+/* Multi-day base schedule & ref single-row proportional tabs dock (.sd-ext-dock.is-multi-dock / .sd-day-tabs) */
+.sd-ext-dock.is-multi-dock {
+  position: relative;
+  z-index: 8;
   height: 0;
   overflow: visible;
-  margin: 0;
-  padding: 0;
+  margin: 10px 16px 0;
+  flex: 0 0 auto;
   pointer-events: none;
 }
-.sd-passed-dock[hidden] {
+.sd-ext-dock.is-multi-dock[hidden] {
+  display: block;
+  visibility: hidden;
+  pointer-events: none;
+}
+.sd-ext-dock.is-multi-dock[hidden] > .sd-ext-dock-in {
   display: none;
 }
-.sd-passed-dock + .sd {
-  margin-top: 0;
-}
 #sbody.has-day-dock {
+  margin: 0 16px 0;
+  border-radius: 0;
+  clip-path: inset(var(--sd-dock-h, 0px) 0 0 0 round 18px 18px 0 0);
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 20px + var(--sd-ref-tail, 0px));
 }
 #sbody.has-day-dock .sd > .sdh {
@@ -2705,14 +2748,14 @@ html[data-theme=dark] .sd-logpill {
   visibility: hidden;
   pointer-events: none;
 }
-.sd-passed-dock-in {
-  padding: 0 0 8px;
+.sd-ext-dock-in {
+  padding: 0;
   pointer-events: auto;
-  background: var(--sh-mask);
-  box-shadow: 0 -16px 0 0 var(--sh-mask);
+  background: transparent;
+  box-shadow: none;
   transition: opacity .18s ease, translate .18s ease;
 }
-.sd-passed-dock-in.is-leaving {
+.sd-ext-dock-in.is-leaving {
   opacity: 0;
   translate: 0 -4px;
   pointer-events: none;
@@ -4332,7 +4375,7 @@ html[data-theme=dark] #schBack .schb-x:hover {
     to { opacity: 1; translate: 0 0; }
   }
   @keyframes sh-line-in {
-    from { opacity: 0; translate: 0 8px; }
+    from { opacity: 0; translate: 0 var(--sh-dy, 8px); }
     to { opacity: 1; translate: 0 0; }
   }
   @keyframes sh-op-in {
@@ -4348,8 +4391,14 @@ html[data-theme=dark] #schBack .schb-x:hover {
     to { opacity: 1; scale: 1; translate: 0 0; }
   }
   @keyframes rip {
-    from { transform: translate(-50%, -50%) scale(0); opacity: .35; }
+    from { transform: translate(-50%, -50%) scale(0); opacity: .24; }
     to { transform: translate(-50%, -50%) scale(1); opacity: 0; }
+  }
+  @keyframes rip-pl {
+    0% { transform: translate(-50%, -50%) scale(.06); opacity: 0; }
+    18% { opacity: 1; }
+    64% { opacity: .45; }
+    100% { transform: translate(-50%, -50%) scale(1.08); opacity: 0; }
   }
   @keyframes schb-in {
     from { opacity: 0; translate: 0 -8px; scale: .96; }
@@ -4371,10 +4420,16 @@ html[data-theme=dark] #schBack .schb-x:hover {
     animation: fltIn .30s cubic-bezier(.22, 1, .36, 1) var(--fd, 0ms) both;
   }
   .sh-stagger {
-    animation: sh-line-in .38s cubic-bezier(.22, 1, .36, 1) var(--sh-d, 0ms) both;
+    animation: sh-line-in var(--sh-dur, .36s) cubic-bezier(.22, 1, .36, 1) var(--sh-d, 0ms) both;
   }
   .sh-stagger-op {
-    animation: sh-op-in .38s cubic-bezier(.22, 1, .36, 1) var(--sh-d, 0ms) both;
+    animation: sh-op-in var(--sh-dur, .36s) cubic-bezier(.22, 1, .36, 1) var(--sh-d, 0ms) both;
+  }
+  @media (max-width: 759px) {
+    #sheet {
+      --sh-dy: 6px;
+      --sh-dur: .28s;
+    }
   }
   .sd-dtab.is-new {
     animation: sd-dtab-in .24s cubic-bezier(.22, 1, .36, 1) both;
@@ -4419,7 +4474,25 @@ html[data-theme=dark] #schBack .schb-x:hover {
     border-radius: 50%;
     background: currentColor;
     pointer-events: none;
-    animation: rip .5s cubic-bezier(.2, 0, 0, 1) forwards;
+    animation: rip .58s cubic-bezier(.16, .68, .28, 1) forwards;
+  }
+  .pl > .rp {
+    z-index: 2;
+    background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--color-accent-500) 28%, transparent) 0%,
+      color-mix(in srgb, var(--color-accent-500) 14%, transparent) 44%,
+      transparent 72%
+    );
+    animation: rip-pl .82s cubic-bezier(.16, .68, .28, 1) forwards;
+  }
+  html[data-theme=dark] .pl > .rp {
+    background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--btn-txt-dark, var(--color-accent-500)) 30%, transparent) 0%,
+      color-mix(in srgb, var(--color-accent-500) 16%, transparent) 46%,
+      transparent 74%
+    );
   }
   .btn, .dtc, .x, .tabs button, .pl {
     position: relative;
@@ -4548,7 +4621,7 @@ html[data-theme=dark] #schBack .schb-x:hover {
   .sd-dtab.is-new,
   .sd-dtab.is-new-dock,
   .sbody > .an { animation: none; }
-  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .dtc, .act-dk, .elv-back, .elv-modes, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .tabs-ind, .pl-flt-ind, .pl-fchip, .pl, .pl-dk, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-cpill, .sr-cpill svg, .sr-t .pc, .chk[data-sp], #schBack .schb-go, #schBack .schb-x, .ck-sync, .ck-pbar > i, .ckr, .ckr.ck-out, .ckr.ck-collapse, .ckb, .ckb svg, .ckt, .ck-acc-btn, .ck-acc-btn .ck-chv, .ck-acc-body, .sd-passed-dock-in, .sd-dtab { transition: none; }
+  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .dtc, .act-dk, .elv-back, .elv-modes, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .tabs-ind, .pl-flt-ind, .pl-fchip, .pl, .pl-dk, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-cpill, .sr-cpill svg, .sr-t .pc, .chk[data-sp], #schBack .schb-go, #schBack .schb-x, .ck-sync, .ck-pbar > i, .ckr, .ckr.ck-out, .ckr.ck-collapse, .ckb, .ckb svg, .ckt, .ck-acc-btn, .ck-acc-btn .ck-chv, .ck-acc-body, .sd-ext-dock-in, .sd-dtab { transition: none; }
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -4557,9 +4630,6 @@ html[data-theme=dark] #schBack .schb-x:hover {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  #sheet {
-    --sh-mask: var(--color-bg);
-  }
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -4567,8 +4637,5 @@ html[data-theme=dark] #schBack .schb-x:hover {
     background: var(--color-bg);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
-  }
-  #sheet {
-    --sh-mask: var(--color-bg);
   }
 }
