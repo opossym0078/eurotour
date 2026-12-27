@@ -207,7 +207,10 @@ html[data-theme=dark] .trip-bar-inline .ib-h1 > span:not(.ht) {
   background: transparent;
   color: var(--color-neutral-700);
   box-shadow: none;
-  transition: background-color .15s, color .15s;
+  transition: transform .14s cubic-bezier(.2, 0, 0, 1);
+}
+#topGhost .btn-icon {
+  transition: none;
 }
 html[data-theme=dark] #top .btn-icon,
 html[data-theme=dark] #topGhost .btn-icon,
@@ -593,8 +596,25 @@ html[data-theme=dark] .trip-bar-inline [data-ib="theme"] .th-s {
 html[data-theme=dark] .trip-bar-inline [data-ib="theme"] .th-m {
   display: none;
 }
+.trip-bar-inline .tb {
+  visibility: hidden;
+  pointer-events: none;
+}
 .trip-bar-inline .ib-mob-go {
   display: none;
+}
+@keyframes top-tb-in {
+  from {
+    opacity: 0;
+    transform: scale(.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+#top.tb-reveal .tb {
+  animation: top-tb-in .22s cubic-bezier(.22, 1, .36, 1) both;
 }
 
 /* Cards container (unified real card-to-tab morph on Mobile & Desktop) */
@@ -1450,5 +1470,8 @@ html[data-theme=dark] #a2hs button {
   #cards.dm-pop-glide > .card2.dm-card.dm-tab,
   #cards > .trip-bar-inline {
     transition: none;
+  }
+  #top.tb-reveal .tb {
+    animation: none;
   }
 }

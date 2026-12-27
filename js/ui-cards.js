@@ -144,6 +144,8 @@ let _dmTopGhostEl = null;
 let _dmTopGhostKey = '';
 let _dmTopGhostTx = '';
 let _dmTopGhostVis = false;
+let _dmDeskTopTrip = '';
+let _dmTopTbTimer = null;
 let _dmBarH = 0;
 let _dmBarMode = '';
 let _dmBarTx = '';
@@ -480,6 +482,31 @@ function applyMobileTopGlide(rawU) {
       ghost.style.transform = ghostTx;
     }
   }
+}
+
+function clearTopTbReveal() {
+  if (_dmTopTbTimer) {
+    clearTimeout(_dmTopTbTimer);
+    _dmTopTbTimer = null;
+  }
+  const topEl = getCachedTop();
+  if (topEl) topEl.classList.remove('tb-reveal');
+}
+
+function triggerTopTbReveal() {
+  if (RM()) return;
+  const topEl = getCachedTop();
+  if (!topEl) return;
+  if (_dmTopTbTimer) {
+    clearTimeout(_dmTopTbTimer);
+    _dmTopTbTimer = null;
+  }
+  topEl.classList.remove('tb-reveal');
+  topEl.classList.add('tb-reveal');
+  _dmTopTbTimer = setTimeout(() => {
+    _dmTopTbTimer = null;
+    if (topEl && topEl.isConnected) topEl.classList.remove('tb-reveal');
+  }, 260);
 }
 
 function syncTopHeaderPreview(wantTripId) {
@@ -1819,6 +1846,10 @@ function layoutCardMorph(progress) {
         k === 0
           ? dmLerp(hK + DM_CARD_GAP, DM_BELOW_TABS_Y, t)
           : DM_BELOW_TABS_Y + hK + DM_CARD_GAP;
+      if (_dmDeskTopTrip !== 'istanbul') {
+        _dmDeskTopTrip = 'istanbul';
+        clearTopTbReveal();
+      }
       syncTopHeaderPreview('istanbul');
       applyTopDockStyle(0, readTopInnerH());
     } else if (inDock) {
@@ -1834,6 +1865,10 @@ function layoutCardMorph(progress) {
       deskBarOp = 1;
       trailY = dmLerp(euroStartY, 0, dockEase);
       const dockPushU = deskBarY < 0 ? dmClamp(-deskBarY / (topInnerH + 6), 0, 1) : 0;
+      if (_dmDeskTopTrip !== 'istanbul') {
+        _dmDeskTopTrip = 'istanbul';
+        clearTopTbReveal();
+      }
       syncTopHeaderPreview('istanbul');
       applyTopDockStyle(dockPushU, topInnerH);
     } else {
@@ -1846,8 +1881,11 @@ function layoutCardMorph(progress) {
         k === 0
           ? dmLerp(hK + DM_CARD_GAP, DM_BELOW_TABS_Y, t)
           : dmLerp(DM_BELOW_TABS_Y + hK + DM_CARD_GAP, DM_BELOW_TABS_Y, t);
+      const enteredFromIst = _dmDeskTopTrip === 'istanbul';
+      _dmDeskTopTrip = 'eurotour';
       syncTopHeaderPreview('eurotour');
       applyTopDockStyle(0, readTopInnerH());
+      if (enteredFromIst) triggerTopTbReveal();
     }
   } else if (isWide) {
     const maxP = isDay || closingBase != null ? n : n - 1;
@@ -4412,11 +4450,11 @@ function euroInlineBarHtml(trip, core) {
   <div class="trip-hd">
     <div class="ib-h1"><span class="ht"><i class="h-long">${escH(tLong)}</i><i class="h-short">${escH(tShort)}</i><i class="h-min">${escH(tMin)}</i></span><span>${escH(dates)}</span></div>
   </div>
-  <div class="tb">
-    <button class="btn btn-secondary btn-icon${vUnlocked ? ' unlocked' : ''}" type="button" data-ib="vault" aria-label="Брони и билеты" title="${vUnlocked ? 'Брони и билеты (открыто)' : 'Брони и билеты'}">${svgI(vUnlocked ? 'unlock' : 'lock')}</button>
-    <button class="btn btn-secondary btn-icon" type="button" data-ib="theme" aria-label="Тёмная / светлая тема"><svg class="ic th-m" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><svg class="ic th-s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-2.93 1.41-1.41m11.32-11.32 1.41-1.41M2 12h2m16 0h2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41"/></svg></button>
-    <button class="btn btn-secondary btn-icon${S.VP_ON ? ' on' : ''}" type="button" data-ib="vp" aria-label="Фототочки на карте" aria-pressed="${S.VP_ON ? 'true' : 'false'}" title="Фототочки по дороге"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg></button>
-    <button class="btn btn-secondary btn-icon" type="button" data-ib="fit" aria-label="Весь маршрут"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
+  <div class="tb" aria-hidden="true">
+    <button class="btn btn-secondary btn-icon${vUnlocked ? ' unlocked' : ''}" type="button" tabindex="-1" data-ib="vault" aria-label="Брони и билеты" title="${vUnlocked ? 'Брони и билеты (открыто)' : 'Брони и билеты'}">${svgI(vUnlocked ? 'unlock' : 'lock')}</button>
+    <button class="btn btn-secondary btn-icon" type="button" tabindex="-1" data-ib="theme" aria-label="Тёмная / светлая тема"><svg class="ic th-m" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg><svg class="ic th-s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-2.93 1.41-1.41m11.32-11.32 1.41-1.41M2 12h2m16 0h2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41"/></svg></button>
+    <button class="btn btn-secondary btn-icon${S.VP_ON ? ' on' : ''}" type="button" tabindex="-1" data-ib="vp" aria-label="Фототочки на карте" aria-pressed="${S.VP_ON ? 'true' : 'false'}" title="Фототочки по дороге"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg></button>
+    <button class="btn btn-secondary btn-icon" type="button" tabindex="-1" data-ib="fit" aria-label="Весь маршрут"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
   </div>
   <div class="ib-strip">${stripHtml}</div>
   <span class="ib-mob-go" aria-hidden="true">→</span>
