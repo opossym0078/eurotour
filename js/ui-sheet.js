@@ -126,6 +126,7 @@ let _sheetSlideTimer = null;
 let _sheetSlideEl = null;
 let _sheetSlideOnEnd = null;
 let _sheetSlideOnDone = null;
+let _sheetOpenAnim = null;
 let _sheetOpenRaf = 0;
 let _sheetOpenRaf2 = 0;
 let _pendingOpenInd = null;
@@ -612,6 +613,7 @@ function cancelPlFoldDelay() {
 function cancelPendingSheetFlush() {
   if (_pendingSheetFlush) {
     if (_pendingSheetFlush.rafId) cancelAnimationFrame(_pendingSheetFlush.rafId);
+    if (_pendingSheetFlush.timerId) clearTimeout(_pendingSheetFlush.timerId);
     _pendingSheetFlush = null;
   }
 }
@@ -628,22 +630,28 @@ function flushPendingSheetContent({ sync = false } = {}) {
     job.flushAll();
     return;
   }
-  if (job.rafId) return;
-  const tick = () => {
+  if (job.rafId || job.timerId) return;
+  const step = () => {
     if (_pendingSheetFlush !== job) return;
     job.rafId = 0;
+    job.timerId = 0;
     if (job.seq !== _sheetSeq || job.tripSeq !== getTripSeq()) {
       _pendingSheetFlush = null;
       return;
     }
     const more = job.runStep();
     if (more && _pendingSheetFlush === job) {
-      job.rafId = requestAnimationFrame(tick);
+      // Pace offscreen chunks (~28ms apart) so immediate user scrolling stays silky
+      job.timerId = setTimeout(() => {
+        if (_pendingSheetFlush !== job) return;
+        job.timerId = 0;
+        job.rafId = requestAnimationFrame(step);
+      }, 28);
     } else if (_pendingSheetFlush === job) {
       _pendingSheetFlush = null;
     }
   };
-  job.rafId = requestAnimationFrame(tick);
+  job.rafId = requestAnimationFrame(step);
 }
 
 function onSheetOpenLanded(seq, tripSeq, sheet) {
@@ -652,7 +660,6 @@ function onSheetOpenLanded(seq, tripSeq, sheet) {
   const finishPostLand = () => {
     _sheetLandTimer = null;
     if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet.classList.contains('on')) return;
-    document.body.classList.add('sheet-settled');
     const tInd = $('#tabs > .tabs-ind');
     if (tInd && tInd.style.transition) tInd.style.transition = '';
     const fInd = $('#sheet > .pl-flt > .pl-flt-ind');
@@ -660,13 +667,14 @@ function onSheetOpenLanded(seq, tripSeq, sheet) {
     if (_pendingOpenCtry) {
       const cc = _pendingOpenCtry;
       _pendingOpenCtry = null;
-      setCtry(cc);
-    }
-    if (!S.SGUIDE && !S.SDAY && !WIDE() && !_sheetStripActive) {
-      applyBaseStripHighlight(S.sb);
+      if (WIDE()) setCtry(cc);
     }
     if (_dayDockActive && _dayDockMetricsDirty) {
       refreshDayDockMetrics($('#sbody'), { syncNow: false });
+    }
+    const flt = $('#sheet > .pl-flt');
+    if (flt && flt.isConnected && !flt.classList.contains('ind-ready')) {
+      syncFilterInd(flt, false);
     }
     if (S.SGUIDE && S.GTAB === 'chk') {
       pullChecklistSync();
@@ -684,7 +692,7 @@ function onSheetOpenLanded(seq, tripSeq, sheet) {
     finishPostLand();
     return;
   }
-  // Delay 90ms after transitionend so slide landing & stagger finish 100% before setCtry/streaming
+  // Delay 90ms after transitionend so slide landing & stagger finish cleanly before offscreen streaming
   _sheetLandTimer = setTimeout(finishPostLand, 90);
 }
 
@@ -708,14 +716,57 @@ function clearSheetSlideAnim() {
     clearTimeout(_sheetSlideTimer);
     _sheetSlideTimer = null;
   }
+  if (_sheetOpenAnim) {
+    const a = _sheetOpenAnim;
+    _sheetOpenAnim = null;
+    try {
+      a.onfinish = null;
+      a.oncancel = null;
+      a.cancel();
+    } catch (e) {}
+  }
   if (_sheetSlideEl && _sheetSlideOnEnd) {
     _sheetSlideEl.removeEventListener('transitionend', _sheetSlideOnEnd);
   }
   const el = _sheetSlideEl || $('#sheet');
-  if (el) el.classList.remove('sheet-anim');
+  if (el) el.classList.remove('sheet-anim', 'sheet-waapi');
   _sheetSlideEl = null;
   _sheetSlideOnEnd = null;
   _sheetSlideOnDone = null;
+}
+
+function startSheetOpenWaapi(sheet, seq, tripSeq) {
+  clearSheetSlideAnim();
+  if (!sheet || RM() || typeof sheet.animate !== 'function') {
+    onSheetOpenLanded(seq, tripSeq, sheet);
+    return;
+  }
+  sheet.classList.add('sheet-anim', 'sheet-waapi');
+  const fromTr = WIDE() ? 'translate3d(calc(-100% - 24px), 0, 0)' : 'translate3d(0, 100%, 0)';
+  const dur = WIDE() ? 420 : 360;
+  let anim = null;
+  try {
+    anim = sheet.animate(
+      [{ transform: fromTr }, { transform: 'translate3d(0, 0, 0)' }],
+      { duration: dur, easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'backwards' }
+    );
+  } catch (e) {}
+  if (!anim) {
+    sheet.classList.remove('sheet-anim', 'sheet-waapi');
+    onSheetOpenLanded(seq, tripSeq, sheet);
+    return;
+  }
+  _sheetSlideEl = sheet;
+  _sheetOpenAnim = anim;
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    clearSheetSlideAnim();
+    onSheetOpenLanded(seq, tripSeq, sheet);
+  };
+  anim.onfinish = finish;
+  _sheetSlideTimer = setTimeout(finish, dur + 220);
 }
 
 function startSheetSlideAnim(sheet, fallbackMs = 480, onDone = null) {
@@ -1109,6 +1160,10 @@ export function resetSheetCache() {
   clearPlacesFilterBar();
   ++_sheetSeq;
   closeSheet({ instant: true });
+  const warmTripSeq = getTripSeq();
+  setTimeout(() => {
+    if (warmTripSeq === getTripSeq() && D.B && D.B.length) pidxForBase(0);
+  }, 600);
 }
 
 export function wSwipe(el, fn) {
@@ -1431,20 +1486,37 @@ function ensureTabsInd(tb = $('#tabs')) {
   return ind;
 }
 
-function applyTabsIndGeom(ind, w, x, animate, { deferClear = false } = {}) {
+function applyTabsIndSlot(ind, tb, animate, { deferClear = false } = {}) {
   if (!ind) return;
-  if (!w) {
+  if (!tb || tb.hidden || tb.style.display === 'none') {
     ind.style.opacity = '0';
     delete ind.dataset.ready;
     return;
   }
+  // Pure CSS flex-slot geometry — zero offsetWidth/offsetLeft reads so #sbody NEVER synchronously lays out
+  let n = 0;
+  let idx = -1;
+  const kids = tb.children;
+  for (let i = 0; i < kids.length; i++) {
+    const el = kids[i];
+    if (el.tagName !== 'BUTTON' || el.hidden || el.style.display === 'none') continue;
+    if (el.classList.contains('on')) idx = n;
+    n++;
+  }
+  if (!n || idx < 0) {
+    ind.style.opacity = '0';
+    delete ind.dataset.ready;
+    return;
+  }
+  const wCss = n > 1 ? `calc((100% - 6px - ${(n - 1) * 2}px) / ${n})` : 'calc(100% - 6px)';
+  const trCss = idx > 0 ? `translate3d(calc(${idx * 100}% + ${idx * 2}px), 0, 0)` : 'translate3d(0px, 0, 0)';
   const shouldAnim = animate && !RM() && ind.dataset.ready === '1';
   ind.dataset.ready = '1';
   if (!shouldAnim) {
     ind.style.transition = 'none';
     ind.style.opacity = '1';
-    ind.style.width = `${w}px`;
-    ind.style.transform = `translate3d(${x}px, 0, 0)`;
+    ind.style.width = wCss;
+    ind.style.transform = trCss;
     if (!deferClear) {
       _tabsIndRaf1 = requestAnimationFrame(() => {
         _tabsIndRaf1 = 0;
@@ -1457,8 +1529,8 @@ function applyTabsIndGeom(ind, w, x, animate, { deferClear = false } = {}) {
   } else {
     ind.style.transition = '';
     ind.style.opacity = '1';
-    ind.style.width = `${w}px`;
-    ind.style.transform = `translate3d(${x}px, 0, 0)`;
+    ind.style.width = wCss;
+    ind.style.transform = trCss;
   }
 }
 
@@ -1497,10 +1569,7 @@ function syncTabsInd(animate = true) {
   const ind = ensureTabsInd(tb);
   if (!ind) return;
   cancelTabsIndRafs();
-  const active = tb.hidden || tb.style.display === 'none' ? null : tb.querySelector('button.on');
-  const w = active ? active.offsetWidth : 0;
-  const x = w ? active.offsetLeft : 0;
-  applyTabsIndGeom(ind, w, x, animate);
+  applyTabsIndSlot(ind, tb, animate);
 }
 
 function syncFilterInd(flt = $('#sheet > .pl-flt'), animate = true) {
@@ -1516,12 +1585,19 @@ function syncFilterInd(flt = $('#sheet > .pl-flt'), animate = true) {
   const active = flt.hidden ? null : flt.querySelector('.pl-fchip.on');
   const w = active ? active.offsetWidth : 0;
   const x = w ? active.offsetLeft : 0;
+  if (w) flt.classList.add('ind-ready');
   applyFilterIndGeom(ind, w, x, animate);
 }
 
-function syncSheetIndicators({ tabsAnim = false, filterAnim = false, scrollWalletActive = false, deferClear = false } = {}) {
+function syncSheetIndicators({ tabsAnim = false, filterAnim = false, scrollWalletActive = false, deferClear = false, deferFilter = false } = {}) {
   const tb = $('#tabs');
   const tabsInd = tb ? ensureTabsInd(tb) : null;
+  if (tabsInd) {
+    cancelTabsIndRafs();
+    applyTabsIndSlot(tabsInd, tb, tabsAnim, { deferClear });
+  }
+  if (deferFilter) return;
+
   const flt = $('#sheet > .pl-flt');
   let fltInd = flt && flt.isConnected ? flt.querySelector(':scope > .pl-flt-ind') : null;
   if (flt && flt.isConnected && !fltInd) {
@@ -1531,11 +1607,6 @@ function syncSheetIndicators({ tabsAnim = false, filterAnim = false, scrollWalle
     flt.appendChild(fltInd);
   }
 
-  // Batch reads first (single layout pass for both #tabs and .pl-flt)
-  const tabsActive = tb && !tb.hidden && tb.style.display !== 'none' ? tb.querySelector('button.on') : null;
-  const tw = tabsActive ? tabsActive.offsetWidth : 0;
-  const tx = tw ? tabsActive.offsetLeft : 0;
-
   const fltActive = flt && flt.isConnected && !flt.hidden ? flt.querySelector('.pl-fchip.on') : null;
   const fw = fltActive ? fltActive.offsetWidth : 0;
   const fx = fw ? fltActive.offsetLeft : 0;
@@ -1543,13 +1614,9 @@ function syncSheetIndicators({ tabsAnim = false, filterAnim = false, scrollWalle
     scrollWalletActive && fltActive && flt && flt.scrollWidth > flt.clientWidth + 1
   );
 
-  // Batch writes second (zero layout reads after style writes)
-  if (tabsInd) {
-    cancelTabsIndRafs();
-    applyTabsIndGeom(tabsInd, tw, tx, tabsAnim, { deferClear });
-  }
   if (fltInd) {
     cancelFilterIndRafs();
+    if (fw) flt.classList.add('ind-ready');
     applyFilterIndGeom(fltInd, fw, fx, filterAnim, { deferClear });
   }
   if (needWalletScroll && typeof fltActive.scrollIntoView === 'function') {
@@ -1678,9 +1745,22 @@ function pidx() {
 function pidxForBase(bi) {
   let idxObj = _PIDX_BY_BASE.get(bi);
   if (!idxObj) {
-    const list = pidx()
-      .slice()
-      .sort((a, c) => c[0].length - a[0].length || (c[1] === bi) - (a[1] === bi));
+    // pidx() is already sorted by length descending; preserve tie-break (same base first) in O(N) without full sort
+    const baseList = pidx();
+    const list = [];
+    let i = 0;
+    while (i < baseList.length) {
+      const len = baseList[i][0].length;
+      let j = i + 1;
+      while (j < baseList.length && baseList[j][0].length === len) j++;
+      if (j - i === 1) {
+        list.push(baseList[i]);
+      } else {
+        for (let k = i; k < j; k++) if (baseList[k][1] === bi) list.push(baseList[k]);
+        for (let k = i; k < j; k++) if (baseList[k][1] !== bi) list.push(baseList[k]);
+      }
+      i = j;
+    }
     const byPair = new Map();
     for (let rank = 0; rank < list.length; rank++) {
       const entry = list[rank];
@@ -3250,8 +3330,8 @@ export function renderGuide(opts = {}) {
   let walletPublicBk = null;
   let wantRefDock = false;
   if (S.GTAB === 'chk') {
-    const initChk = WIDE() ? 10 : 5;
-    if (fromOpen && !RM()) {
+    const initChk = 9;
+    if (!WIDE() && fromOpen && !RM()) {
       const built = buildChecklistInner({ limitTodo: initChk });
       h = `<div class="sd ck-card">${built.html}</div>`;
       const rest = built.restTodo;
@@ -3272,8 +3352,9 @@ export function renderGuide(opts = {}) {
           seq: _sheetSeq,
           tripSeq: getTripSeq(),
           rafId: 0,
+          timerId: 0,
           landed: false,
-          runStep: () => appendRows(4),
+          runStep: () => appendRows(3),
           flushAll: () => appendRows(0)
         };
       }
@@ -3287,9 +3368,9 @@ export function renderGuide(opts = {}) {
     const refSecHtml = (g, idx, rowsHtml) =>
       `<div class="sd" data-dock-sec="ref-${idx}"><div class="sdh"><div class="sdd">${svgI(g.ic, '')}</div><div class="sdt"><h4>${g.t}</h4></div></div><div class="sd-bd"><div class="ref-tbl">${rowsHtml}</div></div></div>`;
     const totalRefRows = secs.reduce((acc, g) => acc + ((g && g.rows && g.rows.length) || 0), 0);
-    const initRef = 7;
+    const initRef = 8;
     if (!WIDE() && fromOpen && !RM() && totalRefRows > initRef) {
-      // Mobile: fill first ~7 rows across sections so the visible viewport is 100% full on Frame 0,
+      // Mobile: fill first ~8 rows across sections so the visible viewport is 100% full on Frame 0,
       // then stream only below-the-fold rows/sections after the slide lands.
       let secIdx = 0;
       let rowIdx = 0;
@@ -3354,8 +3435,9 @@ export function renderGuide(opts = {}) {
         seq: _sheetSeq,
         tripSeq: getTripSeq(),
         rafId: 0,
+        timerId: 0,
         landed: false,
-        runStep: () => appendRef(4),
+        runStep: () => appendRef(3),
         flushAll: () => appendRef(0)
       };
     } else {
@@ -3372,8 +3454,8 @@ export function renderGuide(opts = {}) {
       h = renderWalletHtml({ pendingBkHtml: publicBkHtml, externalFilters: true });
     } else {
       _lastWalletPublicBk = '';
-      const initBk = WIDE() ? 10 : 5;
-      if (fromOpen && !RM() && bkList.length > initBk) {
+      const initBk = 9;
+      if (!WIDE() && fromOpen && !RM() && bkList.length > initBk) {
         const headRows = bkList
           .slice(0, initBk)
           .map(x => `<div class="ref-row"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`)
@@ -3397,8 +3479,9 @@ export function renderGuide(opts = {}) {
           seq: _sheetSeq,
           tripSeq: getTripSeq(),
           rafId: 0,
+          timerId: 0,
           landed: false,
-          runStep: () => appendBk(5),
+          runStep: () => appendBk(4),
           flushAll: () => appendBk(0)
         };
       } else {
@@ -3510,7 +3593,7 @@ export async function openGuide(t = 'chk', opts = {}) {
         syncSheetIndicators({ ...indOpts, deferClear: true });
       }
       sheet.classList.add('on');
-      document.body.classList.add('sheet-open', 'sheet-settled');
+      document.body.classList.add('sheet-open');
       sheet.setAttribute('aria-hidden', 'false');
       return;
     }
@@ -3531,25 +3614,25 @@ export async function openGuide(t = 'chk', opts = {}) {
       _sheetOpenRaf = 0;
       if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet.isConnected) {
         _pendingOpenInd = null;
-        sheet.classList.remove('sheet-prep', 'sheet-anim');
+        sheet.classList.remove('sheet-prep', 'sheet-anim', 'sheet-waapi');
         return;
       }
       if (_pendingOpenInd) {
         const indOpts = _pendingOpenInd;
         _pendingOpenInd = null;
-        syncSheetIndicators({ ...indOpts, deferClear: true });
+        syncSheetIndicators({ ...indOpts, deferClear: true, deferFilter: true });
       }
       _sheetOpenRaf2 = requestAnimationFrame(() => {
         _sheetOpenRaf2 = 0;
         if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet.isConnected) {
-          sheet.classList.remove('sheet-prep', 'sheet-anim');
+          sheet.classList.remove('sheet-prep', 'sheet-anim', 'sheet-waapi');
           return;
         }
         sheet.classList.remove('sheet-prep');
-        startSheetSlideAnim(sheet, 440, () => onSheetOpenLanded(seq, tripSeq, sheet));
         sheet.classList.add('on');
         document.body.classList.add('sheet-open');
         sheet.setAttribute('aria-hidden', 'false');
+        startSheetOpenWaapi(sheet, seq, tripSeq);
       });
     });
   };
@@ -3615,11 +3698,11 @@ export function renderTab(opts = {}) {
   let wantMultiDayDock = false;
   let wantDayPinned = false;
   let dayPinnedHtml = '';
-  const canStream = fromOpen && !RM() && restoreScroll == null;
+  const canStream = !WIDE() && fromOpen && !RM() && restoreScroll == null;
 
   if (S.stab === 'pl') {
     plMeta = buildPlacesEntries(b);
-    const initPlCount = WIDE() ? 8 : 4;
+    const initPlCount = 9;
     if (canStream && _plFilter === 'all' && plMeta.total > initPlCount) {
       const head = renderEntriesChunk(plMeta.entries, 0, initPlCount);
       h = head.html;
@@ -3640,6 +3723,7 @@ export function renderTab(opts = {}) {
           seq: _sheetSeq,
           tripSeq: getTripSeq(),
           rafId: 0,
+          timerId: 0,
           landed: false,
           runStep: () => appendBatch(3),
           flushAll: () => appendBatch(0)
@@ -3650,14 +3734,14 @@ export function renderTab(opts = {}) {
     }
   } else if (S.stab === 'days') {
     const bi = S.sb;
-    const initDayRows = WIDE() ? 6 : 4;
+    const initDayRows = 9;
     if (S.SDAY) {
       const dd = b.days.find(x => x.d === S.SDAY);
       if (dd) {
         wantDayPinned = true;
         const bkStreamer = createBkRowStreamer([S.SDAY], 2);
-        if (canStream && ((dd.r && dd.r.length > initDayRows) || bkStreamer.hasAny)) {
-          const dayStreamer = createDayRowStreamer(bi, dd, { hideHead: true }, 4);
+        if (canStream && dd.r && dd.r.length > initDayRows) {
+          const dayStreamer = createDayRowStreamer(bi, dd, { hideHead: true }, 3);
           const initChunk = dayStreamer.renderInitial(initDayRows);
           dayPinnedHtml = initChunk.pinnedHtml || '';
           h = initChunk.html;
@@ -3674,6 +3758,7 @@ export function renderTab(opts = {}) {
                 seq: _sheetSeq,
                 tripSeq: getTripSeq(),
                 rafId: 0,
+                timerId: 0,
                 landed: false,
                 runStep: () => {
                   if (!sbd.isConnected) return false;
@@ -3720,13 +3805,24 @@ export function renderTab(opts = {}) {
       const allDayKeys = days.map(d => d.d);
       const srcHtml = srcLinks(bi);
       if (canStream && days.length > 0 && todayIdx <= 0) {
-        const day0Streamer = createDayRowStreamer(bi, days[0], {}, 4);
-        const day0Init = day0Streamer.renderInitial(initDayRows);
-        h = day0Init.html;
+        // Fill across consecutive days until >= initDayRows rows so short Day 0 never leaves bottom gap
+        const headParts = [];
         const streamers = [];
-        if (day0Init.more) streamers.push(day0Streamer);
-        for (let di = 1; di < days.length; di++) {
-          streamers.push(createDayRowStreamer(bi, days[di], {}, 4));
+        let takenRows = 0;
+        let di = 0;
+        while (di < days.length && takenRows < initDayRows) {
+          const dItem = days[di];
+          const need = initDayRows - takenRows;
+          const ds = createDayRowStreamer(bi, dItem, {}, 3);
+          const initRes = ds.renderInitial(need);
+          headParts.push(initRes.html);
+          takenRows += Math.min((dItem.r && dItem.r.length) || 0, need);
+          if (initRes.more) streamers.push(ds);
+          di++;
+        }
+        h = headParts.join('');
+        for (; di < days.length; di++) {
+          streamers.push(createDayRowStreamer(bi, days[di], {}, 3));
         }
         const bkStreamer = createBkRowStreamer(allDayKeys, 2);
         let dayIdx = 0;
@@ -3743,6 +3839,7 @@ export function renderTab(opts = {}) {
               seq: _sheetSeq,
               tripSeq: getTripSeq(),
               rafId: 0,
+              timerId: 0,
               landed: false,
               runStep: () => {
                 if (!sbd.isConnected) return false;
@@ -4177,15 +4274,10 @@ export async function openSheet(i, tab, dk, opts = {}) {
   S.SDAY = dk || null;
   const cc = ctB(i);
   sheet.dataset.ctry = cc;
-  if (!wasOpen && !WIDE() && !RM()) {
-    _pendingOpenCtry = cc;
-  } else {
+  if (WIDE()) {
     setCtry(cc);
-  }
-  if (!dk) {
-    if (wasOpen || WIDE() || RM()) applyBaseStripHighlight(i);
-  } else {
-    restoreSheetStrip();
+    if (!dk) applyBaseStripHighlight(i);
+    else restoreSheetStrip();
   }
   if (S.SLEG === 1) S.stab = 'pl';
   $('#tabs').style.display = S.SLEG === 1 ? 'none' : '';
@@ -4238,7 +4330,7 @@ export async function openSheet(i, tab, dk, opts = {}) {
         syncSheetIndicators({ ...indOpts, deferClear: true });
       }
       sheet.classList.add('on');
-      document.body.classList.add('sheet-open', 'sheet-settled');
+      document.body.classList.add('sheet-open');
       sheet.setAttribute('aria-hidden', 'false');
       return;
     }
@@ -4259,25 +4351,25 @@ export async function openSheet(i, tab, dk, opts = {}) {
       _sheetOpenRaf = 0;
       if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet.isConnected) {
         _pendingOpenInd = null;
-        sheet.classList.remove('sheet-prep', 'sheet-anim');
+        sheet.classList.remove('sheet-prep', 'sheet-anim', 'sheet-waapi');
         return;
       }
       if (_pendingOpenInd) {
         const indOpts = _pendingOpenInd;
         _pendingOpenInd = null;
-        syncSheetIndicators({ ...indOpts, deferClear: true });
+        syncSheetIndicators({ ...indOpts, deferClear: true, deferFilter: true });
       }
       _sheetOpenRaf2 = requestAnimationFrame(() => {
         _sheetOpenRaf2 = 0;
         if (seq !== _sheetSeq || tripSeq !== getTripSeq() || !sheet.isConnected) {
-          sheet.classList.remove('sheet-prep', 'sheet-anim');
+          sheet.classList.remove('sheet-prep', 'sheet-anim', 'sheet-waapi');
           return;
         }
         sheet.classList.remove('sheet-prep');
-        startSheetSlideAnim(sheet, 440, () => onSheetOpenLanded(seq, tripSeq, sheet));
         sheet.classList.add('on');
         document.body.classList.add('sheet-open');
         sheet.setAttribute('aria-hidden', 'false');
+        startSheetOpenWaapi(sheet, seq, tripSeq);
       });
     });
   };

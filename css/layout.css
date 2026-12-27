@@ -882,10 +882,21 @@ html[data-theme=dark] #cards > .card2.dm-day-front {
 #sheet.sheet-prep {
   visibility: visible;
   pointer-events: none;
-  transition: none;
+  transform: translate3d(0, 0, 0);
+  opacity: .002;
+  box-shadow: none;
+  transition: none !important;
+}
+#sheet.sheet-waapi {
+  transition: none !important;
 }
 #sheet.sheet-anim {
   will-change: transform;
+}
+@media (max-width: 759px) {
+  #sheet.sheet-anim {
+    box-shadow: none;
+  }
 }
 
 /* GPS FAB & toast */
@@ -1132,13 +1143,11 @@ html[data-theme=dark] #a2hs button {
     opacity: 0;
     pointer-events: none;
   }
-  body.sheet-settled #top,
-  body.sheet-settled #topGhost,
-  body.sheet-settled #cards > .card2 {
+  body.sheet-open #top,
+  body.sheet-open #topGhost,
+  body.sheet-open #cards > .card2 {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
-  }
-  body.sheet-settled #cards > .card2 {
     pointer-events: none;
   }
   body.pop-open #gps,

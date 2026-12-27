@@ -1860,7 +1860,7 @@ html[data-theme=dark][data-ctry=hu] #pop:not([data-ctry]) a.pop-btn-p {
 }
 .tabs-ind {
   position: absolute;
-  left: 0;
+  left: 3px;
   top: 3px;
   bottom: 3px;
   z-index: 0;
@@ -1938,7 +1938,8 @@ html[data-theme=dark] .pl a:not(.btn):not(.pl-dk) {
 /* Editorial underline category filter bar between #tabs and #sbody (.pl-flt / .pl-fchip) */
 .pl-flt {
   position: relative;
-  min-height: 28px;
+  height: 29px;
+  min-height: 29px;
   margin: 9px 16px 0;
   padding: 0;
   display: flex;
@@ -1953,7 +1954,7 @@ html[data-theme=dark] .pl a:not(.btn):not(.pl-dk) {
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-x;
-  contain: layout style;
+  contain: strict;
   pointer-events: auto;
 }
 .pl-flt.vw-flt {
@@ -2007,6 +2008,17 @@ html[data-theme=dark] .pl-fchip:hover {
 .pl-fchip.on,
 .pl-fchip.on:hover {
   color: var(--color-accent-700);
+}
+.pl-flt:not(.ind-ready) .pl-fchip.on::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--color-accent-500);
+  pointer-events: none;
 }
 html[data-theme=dark] .pl-fchip.on,
 html[data-theme=dark] .pl-fchip.on:hover {
@@ -2618,37 +2630,29 @@ html[data-theme=dark] .sd-ext-dock.is-day-pin > .sdh.sdh-day-bar {
   border-color: color-mix(in srgb, var(--color-accent-500) 42%, var(--line));
 }
 #sbody.has-day-pinned {
-  margin: 8px 16px calc(env(safe-area-inset-bottom, 0px) + 12px);
-  border-radius: 18px;
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, .60);
-  padding: 10px 11px 12px;
+  margin: 8px 16px 0;
+  padding: 0 0 calc(env(safe-area-inset-bottom, 0px) + 12px);
+  border-radius: 18px 18px 0 0;
+  border: 0;
+  background: transparent;
   clip-path: none;
-}
-html[data-theme=dark] #sbody.has-day-pinned {
-  background: rgba(255, 255, 255, .055);
-  border-color: var(--lg-border);
-}
-#sbody.has-day-pinned.is-today,
-html[data-theme=dark] #sbody.has-day-pinned.is-today {
-  border-color: color-mix(in srgb, var(--color-accent-500) 42%, var(--line));
 }
 #sbody.has-day-pinned > .sd.sd-no-hd {
   margin: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  overflow: visible;
+  border-radius: 18px;
+}
+#sbody.has-day-pinned.is-today > .sd.sd-no-hd {
+  border-color: color-mix(in srgb, var(--color-accent-500) 42%, var(--line));
 }
 #sbody.has-day-pinned > .sd.sd-no-hd > .sd-bd {
-  padding: 0;
+  padding: 10px 11px 12px;
 }
 #sbody.has-day-pinned > .sd:not(.sd-no-hd) {
   margin-top: 12px;
-  border-radius: 14px;
+  border-radius: 18px;
 }
 #sbody.has-day-pinned > .sd:not(.sd-no-hd) > .sdh {
-  border-radius: 13px 13px 0 0;
+  border-radius: 17px 17px 0 0;
 }
 #sbody.has-day-pinned .sd > .sdh {
   position: relative;
