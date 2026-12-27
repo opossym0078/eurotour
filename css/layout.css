@@ -19,7 +19,8 @@
 ::view-transition-new(root) {
   z-index: 2;
 }
-/* Suppress UI CSS transitions & live blurs while View Transition runs */
+/* Suppress UI CSS transitions while View Transition captures the new theme snapshot
+   (keep live frosted glass intact so cards never blink opaque -> glass when the wave finishes) */
 html.theme-snap,
 html.theme-snap *,
 html.theme-snap *::before,
@@ -85,14 +86,7 @@ html[data-theme=dark] #map {
 body.map-moving #top,
 body.map-moving #topGhost,
 body.map-moving #gps,
-body.map-moving #sheet,
-html.theme-snap #top,
-html.theme-snap #topGhost,
-html.theme-snap #gps,
-html.theme-snap #pop > .pop-in,
-html.theme-snap .card2,
-html.theme-snap #cards > .trip-bar-inline,
-html.theme-snap #sheet {
+body.map-moving #sheet {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   background-color: var(--lg-moving);

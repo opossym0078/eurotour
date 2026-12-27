@@ -584,6 +584,9 @@ html[data-theme=dark] .vw-pill-st.is-ok {
 .vw-sub {
   font-size: 12px;
   line-height: 1.38;
+  color: color-mix(in srgb, var(--color-neutral-900) 76%, var(--color-accent-800));
+}
+html[data-theme=dark] .vw-sub {
   color: var(--color-neutral-700);
 }
 
@@ -933,10 +936,13 @@ html[data-theme=dark] .vv-hd {
   margin-top: 2px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  color: var(--color-neutral-600);
+  color: color-mix(in srgb, var(--color-neutral-900) 76%, var(--color-accent-800));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+html[data-theme=dark] .vv-sub {
+  color: var(--color-neutral-600);
 }
 
 /* Editorial underline tabs matching .pl-flt */
