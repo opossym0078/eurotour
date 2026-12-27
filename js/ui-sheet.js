@@ -159,6 +159,7 @@ let _fltIndRaf2 = 0;
 let _schRows = [];
 let _schActiveEl = null;
 let _schPinnedEl = null;
+let _schPinFromPop = false;
 let _schJustUnpinnedEl = null;
 let _schRaf = 0;
 let _mobileSchReturn = null;
@@ -680,7 +681,12 @@ function onSheetOpenLanded(seq, tripSeq, sheet) {
       pullChecklistSync();
     }
     if (WIDE() && !S.SGUIDE && S.stab === 'days') {
-      initScheduleSyncForBody($('#sbody'));
+      const sbdEl = $('#sbody');
+      if (_schPinnedEl && sbdEl && sbdEl.contains(_schPinnedEl)) {
+        _schRows = [...sbdEl.querySelectorAll('.sd[data-d] .sr.sr-i, .sd[data-d] .sr-conn.sr-i')];
+      } else {
+        initScheduleSyncForBody(sbdEl);
+      }
     }
     const job = _pendingSheetFlush;
     if (job && job.seq === seq && job.tripSeq === tripSeq) {
@@ -857,7 +863,19 @@ function clearScheduleRowClasses() {
     _schActiveEl.classList.remove('sr-act');
     _schActiveEl = null;
   }
+  _schPinFromPop = false;
   _schJustUnpinnedEl = null;
+}
+
+function handlePopClosed() {
+  clearActivePlaceCard();
+  if (_schPinFromPop) {
+    _schPinFromPop = false;
+    if (_schPinnedEl) {
+      _schPinnedEl.classList.remove('sr-pin');
+      _schPinnedEl = null;
+    }
+  }
 }
 
 function hideMobileSchedulePill() {
@@ -1045,20 +1063,24 @@ function activateScheduleRow(srEl, opts = {}) {
   const pan = Boolean(cfg.pan);
   const wave = cfg.wave !== false;
   const pin = Boolean(cfg.pin);
-  if (_schActiveEl === srEl && !pan && !pin) return;
+  const extraPlaces = Array.isArray(cfg.extraPlaces) ? cfg.extraPlaces : null;
+  if (_schActiveEl === srEl && !pan && !pin && !(extraPlaces && extraPlaces.length)) return;
   const payload = extractScheduleRowPayload(srEl);
   if (!payload) return;
-  if (pin && !payload.places.length && (!S.DAY || payload.dayKey !== S.DAY)) return;
+  const places =
+    extraPlaces && extraPlaces.length ? [...new Set([...payload.places, ...extraPlaces])] : payload.places;
+  if (pin && !places.length && (!S.DAY || payload.dayKey !== S.DAY)) return;
   if (_schActiveEl && _schActiveEl !== srEl) _schActiveEl.classList.remove('sr-act');
   _schActiveEl = srEl;
   srEl.classList.add('sr-act');
   if (pin) {
     if (_schPinnedEl && _schPinnedEl !== srEl) _schPinnedEl.classList.remove('sr-pin');
     _schPinnedEl = srEl;
+    _schPinFromPop = Boolean(cfg.fromPop);
     srEl.classList.add('sr-pin');
   }
-  highlightScheduleTargets(payload.dayKey, {
-    places: payload.places,
+  const ok = highlightScheduleTargets(payload.dayKey, {
+    places,
     legText: payload.legText,
     legTi: payload.legTi,
     legMode: payload.legMode,
@@ -1069,6 +1091,7 @@ function activateScheduleRow(srEl, opts = {}) {
     wave,
     mobile: false
   });
+  if (ok === false) clearScheduleRowClasses();
 }
 
 function pickScrollScheduleRow(sbd) {
@@ -4546,7 +4569,7 @@ export function initSheetEvents() {
   if (!_schEventsBound) {
     _schEventsBound = true;
     window.addEventListener('eurotour:schedule-cleared', handleExternalScheduleCleared);
-    window.addEventListener('eurotour:pop-closed', clearActivePlaceCard);
+    window.addEventListener('eurotour:pop-closed', handlePopClosed);
     window.addEventListener(
       'resize',
       () => {
@@ -5091,7 +5114,24 @@ export function initSheetEvents() {
         clearTimeout(_sheetPopTimer);
         _sheetPopTimer = null;
         if (WIDE()) {
-          if (r.classList.contains('pl')) setActivePlaceCard(r);
+          if (r.classList.contains('pl')) {
+            setActivePlaceCard(r);
+          } else if (r.classList.contains('pc') && !S.SGUIDE && S.stab === 'days') {
+            const srEl = r.closest('.sr');
+            if (srEl) {
+              const sObj = D.B[pb] && D.B[pb].all && D.B[pb].all[j];
+              const extraPlaces = sObj ? [sObj[0], nm(sObj[0])].filter(Boolean) : [];
+              const keepExplicitPin = _schPinnedEl === srEl && !_schPinFromPop;
+              _schJustUnpinnedEl = null;
+              activateScheduleRow(srEl, {
+                pan: false,
+                wave: true,
+                pin: true,
+                fromPop: !keepExplicitPin,
+                extraPlaces
+              });
+            }
+          }
           showPop(pb, j, { keepZoom: true });
           return;
         }
