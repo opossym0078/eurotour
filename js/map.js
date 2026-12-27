@@ -613,6 +613,67 @@ function bindLeglPillMeta(
         if (bestCodes.length) tied = bestCodes;
       }
 
+      if (tied.length > 1) {
+        const STOP_W = new Set(['мин', 'час', 'часа', 'ост', 'авт', 'трамвай', 'метро', 'поезд', 'пешком', 'авто', 'такси', 'трансфер']);
+        const pillWords = normSch(l.t)
+          .split(' ')
+          .filter(w => w.length >= 4 && !STOP_W.has(w) && !/^\d+$/.test(w));
+        if (pillWords.length) {
+          let bestW = 0;
+          const wScored = tied.map(c => {
+            const cn = normSch(c.n);
+            let sc = 0;
+            for (let i = 0; i < pillWords.length; i++) {
+              if (cn.includes(pillWords[i])) sc++;
+            }
+            if (sc > bestW) bestW = sc;
+            return { c, sc };
+          });
+          if (bestW > 0) tied = wScored.filter(x => x.sc === bestW).map(x => x.c);
+        }
+      }
+
+      if (tied.length > 1) {
+        const pillMin = parsePillMin(l.t);
+        if (pillMin > 0) {
+          const dp = elevKey && D.DAYPLAN && D.DAYPLAN[elevKey];
+          const dayObj = dp && D.B && D.B[dp.b] && D.B[dp.b].days && D.B[dp.b].days.find(dy => dy.d === elevKey);
+          const dayRows = (dayObj && dayObj.r) || [];
+          const minRe = new RegExp(`\\(\\s*(?:~|≈)?${pillMin}\\s*мин\\s*\\)`, 'i');
+          const rowMatched = dayRows.length
+            ? tied.filter(c =>
+                dayRows.some(r => {
+                  const rti = Array.isArray(r[3]) && r[3].length >= 2 ? r[3] : null;
+                  if (!rti) return false;
+                  const ra = Math.min(rti[0], rti[1]);
+                  const rb = Math.max(rti[0], rti[1]);
+                  return !(c.b < ra || c.a > rb) && minRe.test(String(r[1] || ''));
+                })
+              )
+            : [];
+          if (rowMatched.length) {
+            tied = rowMatched;
+          } else {
+            const expSpeed = m => (m === 'metro' ? 0.52 : m === 'bus' ? 0.35 : m === 'rail' ? 0.85 : 0.8);
+            const withKm = tied.filter(c => c.km > 0);
+            if (withKm.length) {
+              let bestErr = Infinity;
+              for (let i = 0; i < withKm.length; i++) {
+                const expKm = pillMin * expSpeed(withKm[i].m);
+                const err = Math.abs(withKm[i].km - expKm) / Math.max(expKm, 1);
+                if (err < bestErr) bestErr = err;
+              }
+              const bestDur = withKm.filter(c => {
+                const expKm = pillMin * expSpeed(c.m);
+                const err = Math.abs(c.km - expKm) / Math.max(expKm, 1);
+                return err <= bestErr + 0.12;
+              });
+              if (bestDur.length) tied = bestDur;
+            }
+          }
+        }
+      }
+
       if (tied.length > 1 && claimedElev) {
         const unclaimed = tied.filter(c => !claimedElev.has(c.esi));
         if (unclaimed.length) tied = unclaimed;
@@ -1231,12 +1292,34 @@ const SCH_CODE_RE = /\b(tgv|railjet|rjx?|ice|rer\s*[a-e]|s[1-9]|u\d+|m\d+|t[135]
 
 function extractSchCodes(normStr) {
   if (!normStr) return [];
+  const expanded = String(normStr).replace(/\b([umtfs])(\d+)\s*[/↔→-]\s*(\d+)\b/gi, '$1$2 $1$3');
   const out = [];
-  for (const m of normStr.matchAll(SCH_CODE_RE)) {
+  for (const m of expanded.matchAll(SCH_CODE_RE)) {
     const c = m[1].replace(/\s+/g, '');
     if (c && !out.includes(c)) out.push(c);
   }
   return out;
+}
+
+function parsePillMin(str) {
+  const s = String(str || '');
+  const hm = /(\d+)\s*ч(?:\s*(\d+))?/i.exec(s);
+  if (hm) return Number(hm[1]) * 60 + (hm[2] ? Number(hm[2]) : 0);
+  const mm = /(\d+)\s*мин/i.exec(s);
+  return mm ? Number(mm[1]) : 0;
+}
+
+function resolveScheduleRowText(dayKey, rowIdx, legText) {
+  const parts = [];
+  if (legText) parts.push(legText);
+  if (dayKey && rowIdx >= 0 && D.DAYPLAN && D.DAYPLAN[dayKey] && D.B) {
+    const b = D.B[D.DAYPLAN[dayKey].b];
+    const dy = b && Array.isArray(b.days) ? b.days.find(d => d.d === dayKey) : null;
+    if (dy && Array.isArray(dy.r) && dy.r[rowIdx] && dy.r[rowIdx][1]) {
+      parts.push(String(dy.r[rowIdx][1]));
+    }
+  }
+  return parts.join(' ');
 }
 
 function matchScheduleLegTi(dayKey, legText, rowIdx = -1, rowTotal = 0, legMode = '', legKm = null) {
@@ -1428,6 +1511,8 @@ export function clearScheduleHighlight(opts = {}) {
   stopRouteWave();
   if (st.routeHl) {
     highlightTimelineRange(null, null);
+  } else if (st.pillsStrictHidden) {
+    setForcedRoutePills(null, null, null);
   }
   schedDeclutter(0);
   if (!silent) {
@@ -1488,9 +1573,29 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
   collect(S.lyrBases);
   collect(S.lyrView);
 
+  let legTi = null;
+  if (dayKey && _activeRouteCtx && _activeRouteCtx.key === dayKey) {
+    if (explicitTi) {
+      const steps = (_activeRouteCtx.plan && _activeRouteCtx.plan.steps) || [];
+      if (steps.length) {
+        const maxStep = steps.length - 1;
+        const a = Math.max(0, Math.min(maxStep, explicitTi[0]));
+        const b = Math.max(0, Math.min(maxStep, explicitTi[1]));
+        legTi = [Math.min(a, b), Math.max(a, b)];
+      }
+    } else if (legText) {
+      legTi = matchScheduleLegTi(dayKey, legText, rowIdx, rowTotal, legMode, legKm);
+    }
+  }
+
   const matched = [];
   const matchedSetInit = new Set();
+  const textMatchedXfers = new Set();
   const addHit = m => {
+    if (legTi && m._isXfer) {
+      textMatchedXfers.add(m);
+      return;
+    }
     if (!matchedSetInit.has(m)) {
       matchedSetInit.add(m);
       matched.push(m);
@@ -1543,21 +1648,6 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
     }
   }
 
-  let legTi = null;
-  if (dayKey && _activeRouteCtx && _activeRouteCtx.key === dayKey) {
-    if (explicitTi) {
-      const steps = (_activeRouteCtx.plan && _activeRouteCtx.plan.steps) || [];
-      if (steps.length) {
-        const maxStep = steps.length - 1;
-        const a = Math.max(0, Math.min(maxStep, explicitTi[0]));
-        const b = Math.max(0, Math.min(maxStep, explicitTi[1]));
-        legTi = [Math.min(a, b), Math.max(a, b)];
-      }
-    } else if (legText) {
-      legTi = matchScheduleLegTi(dayKey, legText, rowIdx, rowTotal, legMode, legKm);
-    }
-  }
-
   if (!matched.length && !legTi) {
     clearScheduleHighlight();
     return false;
@@ -1596,10 +1686,12 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
     const activeLiftIdxs = new Set();
     const activeLiftEps = [];
     const activeStepEps = [];
+    const activeSteps = [];
     const planSteps = _activeRouteCtx.plan.steps;
     for (let i = 0; i < planSteps.length; i++) {
       const st = planSteps[i];
       if (st.stepIdx < sa || st.stepIdx > sb) continue;
+      activeSteps.push(st);
       let epA = null;
       let epB = null;
       if (Array.isArray(st.raw) && st.raw.length >= 2) {
@@ -1614,6 +1706,131 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
         if (epA && epB) activeLiftEps.push(epA, epB);
       }
     }
+    activeSteps.sort((a, b) => a.stepIdx - b.stepIdx);
+
+    const stepDirEps = st => {
+      if (!Array.isArray(st.raw) || st.raw.length < 2) return { start: null, end: null };
+      const lo = Math.max(0, Math.min(st.raw.length - 1, st.lo));
+      const hi = Math.max(0, Math.min(st.raw.length - 1, st.hi));
+      return st.rev ? { start: st.raw[hi], end: st.raw[lo] } : { start: st.raw[lo], end: st.raw[hi] };
+    };
+    const stepNormMode = st => {
+      const rawM = (st.style && st.style.mode) || (st.refType === 'w' ? 'walk' : st.refType === 'l' ? 'lift' : 'car');
+      return rawM === 'xfer' ? 'walk' : rawM;
+    };
+
+    // Collect true boarding/alighting/mode-change transfer points AND same-mode line-change junctions
+    const mustXferPts = [];
+    const walkEndXferPts = [];
+    const sameModeXferPts = [];
+    if (activeSteps.length) {
+      const firstSt = activeSteps[0];
+      const lastSt = activeSteps[activeSteps.length - 1];
+      const firstM = stepNormMode(firstSt);
+      const lastM = stepNormMode(lastSt);
+      const firstEps = stepDirEps(firstSt);
+      const lastEps = stepDirEps(lastSt);
+      if (firstM !== 'walk' && firstEps.start) mustXferPts.push(firstEps.start);
+      else if (firstM === 'walk' && firstEps.start) walkEndXferPts.push(firstEps.start);
+      if (lastM !== 'walk' && lastEps.end) mustXferPts.push(lastEps.end);
+      else if (lastM === 'walk' && lastEps.end) walkEndXferPts.push(lastEps.end);
+
+      for (let i = 0; i < activeSteps.length - 1; i++) {
+        const curSt = activeSteps[i];
+        const nxtSt = activeSteps[i + 1];
+        const curM = stepNormMode(curSt);
+        const nxtM = stepNormMode(nxtSt);
+        const curEps = stepDirEps(curSt);
+        const nxtEps = stepDirEps(nxtSt);
+        if (curM !== nxtM) {
+          if (curEps.end) mustXferPts.push(curEps.end);
+          if (nxtEps.start) mustXferPts.push(nxtEps.start);
+        } else if (curM !== 'walk' && curM !== 'car') {
+          if (curEps.end) sameModeXferPts.push(curEps.end);
+          if (nxtEps.start) sameModeXferPts.push(nxtEps.start);
+        }
+      }
+    }
+
+    const xferMarkers = [];
+    for (let i = 0; i < allMarkers.length; i++) {
+      const m = allMarkers[i];
+      if (!m._isXfer || typeof m.getLatLng !== 'function') continue;
+      const mll = m.getLatLng();
+      if (mll) xferMarkers.push({ m, pt: [mll.lat, mll.lng] });
+    }
+
+    const addClosestXferAt = (pt, maxKm = 0.085, allowSet = null) => {
+      let bestD = Infinity;
+      for (let i = 0; i < xferMarkers.length; i++) {
+        if (allowSet && !allowSet.has(xferMarkers[i].m)) continue;
+        const d = hv(xferMarkers[i].pt, pt);
+        if (d < bestD) bestD = d;
+      }
+      if (bestD > maxKm) return;
+      for (let i = 0; i < xferMarkers.length; i++) {
+        if (allowSet && !allowSet.has(xferMarkers[i].m)) continue;
+        const d = hv(xferMarkers[i].pt, pt);
+        if (d <= bestD + 0.008 && d <= maxKm) {
+          const m = xferMarkers[i].m;
+          if (!matchedSet.has(m)) {
+            matchedSet.add(m);
+            matched.push(m);
+          }
+        }
+      }
+    };
+
+    for (let i = 0; i < mustXferPts.length; i++) {
+      addClosestXferAt(mustXferPts[i], 0.085);
+    }
+    if (textMatchedXfers.size && walkEndXferPts.length) {
+      for (let i = 0; i < walkEndXferPts.length; i++) {
+        addClosestXferAt(walkEndXferPts[i], 0.085, textMatchedXfers);
+      }
+    }
+
+    if (sameModeXferPts.length && xferMarkers.length) {
+      const rowNorm = normSch(resolveScheduleRowText(dayKey, rowIdx, legText));
+      const rowCodes = extractSchCodes(rowNorm);
+      for (let pi = 0; pi < sameModeXferPts.length; pi++) {
+        const pt = sameModeXferPts[pi];
+        let bestD = Infinity;
+        for (let i = 0; i < xferMarkers.length; i++) {
+          const d = hv(xferMarkers[i].pt, pt);
+          if (d < bestD) bestD = d;
+        }
+        if (bestD > 0.085) continue;
+        for (let i = 0; i < xferMarkers.length; i++) {
+          const d = hv(xferMarkers[i].pt, pt);
+          if (d > bestD + 0.008 || d > 0.085) continue;
+          const m = xferMarkers[i].m;
+          if (matchedSet.has(m)) continue;
+          const rawXf = String(m._xfRawName || '');
+          const xfCodes = extractSchCodes(normSch(rawXf));
+          let isRealSameModeXfer = false;
+          if (xfCodes.length >= 2) {
+            // Dual-line transfer hub (e.g. M14→M12, M9→M1, M1/13, M8→M14, M4↔M3, T1↔T5):
+            // highlight ONLY when the selected schedule row actually transfers between BOTH lines!
+            let codeHits = 0;
+            for (let ci = 0; ci < xfCodes.length; ci++) {
+              if (rowCodes.includes(xfCodes[ci])) codeHits++;
+            }
+            isRealSameModeXfer = codeHits >= 2;
+          } else if (xfCodes.length === 0) {
+            // Single-label rail/transit junction (e.g. Zweilütschinen, Айрылык Чешмеси):
+            // highlight ONLY when explicitly named in the selected schedule row
+            const coreToken = normSch(rawXf.split(/[·(]/)[0]).split(' ')[0] || '';
+            isRealSameModeXfer = coreToken.length >= 5 && rowNorm.includes(coreToken);
+          }
+          if (isRealSameModeXfer) {
+            matchedSet.add(m);
+            matched.push(m);
+          }
+        }
+      }
+    }
+
     if (activeLiftIdxs.size || activeStepEps.length) {
       for (let i = 0; i < allMarkers.length; i++) {
         const m = allMarkers[i];
@@ -1626,8 +1843,9 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
           if (mll) {
             const pt = [mll.lat, mll.lng];
             for (let j = 0; j < activeLiftEps.length; j++) {
-              if (hv(pt, activeLiftEps[j]) <= 0.08) {
-                liftKeepSet.add(m);
+              if (hv(pt, activeLiftEps[j]) <= 0.085) {
+                matchedSet.add(m);
+                matched.push(m);
                 break;
               }
             }
@@ -1702,11 +1920,15 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
   }
 
   let routeHl = false;
+  let pillsStrictHidden = false;
   if (legTi) {
-    highlightTimelineRange(dayKey, legTi, { wave: wantWave });
+    highlightTimelineRange(dayKey, legTi, { wave: wantWave, strictHide: true });
     routeHl = true;
-  } else if (hadRouteHl) {
-    highlightTimelineRange(null, null);
+    pillsStrictHidden = true;
+  } else {
+    if (hadRouteHl) highlightTimelineRange(null, null, { keepHiddenPills: true });
+    setForcedRoutePills(null, null, null, { strictHide: true });
+    pillsStrictHidden = true;
   }
 
   _schState = {
@@ -1716,6 +1938,7 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
     touchedEls,
     forcedTips,
     routeHl,
+    pillsStrictHidden,
     legTi,
     wave: wantWave,
     lastReq: {
@@ -1813,8 +2036,9 @@ function pillCoverageAgainstRange(meta, rangeInfo) {
   return { force, hide: !force };
 }
 
-function setForcedRoutePills(hlRefs, hideRefs = null, rangeInfo = null) {
+function setForcedRoutePills(hlRefs, hideRefs = null, rangeInfo = null, opts = null) {
   let changed = false;
+  const strictHide = !!(opts && opts.strictHide);
   const hasRange = Boolean(rangeInfo && rangeInfo.covByRef && rangeInfo.covByRef.size > 0);
   for (let i = 0; i < _routePills.length; i++) {
     const tt = _routePills[i];
@@ -1826,11 +2050,17 @@ function setForcedRoutePills(hlRefs, hideRefs = null, rangeInfo = null) {
       if (res) {
         force = res.force;
         hide = res.hide;
+      } else if (strictHide) {
+        force = false;
+        hide = true;
       } else {
         const refKey = `${meta.refType}:${meta.refIdx}`;
         hide = !!(refKey && hideRefs && hideRefs.has(refKey));
         force = !hide && !!(refKey && hlRefs && hlRefs.has(refKey));
       }
+    } else if (strictHide) {
+      force = false;
+      hide = true;
     } else if (meta && (hlRefs || hideRefs)) {
       const refKey = `${meta.refType}:${meta.refIdx}`;
       hide = !!(refKey && hideRefs && hideRefs.has(refKey));
@@ -1975,6 +2205,8 @@ function buildHighlightPolylines(step, zoom, rOpt, hlCas, hlFg, hlOv, hlTrims) {
 
 export function highlightTimelineRange(key, tiRange, opts = {}) {
   const wantWave = !!(opts && opts.wave);
+  const strictHide = opts && opts.strictHide !== undefined ? !!opts.strictHide : true;
+  const keepHiddenPills = !!(opts && opts.keepHiddenPills);
   const clearReq = !Array.isArray(tiRange) || tiRange.length < 2;
   if (clearReq) {
     if (key != null && _hlState && _hlState.key !== key) return;
@@ -1989,7 +2221,7 @@ export function highlightTimelineRange(key, tiRange, opts = {}) {
     if (!_scrubState) {
       applyRouteDim('none', true);
     }
-    const pillsChanged = !_scrubState ? setForcedRoutePills(null, null) : false;
+    const pillsChanged = !_scrubState && !keepHiddenPills ? setForcedRoutePills(null, null, null) : false;
     if (hadHl) flushStaticCanvas();
     if (pillsChanged) schedDeclutter(0);
     return;
@@ -2017,6 +2249,12 @@ export function highlightTimelineRange(key, tiRange, opts = {}) {
       stopRouteWave();
       _hlState.wave = false;
     }
+    if (strictHide && !_hlState.strictHide) {
+      _hlState.strictHide = true;
+      if (setForcedRoutePills(_hlState.hlRefs, _hlState.hideRefs, _hlState.rangeInfo, { strictHide: true })) {
+        schedDeclutter(0);
+      }
+    }
     return;
   }
 
@@ -2024,7 +2262,7 @@ export function highlightTimelineRange(key, tiRange, opts = {}) {
   if (_scrubState && !_scrubState.scopeTi && _scrubState.key === _activeRouteCtx.key) {
     const steps = (_activeRouteCtx.plan && _activeRouteCtx.plan.steps) || [];
     const rangeInfo = classifyRangePillRefs(steps, startIdx, endIdx);
-    if (setForcedRoutePills(rangeInfo.hlRefs, rangeInfo.hideRefs, rangeInfo)) schedDeclutter(0);
+    if (setForcedRoutePills(rangeInfo.hlRefs, rangeInfo.hideRefs, rangeInfo, { strictHide })) schedDeclutter(0);
     return;
   }
 
@@ -2063,7 +2301,7 @@ export function highlightTimelineRange(key, tiRange, opts = {}) {
 
   _hlGrp = stageRouteGroup(hlCas, hlFg, hlOv);
   _hlGrp.addTo(S.lyrRoute);
-  _hlState = { key: _activeRouteCtx.key, range: [startIdx, endIdx], hlRefs, hideRefs, rangeInfo, wave: wantWave };
+  _hlState = { key: _activeRouteCtx.key, range: [startIdx, endIdx], hlRefs, hideRefs, rangeInfo, strictHide, wave: wantWave };
 
   const targetMode = _scrubState && _scrubState.scopeTi ? 'scrub-zoom' : 'hl';
   applyRouteDim(targetMode, true);
@@ -2071,7 +2309,7 @@ export function highlightTimelineRange(key, tiRange, opts = {}) {
   if (wantWave && !_scrubState) {
     startRouteWave(S.map, _activeRouteCtx.plan, [startIdx, endIdx]);
   }
-  if (setForcedRoutePills(hlRefs, hideRefs, rangeInfo)) schedDeclutter(0);
+  if (setForcedRoutePills(hlRefs, hideRefs, rangeInfo, { strictHide })) schedDeclutter(0);
 }
 
 export function setRouteScrub(key, opts) {
@@ -2146,7 +2384,12 @@ export function clearRouteScrub() {
   let pillsChanged = false;
   if (_hlState && _activeRouteCtx && _hlState.key === _activeRouteCtx.key && _hlGrp) {
     dimChanged = applyRouteDim('hl', true);
-    pillsChanged = setForcedRoutePills(_hlState.hlRefs || null, _hlState.hideRefs || null, _hlState.rangeInfo || null);
+    pillsChanged = setForcedRoutePills(
+      _hlState.hlRefs || null,
+      _hlState.hideRefs || null,
+      _hlState.rangeInfo || null,
+      { strictHide: !!_hlState.strictHide }
+    );
     const schMatchesHl = Boolean(
       _schState &&
         _schState.routeHl &&
@@ -4686,6 +4929,8 @@ export function renderDay(anim = true) {
       zIndexOffset: 2200
     }).addTo(lyrSights);
     m._isXfer = true;
+    m._xfRawName = x.n || '';
+    m._xfIcon = xIc;
     tagMarkerNames(m, [x.n, hub && hub.n, hub && nm(hub.n)]);
     if (hub) {
       m.bindTooltip(nm(hub.n), { permanent: true, direction: 'right', offset: [14, 0], className: 'lb ls' });

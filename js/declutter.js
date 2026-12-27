@@ -490,15 +490,21 @@ export function declutter() {
       if (!el) return;
       const meta = (src && src._segMeta) || el._segMeta || null;
       const forceShow = src ? !!src._segForceShow : !!el._segForceShow;
+      const forceHide = src ? !!src._segForceHide : !!el._segForceHide;
       const tipLayer = tt || (layer.options && layer.options.direction ? layer : null);
-      if (meta || forceShow || tipLayer) {
-        pillLayerByEl.set(el, { tt: tipLayer, meta, forceShow });
+      if (meta || forceShow || forceHide || tipLayer) {
+        pillLayerByEl.set(el, { tt: tipLayer, meta, forceShow, forceHide });
       }
     });
   }
 
   const els = rawEls
-    .filter(e => !e.classList.contains('lbase'))
+    .filter(e => {
+      if (e.classList.contains('lbase')) return false;
+      const info = pillLayerByEl.get(e);
+      if (e._segForceHide || (info && info.forceHide)) return false;
+      return true;
+    })
     .map((e, idx) => {
       const isLift = e.classList.contains('llift');
       const isLeg = e.classList.contains('lleg');
