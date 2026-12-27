@@ -783,6 +783,7 @@ function morphToCard(
   targetC,
   { anim = true, preserveBridge = false, keepClosingDay = false, onMorphDone = null } = {}
 ) {
+  if (WIDE() && S.POPLL) hidePop();
   cancelAllMorphInput({ clearCoast: true });
   if (!keepClosingDay) clearClosingDayState();
   if (!document.body.classList.contains('pop-open')) {
@@ -823,6 +824,7 @@ export function morphToTripCard(
   { anim = true, minDurMs = 560, preserveBridge = false } = {}
 ) {
   if (!tripId) return false;
+  if (WIDE() && S.POPLL) hidePop();
   if (!isUnifiedRail()) {
     if (tripId === curTripId()) {
       morphToCard(targetC, { anim, preserveBridge });
@@ -3575,6 +3577,7 @@ export function initStrip() {
   strip.onclick = e => {
     const s = e.target.closest('.dy');
     if (s) {
+      if (WIDE() && S.POPLL) hidePop();
       if (S.DAY === s.dataset.d) {
         exitDay(isSingleBase() ? 1 : D.DAYPLAN[S.DAY].b + 1);
       } else {
@@ -4727,6 +4730,7 @@ export function initCards() {
       }
 
       _dmWheelDir = dir;
+      if (S.POPLL) hidePop();
       if (!ensureCardMorphReady()) return;
       const maxP = Math.max(0, _dmCards.length - 1);
       if (!_dmWheelActive) {
@@ -4751,7 +4755,12 @@ export function initCards() {
 
   cards.onclick = async e => {
     if (performance.now() < _dmSuppressClickUntil) return;
-    if (e.target.closest('.elv,#offb,[data-off-trip],#euroInlineBar')) return;
+    if (e.target.closest('#offb,[data-off-trip]')) {
+      if (WIDE() && S.POPLL) hidePop();
+      return;
+    }
+    if (e.target.closest('.elv,#euroInlineBar')) return;
+    if (WIDE() && S.POPLL) hidePop();
     const sq = e.target.closest('[data-seq]');
     if (!sq) _dayBrowseBridge = null;
     const cardEl = e.target.closest('.card2');
@@ -5006,6 +5015,7 @@ export function initCards() {
         }
         if (touchLock !== 'v') return;
         if (e.cancelable) e.preventDefault();
+        if (S.POPLL) hidePop();
         if (!_dmDragActive) {
           cancelAllMorphInput({ clearCoast: true });
           clearClosingDayState();

@@ -52,6 +52,7 @@ import { MT, srcLinks, fmtD, WIc, normWxCode } from './weather.js';
 import { cancelDeclutter } from './declutter.js';
 import {
   showPop,
+  hidePop,
   closePop,
   syncVpBtn,
   highlightScheduleTargets,
@@ -3360,6 +3361,7 @@ export async function openGuide(t = 'chk', opts = {}) {
   void opts;
   const sheet = $('#sheet');
   if (!sheet) return;
+  if (WIDE() && S.POPLL) hidePop();
   const wasOpen = sheet.classList.contains('on');
   const sbdInit = $('#sbody');
   if (!wasOpen && sbdInit && sbdInit.scrollTop) sbdInit.scrollTop = 0;
@@ -3985,6 +3987,7 @@ export async function openSheet(i, tab, dk, opts = {}) {
   const sheet = $('#sheet');
   const b = D.B[i];
   if (!b || !sheet) return;
+  if (WIDE() && S.POPLL) hidePop();
   const wasOpen = sheet.classList.contains('on');
   const keepFilter = Boolean(opts && opts.keepFilter);
   const sbdInit = $('#sbody');
@@ -4130,6 +4133,7 @@ export function closeSheet(opts = {}) {
   const instant = Boolean(opts && opts.instant);
   const fromFold = Boolean(opts && opts._fromFold);
   const sheet = $('#sheet');
+  if (WIDE() && S.POPLL) hidePop();
 
   cancelSheetOpenRaf();
   cancelPlFoldDelay();
@@ -4367,6 +4371,7 @@ export function initSheetEvents() {
     tabs.onclick = e => {
       const x = e.target.closest('button');
       if (!x) return;
+      if (WIDE() && S.POPLL) hidePop();
       if (S.SGUIDE && x.dataset.g) {
         if (x.dataset.g === S.GTAB) return;
         resetSheetFilters();
@@ -4415,6 +4420,7 @@ export function initSheetEvents() {
         if (S.SGUIDE) {
           const k = GTABS.indexOf(S.GTAB) + (dx < 0 ? 1 : -1);
           if (k < 0 || k >= GTABS.length) return;
+          if (WIDE() && S.POPLL) hidePop();
           resetSheetFilters();
           S.GTAB = GTABS[k];
           renderGuide();
@@ -4424,6 +4430,7 @@ export function initSheetEvents() {
           const T = S.SDAY ? TABS.slice(0, 2) : TABS;
           const k = T.indexOf(S.stab) + (dx < 0 ? 1 : -1);
           if (k < 0 || k >= T.length) return;
+          if (WIDE() && S.POPLL) hidePop();
           resetSheetFilters();
           clearActivePlaceCard();
           S.stab = T[k];
@@ -4554,12 +4561,14 @@ export function initSheetEvents() {
       const jumpDayBtn = e.target.closest('[data-jump-day]');
       if (jumpDayBtn) {
         e.stopPropagation();
+        if (WIDE() && S.POPLL) hidePop();
         jumpToDockedDay(sbd, jumpDayBtn.dataset.jumpDay);
         return;
       }
       const fltBtn = e.target.closest('.pl-fchip[data-pflt]');
       if (fltBtn) {
         e.stopPropagation();
+        if (WIDE() && S.POPLL) hidePop();
         flushPendingSheetContent({ sync: true });
         const nextCat = fltBtn.dataset.pflt;
         const changed = nextCat !== _plFilter;
@@ -4570,6 +4579,7 @@ export function initSheetEvents() {
       const wfltBtn = e.target.closest('.pl-fchip[data-wflt]');
       if (wfltBtn) {
         e.stopPropagation();
+        if (WIDE() && S.POPLL) hidePop();
         const flt = wfltBtn.closest('.pl-flt');
         const prevBtn = flt ? flt.querySelector('.pl-fchip.on[data-wflt]') : null;
         const prevId = prevBtn ? prevBtn.dataset.wflt : '';
@@ -4598,6 +4608,7 @@ export function initSheetEvents() {
       const vo = e.target.closest('[data-vault-open]');
       if (vo && !e.target.closest('.vw-root')) {
         e.stopPropagation();
+        if (WIDE() && S.POPLL) hidePop();
         openTicketViewer(vo.dataset.vaultOpen);
         return;
       }
@@ -4633,12 +4644,14 @@ export function initSheetEvents() {
       const syncBtn = e.target.closest('[data-ck-sync]');
       if (syncBtn) {
         e.stopPropagation();
+        if (WIDE() && S.POPLL) hidePop();
         triggerSyncNow();
         return;
       }
       const doneTog = e.target.closest('[data-ck-done-tog]');
       if (doneTog) {
         e.stopPropagation();
+        if (WIDE() && S.POPLL) hidePop();
         _ckDoneOpen = !_ckDoneOpen;
         doneTog.setAttribute('aria-expanded', _ckDoneOpen ? 'true' : 'false');
         const box = doneTog.closest('.ck-done-box');
@@ -4656,6 +4669,7 @@ export function initSheetEvents() {
       if (ck) {
         if (e.target.closest('a')) return;
         e.preventDefault();
+        if (WIDE() && S.POPLL) hidePop();
         const id = ck.dataset.ck;
         if (_ckPending.has(id)) return;
         const row = (D.CHECKLIST || []).find(x => x[0] === id);
@@ -4863,6 +4877,7 @@ export function initSheetEvents() {
       const srEl = srHit && srHit.classList.contains('sr-cpill') ? srHit.closest('.sr-conn.sr-i') : srHit;
       if (srEl && !S.SGUIDE && S.stab === 'days') {
         if (WIDE()) {
+          if (S.POPLL) hidePop();
           if (_schPinnedEl === srEl) {
             const payload = extractScheduleRowPayload(srEl);
             clearScheduleRowClasses();
@@ -4968,6 +4983,7 @@ export function initSheetEvents() {
       if (S.SGUIDE) {
         const k = GTABS.indexOf(S.GTAB) + d;
         if (k < 0 || k >= GTABS.length) return;
+        if (WIDE() && S.POPLL) hidePop();
         resetSheetFilters();
         S.GTAB = GTABS[k];
         renderGuide();
@@ -4977,6 +4993,7 @@ export function initSheetEvents() {
         const T = S.SDAY ? TABS.slice(0, 2) : TABS;
         const k = T.indexOf(S.stab) + d;
         if (k < 0 || k >= T.length) return;
+        if (WIDE() && S.POPLL) hidePop();
         resetSheetFilters();
         clearActivePlaceCard();
         S.stab = T[k];

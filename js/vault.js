@@ -1583,22 +1583,31 @@ function bindPdfStageInteractions(stage) {
   stage.addEventListener('pointercancel', endPan);
 }
 
-function renderQrDetailsPane(item, qrIdx, token) {
+function getViewerItemParts(item) {
   const qrs = Array.isArray(item.qrs) ? item.qrs : [];
   const pages = Array.isArray(item.pages) ? item.pages : [];
   const codes = Array.isArray(item.codes) && item.codes.length ? item.codes : item.primaryCode ? [item.primaryCode] : [];
-  const details = Array.isArray(item.details) ? item.details : [];
+  const details = Array.isArray(item.details)
+    ? item.details.filter(d => Array.isArray(d) && d[0] && d[1])
+    : [];
+  const hasQrs = qrs.length > 0;
+  const hasInfo = Boolean(item.warn || codes.length || details.length || item.url || (!hasQrs && pages.length));
+  return { qrs, pages, codes, details, hasQrs, hasInfo };
+}
 
-  let html = '<div class="vv-scroll"><div class="vv-inner">';
+function renderQrDetailsPane(item, qrIdx, token) {
+  const { qrs, pages, codes, details, hasQrs, hasInfo } = getViewerItemParts(item);
+  const safeQrIdx = hasQrs ? Math.max(0, Math.min(qrs.length - 1, qrIdx)) : 0;
 
-  if (qrs.length) {
-    const curQr = qrs[Math.max(0, Math.min(qrs.length - 1, qrIdx))];
+  let qrHtml = '';
+  if (hasQrs) {
+    const curQr = qrs[safeQrIdx];
     const switcher =
       qrs.length > 1
         ? `<div class="vv-qr-sw">${qrs
             .map(
               (q, i) =>
-                `<button type="button" class="vv-qr-pill${i === qrIdx ? ' on' : ''}" data-vv-qr="${i}">${escH(q.label || `Билет ${i + 1}`)}</button>`
+                `<button type="button" class="vv-qr-pill${i === safeQrIdx ? ' on' : ''}" data-vv-qr="${i}">${escH(q.label || `Билет ${i + 1}`)}</button>`
             )
             .join('')}</div>`
         : '';
@@ -1612,7 +1621,7 @@ function renderQrDetailsPane(item, qrIdx, token) {
         `</button>`
       : '';
 
-    html +=
+    qrHtml =
       switcher +
       `<div class="vv-qr-card">` +
       `<div class="vv-qr-label">${escH(curQr.label || item.title)}</div>` +
@@ -1621,24 +1630,24 @@ function renderQrDetailsPane(item, qrIdx, token) {
       `</div>`;
   }
 
+  let infoHtml = '';
   if (item.warn) {
     const tone = item.warnTone === 'warn' ? 'tone-warn' : 'tone-ok';
-    html += `<div class="vw-warn ${tone} vv-warn">${escH(item.warn)}</div>`;
+    infoHtml += `<div class="vw-warn ${tone} vv-warn">${escH(item.warn)}</div>`;
   }
 
   if (codes.length) {
-    html += `<div class="vv-sec"><div class="vv-sec-t">Коды и номера</div><div class="vw-codes">${codes.map(renderCodeChip).join('')}</div></div>`;
+    infoHtml += `<div class="vv-sec"><div class="vv-sec-t">Коды и номера</div><div class="vw-codes">${codes.map(renderCodeChip).join('')}</div></div>`;
   }
 
-  if (!qrs.length && pages.length) {
-    html += `<button type="button" class="btn btn-primary vv-jump-pdf" data-vv-tab="pages">${vIco('doc', '')}<span>Открыть страницы PDF (${pages.length})</span></button>`;
+  if (!hasQrs && pages.length) {
+    infoHtml += `<button type="button" class="btn btn-primary vv-jump-pdf" data-vv-tab="pages">${vIco('doc', '')}<span>Открыть страницы PDF (${pages.length})</span></button>`;
   }
 
   if (details.length) {
-    html +=
+    infoHtml +=
       `<div class="vv-sec"><div class="vv-sec-t">Детали</div><div class="vv-det-card">` +
       details
-        .filter(d => Array.isArray(d) && d[0] && d[1])
         .map(d => `<div class="vv-det-row"><span>${escH(d[0])}</span><div>${linkifySafe(d[1])}</div></div>`)
         .join('') +
       `</div></div>`;
@@ -1646,15 +1655,19 @@ function renderQrDetailsPane(item, qrIdx, token) {
 
   if (item.url) {
     const extLbl = /tripster/i.test(item.url) ? 'Открыть бронь на Tripster' : 'Открыть ссылку';
-    html += `<a class="btn btn-secondary vv-url-btn" href="${escAttr(item.url)}" target="_blank" rel="noopener">${svgI('lnk', '')}<span>${extLbl}</span></a>`;
+    infoHtml += `<a class="btn btn-secondary vv-url-btn" href="${escAttr(item.url)}" target="_blank" rel="noopener">${svgI('lnk', '')}<span>${extLbl}</span></a>`;
   }
 
-  html += '</div></div>';
+  const innerHtml =
+    hasQrs && hasInfo
+      ? `<div class="vv-inner vv-split"><div class="vv-qr-col">${qrHtml}</div><div class="vv-info-col">${infoHtml}</div></div>`
+      : `<div class="vv-inner">${qrHtml}${infoHtml}</div>`;
+  const html = `<div class="vv-scroll">${innerHtml}</div>`;
 
   // Async decrypt QR image into #vvQrFrame after DOM insert
   const loadQr = () => {
-    if (!qrs.length) return;
-    const curQr = qrs[Math.max(0, Math.min(qrs.length - 1, qrIdx))];
+    if (!hasQrs) return;
+    const curQr = qrs[safeQrIdx];
     const frame = $('#vvQrFrame');
     if (!frame || !curQr || !curQr.f) return;
 
@@ -1676,7 +1689,7 @@ function renderQrDetailsPane(item, qrIdx, token) {
 
     // Warm up other QR codes for instant passenger switching
     qrs.forEach((q, idx) => {
-      if (idx !== qrIdx && q && q.f && !_blobUrlCache.has(q.f)) {
+      if (idx !== safeQrIdx && q && q.f && !_blobUrlCache.has(q.f)) {
         decryptAssetUrl(q.f, q.mime || 'image/png').catch(() => {});
       }
     });
@@ -1780,8 +1793,11 @@ function renderViewerContent() {
   const { item, tab, qrIdx, pageIdx, zoom } = _viewerState;
   const token = ++_viewerToken;
 
-  const qrs = Array.isArray(item.qrs) ? item.qrs : [];
-  const pages = Array.isArray(item.pages) ? item.pages : [];
+  const { qrs, pages, hasQrs, hasInfo } = getViewerItemParts(item);
+
+  el.classList.toggle('vv-mode-pages', tab === 'pages');
+  el.classList.toggle('vv-has-qr', tab !== 'pages' && hasQrs && hasInfo);
+  el.classList.toggle('vv-qr-only', tab !== 'pages' && hasQrs && !hasInfo);
 
   const titleEl = el.querySelector('#vvTitle');
   const subEl = el.querySelector('#vvSub');
@@ -1855,7 +1871,7 @@ export function openTicketViewer(itemId, originEl = null) {
     fs: false
   };
   _viewerOpen = true;
-  el.classList.remove('vv-fs');
+  el.classList.remove('vv-fs', 'vv-mode-pages', 'vv-has-qr', 'vv-qr-only');
   el.setAttribute('aria-hidden', 'false');
   syncBodyVaultOpen();
   renderViewerContent();
@@ -1877,7 +1893,7 @@ function closeTicketViewer() {
   _viewerOpen = false;
   _viewerState = null;
   ++_viewerToken;
-  el.classList.remove('on', 'vv-fs');
+  el.classList.remove('on', 'vv-fs', 'vv-mode-pages', 'vv-has-qr', 'vv-qr-only');
   el.setAttribute('aria-hidden', 'true');
   syncBodyVaultOpen();
   return true;

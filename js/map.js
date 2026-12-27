@@ -83,6 +83,9 @@ let _popW = 0;
 let _popH = 0;
 let _lastPopX = null;
 let _lastPopY = null;
+let _popInitRawX = 0;
+let _popInitRawY = 0;
+let _popEdgeArmed = false;
 let _mcRect = null;
 let _placePopRaf = 0;
 let _popAnimRaf = 0;
@@ -1120,6 +1123,7 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
   const rowTotal = Number.isFinite(opts.rowTotal) ? opts.rowTotal : 0;
   const wantPan = !!opts.pan;
   const wantWave = opts.wave !== false;
+  if (wantPan && WIDE() && S.POPLL) hidePop();
 
   const wantBases = new Set();
   const wantPlaces = [];
@@ -1784,6 +1788,7 @@ export function clearRouteScrub() {
 export function focusTimelineRange(key, tiRange) {
   if (!S.map || !_activeRouteCtx || !Array.isArray(tiRange) || tiRange.length < 2) return;
   if (key != null && _activeRouteCtx.key !== key) return;
+  if (WIDE() && S.POPLL && !_suppressFlyForPop) hidePop();
 
   const rawA = Math.trunc(Number(tiRange[0]));
   const rawB = Math.trunc(Number(tiRange[1]));
@@ -1818,6 +1823,7 @@ export function focusTimelineRange(key, tiRange) {
 export function restoreViewBounds(key) {
   if (!S.map) return;
   if (key != null && _activeRouteCtx && _activeRouteCtx.key !== key) return;
+  if (WIDE() && S.POPLL && !_suppressFlyForPop) hidePop();
   const targetKey = key != null ? key : _activeRouteCtx && _activeRouteCtx.key;
   let saved = targetKey ? _viewBoundsByKey.get(targetKey) : null;
 
@@ -2031,20 +2037,39 @@ export function initMap() {
   };
 
   map.on('zoomstart movestart', startMoving);
+  map.on('zoomstart', () => {
+    if (!map._tripFlightActive && WIDE() && S.POPLL && !_popZoomAnim && !_popEdgeArmed) {
+      const popEl = $('#pop');
+      if (popEl && popEl.classList.contains('on') && popEl.style.visibility !== 'hidden') {
+        armDesktopPopEdge();
+      }
+    }
+  });
   map.on('zoomend moveend', endMoving);
   map.on('zoomend', () => {
     retrimRoutes();
     zIco();
+    if (WIDE() && S.POPLL) schedPlacePop();
   });
   map.on('moveend', () => {
     if (_popZoomAnim && !map._tripFlightActive) {
       _popZoomAnim = false;
       if (WIDE() && S.POPLL) placePop();
+    } else if (WIDE() && S.POPLL && _popEdgeArmed && !map._tripFlightActive) {
+      schedPlacePop();
     }
     if (!_popBlooming) schedDeclutter(40);
   });
   map.on('move zoom', schedPlacePop);
-  map.on('dragstart', cancelTripFlight);
+  map.on('dragstart', () => {
+    cancelTripFlight();
+    if (WIDE() && S.POPLL && !_popZoomAnim && !_popEdgeArmed) {
+      const popEl = $('#pop');
+      if (popEl && popEl.classList.contains('on') && popEl.style.visibility !== 'hidden') {
+        armDesktopPopEdge();
+      }
+    }
+  });
   map.on('click', () => {
     const popEl = $('#pop');
     const popWasOpen = !!(popEl && popEl.classList.contains('on'));
@@ -2382,6 +2407,7 @@ function glideMap(map, target, { anim = true, onDone = null } = {}) {
 export function fly(bb, mz, anim) {
   const map = S.map;
   if (!map || !bb || !bb.isValid()) return;
+  if (WIDE() && S.POPLL && !_suppressFlyForPop) hidePop();
   if (!_suppressFlyForPop && _activeRouteCtx && _activeRouteCtx.key) {
     _viewBoundsByKey.set(_activeRouteCtx.key, {
       bb: L.latLngBounds(bb.getSouthWest(), bb.getNorthEast()),
@@ -2407,6 +2433,7 @@ export function fly(bb, mz, anim) {
 }
 
 export function flyTrip(bb, mz, anim = true) {
+  if (WIDE() && S.POPLL && !_suppressFlyForPop) hidePop();
   fly(bb, mz, anim);
 }
 
@@ -4558,7 +4585,7 @@ function buildPopHtml({ icon, title, sub = '', pill = null, desc = '', rawDesc =
       tipRowsHtml = cleanTips.map(popRow).filter(Boolean).join('');
     }
     if (tipRowsHtml) {
-      moreHtml = `<div class="pop-more"><button class="pop-more-btn" type="button" aria-expanded="false"><span class="pop-ri">${svgI(btnIc, '')}</span><span class="pop-more-l">${escH(btnLbl)}</span><span class="pop-more-ch">${POP_CHEV_DOWN}</span></button><div class="pop-more-body" hidden><div class="pop-more-clip"><div class="pop-rows">${tipRowsHtml}</div></div></div></div>`;
+      moreHtml = `<div class="pop-more${isSingle ? ' is-single' : ''}"><button class="pop-more-btn" type="button" aria-expanded="false"><span class="pop-ri">${svgI(btnIc, '')}</span><span class="pop-more-l">${escH(btnLbl)}</span><span class="pop-more-ch">${POP_CHEV_DOWN}</span></button><div class="pop-more-body" hidden><div class="pop-more-clip"><div class="pop-rows">${tipRowsHtml}</div></div></div></div>`;
     }
   }
 
@@ -4793,6 +4820,21 @@ function applyMobilePopPosition(pop) {
   return pr;
 }
 
+function armDesktopPopEdge() {
+  if (!WIDE() || !S.POPLL || !S.map) return;
+  const pop = $('#pop');
+  if (!pop || !pop.classList.contains('on')) return;
+  if (!_mcRect) _mcRect = S.map.getContainer().getBoundingClientRect();
+  if (!_popW || !_popH) {
+    _popW = pop.offsetWidth;
+    _popH = pop.offsetHeight;
+  }
+  const pt = S.map.latLngToContainerPoint(S.POPLL);
+  _popInitRawX = _mcRect.left + pt.x - _popW / 2;
+  _popInitRawY = _mcRect.top + pt.y + 24;
+  _popEdgeArmed = true;
+}
+
 export function refreshPopMetrics() {
   const pop = $('#pop');
   if (!pop || !S.map) return;
@@ -4804,6 +4846,11 @@ export function refreshPopMetrics() {
     _popH = pop.offsetHeight;
     _lastPopX = null;
     _lastPopY = null;
+    if (_popEdgeArmed && S.POPLL) {
+      const pt = S.map.latLngToContainerPoint(S.POPLL);
+      _popInitRawX = _mcRect.left + pt.x - _popW / 2;
+      _popInitRawY = _mcRect.top + pt.y + 24;
+    }
     S.actions.syncCardStack && S.actions.syncCardStack();
   } else {
     applyMobilePopPosition(pop);
@@ -4842,9 +4889,38 @@ export function placePop() {
   }
   const minLeft = desktopPopMinLeft();
   const maxLeft = Math.max(minLeft, innerWidth - _popW - 10);
+  const minTop = S.topH + 10;
+  const maxTop = Math.max(minTop, innerHeight - _popH - 10);
   const pt = S.map.latLngToContainerPoint(S.POPLL);
-  const x = Math.max(minLeft, Math.min(maxLeft, _mcRect.left + pt.x - _popW / 2));
-  const y = Math.min(innerHeight - _popH - 10, Math.max(S.topH + 10, _mcRect.top + pt.y + 24));
+  const pinX = _mcRect.left + pt.x;
+  const pinY = _mcRect.top + pt.y;
+  const rawX = pinX - _popW / 2;
+  const rawY = pinY + 24;
+
+  if (_popEdgeArmed && !_popZoomAnim && !_popBlooming && !S.map._tripFlightActive) {
+    const limMinX = Math.min(minLeft, _popInitRawX) - 2;
+    const limMaxX = Math.max(maxLeft, _popInitRawX) + 2;
+    const limMinY = Math.min(minTop, _popInitRawY) - 2;
+    const limMaxY = Math.max(maxTop, _popInitRawY) + 2;
+    const pinOut =
+      pinX < minLeft - 6 ||
+      pinX > innerWidth - 6 ||
+      pinY < S.topH + 4 ||
+      pinY > innerHeight - 6;
+    if (
+      pinOut ||
+      rawX < limMinX ||
+      rawX > limMaxX ||
+      rawY < limMinY ||
+      rawY > limMaxY
+    ) {
+      hidePop();
+      return;
+    }
+  }
+
+  const x = Math.max(minLeft, Math.min(maxLeft, rawX));
+  const y = Math.min(maxTop, Math.max(minTop, rawY));
   setDesktopPopPos(pop, x, y);
 }
 
@@ -4984,6 +5060,7 @@ export async function showPop(bi, si, opts = {}) {
   const pop = $('#pop');
   const map = S.map;
   if (!pop || !map) return;
+  _popEdgeArmed = false;
 
   // Cancel any in-flight mobile close fade cleanly so rapid re-open starts fresh
   if (_popCloseAnim || _popCloseTimer) {
@@ -5501,6 +5578,10 @@ export async function showPop(bi, si, opts = {}) {
         if (!S.map || !S.map._tripFlightActive) {
           document.body.classList.remove('map-moving');
         }
+        if (WIDE() && S.POPLL && seq === _popSeq && (!S.map || !S.map._tripFlightActive)) {
+          if (!_popEdgeArmed) armDesktopPopEdge();
+          else placePop();
+        }
         schedDeclutter(0);
       }, 600);
     });
@@ -5542,13 +5623,16 @@ export async function showPop(bi, si, opts = {}) {
     _popZoomAnim = false;
     glideMap(map, { center: targetCenter, zoom: z }, { anim: false });
     revealPop(true);
+    if (WIDE() && seq === _popSeq) armDesktopPopEdge();
     schedDeclutter(0);
   } else if (isLongFly) {
     _popZoomAnim = true;
     const onFlightSettled = () => {
       if (seq !== _popSeq) return;
       _popZoomAnim = false;
+      const needArm = !popRevealed;
       revealPop(true);
+      if (needArm && WIDE() && seq === _popSeq) armDesktopPopEdge();
     };
     glideMap(
       map,
@@ -5573,7 +5657,11 @@ export async function showPop(bi, si, opts = {}) {
       {
         anim: true,
         onDone: () => {
-          if (WIDE() && S.POPLL) placePop();
+          if (seq !== _popSeq) return;
+          if (WIDE() && S.POPLL) {
+            placePop();
+            armDesktopPopEdge();
+          }
         }
       }
     );
@@ -5588,6 +5676,7 @@ export function hidePop(opts = {}) {
     _pendingPrev = null;
   }
   _popZoomAnim = false;
+  _popEdgeArmed = false;
   if (_placePopRaf) {
     cancelAnimationFrame(_placePopRaf);
     _placePopRaf = 0;

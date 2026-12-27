@@ -1504,7 +1504,7 @@ html[data-theme=dark] #pop .pop-tbl {
 }
 #pop .pop-row.is-tip {
   grid-template-columns: minmax(0, 1fr);
-  padding: 2px 11px 9px;
+  padding: 0 11px 9px 35px;
   border-top: 0;
 }
 #pop .pop-ri {
@@ -1676,6 +1676,9 @@ html[data-theme=dark] #pop .pop-more-ch {
   height: 14px;
   margin: 0;
   display: block;
+}
+#pop .pop-more.is-single > .pop-more-btn[aria-expanded="true"] {
+  padding-bottom: 4px;
 }
 #pop .pop-more-btn[aria-expanded="true"] .pop-more-ch {
   rotate: 180deg;

@@ -39,6 +39,7 @@ import {
   renderViewpoints,
   syncVpBtn,
   toggleViewpoints,
+  hidePop,
   closePop,
   refreshPopMetrics,
   placePop
@@ -431,6 +432,7 @@ export async function switchTrip(tripId, opts = {}) {
 }
 
 function handleVaultBtnClick(originBtn = null) {
+  if (WIDE() && S.POPLL) hidePop();
   const btn =
     originBtn && typeof originBtn.getBoundingClientRect === 'function' ? originBtn : $('#vaultBtn');
   if (isVaultUnlocked()) openGuide('bk', { originEl: btn });
@@ -466,6 +468,7 @@ function initInlineBarEvents() {
       const dayBtn = e.target.closest('[data-ib-day]');
       if (dayBtn && dayBtn.dataset.ibDay) {
         e.stopPropagation();
+        if (WIDE() && S.POPLL) hidePop();
         const dk = dayBtn.dataset.ibDay;
         if (!S.TRIP || S.TRIP.id !== barTripId) {
           const ok = await switchTrip(barTripId, { fromRail: true, skipRender: true, userInitiated: true });
@@ -478,6 +481,7 @@ function initInlineBarEvents() {
       const ctrl = e.target.closest('[data-ib]');
       if (!ctrl) {
         e.stopPropagation();
+        if (WIDE() && S.POPLL) hidePop();
         if (WIDE()) {
           morphToTripCard(barTripId, 0, { anim: true, minDurMs: 560 });
           return;
@@ -504,12 +508,15 @@ function initInlineBarEvents() {
       }
 
       if (act === 'vp') {
+        const popEl = $('#pop');
+        if (WIDE() && S.POPLL && popEl && popEl.dataset.vp === '1') hidePop();
         toggleViewpoints();
         syncInlineBar();
         return;
       }
 
       if (act === 'fit') {
+        if (WIDE() && S.POPLL) hidePop();
         if (WIDE()) {
           morphToTripCard(barTripId, 0, { anim: true, minDurMs: 560 });
           return;
@@ -846,11 +853,18 @@ async function boot() {
   }
 
   const fitBtn = $('#fitBtn');
-  if (fitBtn) fitBtn.onclick = () => goCard(0);
+  if (fitBtn) {
+    fitBtn.onclick = () => {
+      if (WIDE() && S.POPLL) hidePop();
+      goCard(0);
+    };
+  }
 
   const vpBtn = $('#vpBtn');
   if (vpBtn) {
     vpBtn.onclick = () => {
+      const popEl = $('#pop');
+      if (WIDE() && S.POPLL && popEl && popEl.dataset.vp === '1') hidePop();
       toggleViewpoints();
       syncInlineBar();
     };
@@ -859,6 +873,7 @@ async function boot() {
   const todayBtn = $('#todayBtn');
   if (todayBtn) {
     todayBtn.onclick = () => {
+      if (WIDE() && S.POPLL) hidePop();
       const at = S.ACTIVE_TODAY_TRIP;
       const dk = S.ACTIVE_TODAY_KEY;
       if (!at || !dk) return;
@@ -876,6 +891,12 @@ async function boot() {
   initCards();
   initSheetEvents();
   initGps();
+  const gpsBtn = $('#gps');
+  if (gpsBtn) {
+    gpsBtn.addEventListener('click', () => {
+      if (WIDE() && S.POPLL) hidePop();
+    });
+  }
   initOffline();
   initInteractions();
   initResizeSync();

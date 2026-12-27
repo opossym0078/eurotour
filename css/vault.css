@@ -1021,6 +1021,13 @@ html[data-theme=dark] .vv-tab.on:hover {
   flex-direction: column;
   gap: 12px;
 }
+.vv-qr-col,
+.vv-info-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
 
 /* Passenger / multi-QR switcher */
 .vv-qr-sw {
@@ -1427,14 +1434,32 @@ html[data-theme=dark] .vv-pdf-box .vv-err-box {
   }
 
   .vv-panel {
-    width: min(540px, 100%);
-    height: min(86vh, 780px);
+    width: min(540px, calc(100vw - 48px));
+    height: auto;
+    max-height: min(88vh, 820px);
     border-radius: 22px;
     background: var(--lg-solid);
     -webkit-backdrop-filter: var(--lg-blur);
     backdrop-filter: var(--lg-blur);
     border: 1px solid var(--lg-border);
     box-shadow: var(--sh2);
+  }
+  .vv-overlay:not(.vv-mode-pages):not(.vv-fs) .vv-body,
+  .vv-overlay:not(.vv-mode-pages):not(.vv-fs) .vv-scroll {
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+  .vv-overlay.vv-qr-only:not(.vv-mode-pages):not(.vv-fs) .vv-panel {
+    width: min(440px, calc(100vw - 48px));
+  }
+  .vv-overlay.vv-mode-pages:not(.vv-fs) .vv-panel {
+    width: min(640px, calc(100vw - 48px));
+    height: min(88vh, 840px);
+    max-height: min(88vh, 840px);
+  }
+  .vv-overlay.vv-mode-pages .vv-body,
+  .vv-overlay.vv-fs .vv-body {
+    flex: 1 1 auto;
   }
   .vv-overlay.vv-fs .vv-panel {
     width: calc(100vw - 28px);
@@ -1461,7 +1486,7 @@ html[data-theme=dark] .vv-pdf-box .vv-err-box {
     display: grid;
   }
   .vv-scroll {
-    padding: 14px 16px 20px;
+    padding: 14px 16px 18px;
   }
   .vv-pdf-stage {
     padding: 14px 16px 20px;
@@ -1476,6 +1501,35 @@ html[data-theme=dark] .vv-pdf-box .vv-err-box {
   .vv-fs-btn {
     display: grid;
     place-items: center;
+  }
+}
+
+/* Desktop 2-Column QR + Details Layout (>= 800px) */
+@media (min-width: 800px) {
+  .vv-overlay.vv-has-qr:not(.vv-mode-pages):not(.vv-fs) .vv-panel {
+    width: min(820px, calc(100vw - 48px));
+    height: auto;
+    max-height: min(88vh, 760px);
+  }
+  .vv-overlay.vv-has-qr:not(.vv-mode-pages) .vv-inner.vv-split {
+    max-width: none;
+    display: grid;
+    grid-template-columns: minmax(250px, 286px) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .vv-overlay.vv-has-qr:not(.vv-mode-pages) .vv-qr-col {
+    position: sticky;
+    top: 0;
+  }
+  .vv-overlay.vv-has-qr:not(.vv-mode-pages) .vv-qr-frame {
+    width: 100%;
+    max-width: 236px;
+    min-height: 170px;
+    padding: 6px;
+  }
+  .vv-overlay.vv-has-qr:not(.vv-mode-pages) .vv-qr-img {
+    max-height: 224px;
   }
 }
 
