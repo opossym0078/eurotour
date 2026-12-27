@@ -3286,14 +3286,28 @@ export function renderGuide(opts = {}) {
     const refRowHtml = r => `<div class="ref-row"><b>${r[0]}</b><span>${lnk(r[1])}</span></div>`;
     const refSecHtml = (g, idx, rowsHtml) =>
       `<div class="sd" data-dock-sec="ref-${idx}"><div class="sdh"><div class="sdd">${svgI(g.ic, '')}</div><div class="sdt"><h4>${g.t}</h4></div></div><div class="sd-bd"><div class="ref-tbl">${rowsHtml}</div></div></div>`;
-    const initRef = WIDE() ? 6 : 4;
-    if (fromOpen && !RM() && secs.length > 0 && (secs.length > 1 || (secs[0].rows && secs[0].rows.length > initRef))) {
-      const s0 = secs[0];
-      const s0Rows = s0.rows || [];
-      const firstEnd = Math.min(s0Rows.length, initRef);
-      h = refSecHtml(s0, 0, s0Rows.slice(0, firstEnd).map(refRowHtml).join(''));
-      let secIdx = firstEnd < s0Rows.length ? 0 : 1;
-      let rowIdx = firstEnd < s0Rows.length ? firstEnd : 0;
+    const totalRefRows = secs.reduce((acc, g) => acc + ((g && g.rows && g.rows.length) || 0), 0);
+    const initRef = 7;
+    if (!WIDE() && fromOpen && !RM() && totalRefRows > initRef) {
+      // Mobile: fill first ~7 rows across sections so the visible viewport is 100% full on Frame 0,
+      // then stream only below-the-fold rows/sections after the slide lands.
+      let secIdx = 0;
+      let rowIdx = 0;
+      let taken = 0;
+      const parts = [];
+      while (secIdx < secs.length && taken < initRef) {
+        const g = secs[secIdx];
+        const rows = (g && g.rows) || [];
+        const take = Math.min(rows.length - rowIdx, initRef - taken);
+        parts.push(refSecHtml(g, secIdx, rows.slice(rowIdx, rowIdx + take).map(refRowHtml).join('')));
+        taken += take;
+        rowIdx += take;
+        if (rowIdx >= rows.length) {
+          secIdx++;
+          rowIdx = 0;
+        }
+      }
+      h = parts.join('');
       let curTbl = null;
       const appendRef = maxRows => {
         if (!sbd.isConnected || secIdx >= secs.length) return false;
@@ -3301,9 +3315,9 @@ export function renderGuide(opts = {}) {
         let finishedAnySec = false;
         while (secIdx < secs.length && rem > 0) {
           const g = secs[secIdx];
-          const rows = g.rows || [];
-          if (secIdx === 0 && !curTbl) {
-            curTbl = sbd.querySelector('.sd[data-dock-sec="ref-0"] .ref-tbl');
+          const rows = (g && g.rows) || [];
+          if (rowIdx > 0 && !curTbl) {
+            curTbl = sbd.querySelector(`.sd[data-dock-sec="ref-${secIdx}"] .ref-tbl`);
           }
           if (rowIdx === 0 && !curTbl) {
             const take = Math.min(rows.length, rem);
