@@ -23,7 +23,7 @@ function iconMinDist(szA, szB) {
   return Math.max(ICON_MIN_DIST, Math.min(ICON_MAX_DIST, Math.round((szA + szB) * 0.48)));
 }
 
-// Zoom-proportional screen-length culling constants (Web Mercator px/m)
+// Zoom-proportional screen-length culling & smart corridor-overlap constants (Web Mercator px/m)
 const EARTH_CIRCUM_M = 40075016.686;
 const DEG_TO_RAD = Math.PI / 180;
 const MIN_COS_LAT = 0.15;
@@ -33,6 +33,11 @@ const XFER_W_MULT = 1.05;
 const XFER_MIN_PX = 110;
 const SEG_W_MULT = 0.8;
 const SEG_MIN_PX = 72;
+const SHARED_CORRIDOR_PX = 22;
+const SHARED_CORRIDOR_SQ = SHARED_CORRIDOR_PX * SHARED_CORRIDOR_PX;
+const PILL_HALO_PAD = 8;
+const NORMAL_OFFSETS = [0, 14, -14, 24, -24, 32, -32];
+const MOVE_THRESHOLD_PX = 4;
 
 // Candidate pill offsets (px) covering N/S/E/W and diagonals at 18 / 30 / 44 / 56 px
 const PILL_SHIFTS = [
@@ -150,6 +155,210 @@ function passesZoomSpan(meta, zoom, pillW) {
   return visualPx >= minPx;
 }
 
+// Liang-Barsky exact 2D segment clipper in viewport pixel coordinates
+function clipSegment(x0, y0, x1, y1, minX, minY, maxX, maxY) {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  let t0 = 0;
+  let t1 = 1;
+  const clip = (p, q) => {
+    if (Math.abs(p) < 1e-9) return q >= 0;
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+    return true;
+  };
+  if (
+    !clip(-dx, x0 - minX) ||
+    !clip(dx, maxX - x0) ||
+    !clip(-dy, y0 - minY) ||
+    !clip(dy, maxY - y0)
+  ) {
+    return null;
+  }
+  return [x0 + t0 * dx, y0 + t0 * dy, x0 + t1 * dx, y0 + t1 * dy, t0 > 1e-6, t1 < 1 - 1e-6];
+}
+
+// Project geographic sub-polylines to viewport px, clip to padded viewport, and build corridor entries
+function projectAndClipPolys(subPolys, map, mcLeft, mcTop, minX, minY, maxX, maxY) {
+  const visPolys = [];
+  const corridorPolys = [];
+  let visiblePxLen = 0;
+  const bufMinX = minX - SHARED_CORRIDOR_PX - 8;
+  const bufMaxX = maxX + SHARED_CORRIDOR_PX + 8;
+  const bufMinY = minY - SHARED_CORRIDOR_PX - 8;
+  const bufMaxY = maxY + SHARED_CORRIDOR_PX + 8;
+
+  for (let pi = 0; pi < subPolys.length; pi++) {
+    const raw = subPolys[pi];
+    if (!Array.isArray(raw) || raw.length < 2) continue;
+    const n = raw.length;
+    const px = new Float64Array(n);
+    const py = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const pt = map.latLngToContainerPoint(raw[i]);
+      px[i] = mcLeft + pt.x;
+      py[i] = mcTop + pt.y;
+    }
+
+    // Build simplified viewport-buffered corridor polyline with AABB for O(1) reject
+    const cPts = [];
+    let cMinX = Infinity;
+    let cMaxX = -Infinity;
+    let cMinY = Infinity;
+    let cMaxY = -Infinity;
+    let lastCx = NaN;
+    let lastCy = NaN;
+
+    let curVis = null;
+    for (let i = 0; i < n - 1; i++) {
+      const x0 = px[i];
+      const y0 = py[i];
+      const x1 = px[i + 1];
+      const y1 = py[i + 1];
+
+      const bSeg = clipSegment(x0, y0, x1, y1, bufMinX, bufMinY, bufMaxX, bufMaxY);
+      if (bSeg) {
+        const [bx0, by0, bx1, by1, bClipStart] = bSeg;
+        if (!cPts.length || bClipStart || Math.hypot(bx0 - lastCx, by0 - lastCy) > 2) {
+          cPts.push([bx0, by0]);
+          if (bx0 < cMinX) cMinX = bx0;
+          if (bx0 > cMaxX) cMaxX = bx0;
+          if (by0 < cMinY) cMinY = by0;
+          if (by0 > cMaxY) cMaxY = by0;
+          lastCx = bx0;
+          lastCy = by0;
+        }
+        if (i === n - 2 || bSeg[5] || Math.hypot(bx1 - lastCx, by1 - lastCy) >= 4) {
+          cPts.push([bx1, by1]);
+          if (bx1 < cMinX) cMinX = bx1;
+          if (bx1 > cMaxX) cMaxX = bx1;
+          if (by1 < cMinY) cMinY = by1;
+          if (by1 > cMaxY) cMaxY = by1;
+          lastCx = bx1;
+          lastCy = by1;
+        }
+      }
+
+      const vSeg = clipSegment(x0, y0, x1, y1, minX, minY, maxX, maxY);
+      if (!vSeg) {
+        curVis = null;
+        continue;
+      }
+      const [vx0, vy0, vx1, vy1, vClipStart, vClipEnd] = vSeg;
+      const segLen = Math.hypot(vx1 - vx0, vy1 - vy0);
+      if (segLen < 0.25) continue;
+      visiblePxLen += segLen;
+      if (!curVis || vClipStart) {
+        curVis = [
+          [vx0, vy0],
+          [vx1, vy1]
+        ];
+        visPolys.push(curVis);
+      } else {
+        curVis.push([vx1, vy1]);
+      }
+      if (vClipEnd) curVis = null;
+    }
+
+    if (cPts.length >= 2) {
+      corridorPolys.push({ pts: cPts, minX: cMinX, maxX: cMaxX, minY: cMinY, maxY: cMaxY });
+    }
+  }
+
+  return { visPolys, corridorPolys, visiblePxLen };
+}
+
+function ptToCorridorsMinDistSq(px, py, corridors) {
+  let bestSq = Infinity;
+  for (let c = 0; c < corridors.length; c++) {
+    const corr = corridors[c];
+    if (
+      px < corr.minX - SHARED_CORRIDOR_PX ||
+      px > corr.maxX + SHARED_CORRIDOR_PX ||
+      py < corr.minY - SHARED_CORRIDOR_PX ||
+      py > corr.maxY + SHARED_CORRIDOR_PX
+    ) {
+      continue;
+    }
+    const pts = corr.pts;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const ax = pts[i][0];
+      const ay = pts[i][1];
+      const bx = pts[i + 1][0];
+      const by = pts[i + 1][1];
+      const dx = bx - ax;
+      const dy = by - ay;
+      const den = dx * dx + dy * dy;
+      const t = den > 1e-6 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / den)) : 0;
+      const ex = px - (ax + t * dx);
+      const ey = py - (ay + t * dy);
+      const dSq = ex * ex + ey * ey;
+      if (dSq < bestSq) {
+        bestSq = dSq;
+        if (bestSq <= 4) return bestSq;
+      }
+    }
+  }
+  return bestSq;
+}
+
+function sampleVisPolys(visPolys, visiblePxLen) {
+  const samples = [];
+  if (!visPolys.length || !(visiblePxLen > 0)) return samples;
+  const stepPx =
+    visiblePxLen > 560
+      ? Math.min(36, visiblePxLen / 26)
+      : Math.max(16, Math.min(22, visiblePxLen / 16));
+
+  for (let pi = 0; pi < visPolys.length; pi++) {
+    const poly = visPolys[pi];
+    if (!poly || poly.length < 2) continue;
+    const m = poly.length;
+    const cum = new Float64Array(m);
+    for (let i = 1; i < m; i++) {
+      cum[i] = cum[i - 1] + Math.hypot(poly[i][0] - poly[i - 1][0], poly[i][1] - poly[i - 1][1]);
+    }
+    const total = cum[m - 1];
+    if (total < 1) continue;
+
+    const count = Math.max(1, Math.round(total / stepPx));
+    const spacing = total / count;
+    let segI = 0;
+    for (let k = 0; k < count; k++) {
+      const targetD = (k + 0.5) * spacing;
+      while (segI < m - 2 && cum[segI + 1] < targetD) segI++;
+      const segLen = cum[segI + 1] - cum[segI];
+      const t = segLen > 1e-6 ? Math.max(0, Math.min(1, (targetD - cum[segI]) / segLen)) : 0;
+      const ax = poly[segI][0];
+      const ay = poly[segI][1];
+      const bx = poly[segI + 1][0];
+      const by = poly[segI + 1][1];
+      const x = ax + t * (bx - ax);
+      const y = ay + t * (by - ay);
+      const tx = segLen > 1e-6 ? (bx - ax) / segLen : 1;
+      const ty = segLen > 1e-6 ? (by - ay) / segLen : 0;
+      samples.push({
+        x,
+        y,
+        nx: -ty,
+        ny: tx,
+        weight: spacing,
+        polyIdx: pi,
+        shared: false,
+        stretchLen: 0,
+        fracInStretch: 0.5
+      });
+    }
+  }
+  return samples;
+}
+
 export function declutter() {
   const W = innerWidth;
   const H = innerHeight;
@@ -164,6 +373,9 @@ export function declutter() {
   const onScreen = r => r.right > SW && r.left < W && r.bottom > topH && r.top < H - cardsH;
 
   // Phase 1: Pure DOM read batch (zero preceding writes; recover natural rects via stored offsets)
+  const mcRect = S.map && S.map.getContainer ? S.map.getContainer().getBoundingClientRect() : null;
+  const mcLeft = mcRect ? mcRect.left : 0;
+  const mcTop = mcRect ? mcRect.top : 0;
   const rawIcons = [...document.querySelectorAll('.dn,.zi .pk,.sm')];
   const rawEls = [...document.querySelectorAll('.leaflet-tooltip.lb')];
 
@@ -247,11 +459,12 @@ export function declutter() {
   const selEl = document.querySelector('.leaflet-tooltip.sel');
   const selTx = selEl && selEl.textContent;
 
-  const pri = e => {
+  const pri = (e, segMeta) => {
+    const isShort = e.classList.contains('sh') || !!(segMeta && segMeta.isShort);
     if (e.classList.contains('sel')) return 5;
     if (e.classList.contains('lbase')) return 4;
-    if (e.classList.contains('llift')) return e.classList.contains('sh') ? 3.4 : 3.8;
-    if (e.classList.contains('lleg') && e.classList.contains('trn') && !e.classList.contains('sh')) return 3.7;
+    if (e.classList.contains('llift')) return isShort ? 3.4 : 3.8;
+    if (e.classList.contains('lleg') && e.classList.contains('trn')) return isShort ? 3.62 : 3.7;
     if (e.classList.contains('lxfer')) return 3.65;
     if (e.classList.contains('lwk')) return 3.55;
     if (e.classList.contains('lleg')) return 3;
@@ -286,12 +499,11 @@ export function declutter() {
 
   const els = rawEls
     .filter(e => !e.classList.contains('lbase'))
-    .map(e => {
+    .map((e, idx) => {
       const isLift = e.classList.contains('llift');
       const isLeg = e.classList.contains('lleg');
       const isXfer = e.classList.contains('lxfer');
       const isWk = e.classList.contains('lwk');
-      const isSh = e.classList.contains('sh');
       const rawR = e.getBoundingClientRect();
       const tx = e._dcTx || 0;
       const ty = e._dcTy || 0;
@@ -300,6 +512,7 @@ export function declutter() {
       const tt = (info && info.tt) || null;
       const segMeta = (info && info.meta) || e._segMeta || null;
       const forceShow = info ? info.forceShow : !!e._segForceShow;
+      const curLl = tt && typeof tt.getLatLng === 'function' ? tt.getLatLng() : null;
       let r0 = unshiftRect(rawR, tx, ty);
       const wInt = r0.width > 0 ? Math.round(r0.width) : 0;
       const hInt = r0.height > 0 ? Math.round(r0.height) : 0;
@@ -315,15 +528,19 @@ export function declutter() {
         r0 = unshiftRect(r0, Math.round(wInt / 2), Math.round(hInt / 2));
       }
       const pillW = wInt > 0 ? wInt : prevW;
+      const chrono = segMeta && Number.isFinite(segMeta.chrono) ? segMeta.chrono : idx;
       return {
         e,
         tt,
+        idx,
+        chrono,
+        curLl,
         tx,
         ty,
         prevW,
         vis: e.style.visibility,
         text: e.textContent,
-        pri: forceShow ? 4.5 : pri(e),
+        pri: forceShow ? 4.5 : pri(e, segMeta),
         r0,
         wInt,
         hInt,
@@ -333,11 +550,11 @@ export function declutter() {
         forceShow,
         sel: e.classList.contains('sel'),
         wk: isWk,
-        keepVis: forceShow || (isLift && !isSh) || (isLeg && e.classList.contains('trn') && !isSh) || isXfer,
+        keepVis: forceShow,
         pill: isWk || isXfer || isLeg || isLift
       };
     })
-    .sort((a, b) => b.pri - a.pri);
+    .sort((a, b) => b.pri - a.pri || a.chrono - b.chrono || a.idx - b.idx);
 
   // Phase 2: Pure JS layout solver (zero DOM reads or writes)
   const iconWrites = [];
@@ -568,11 +785,27 @@ export function declutter() {
     placed.push(bestR);
   });
 
-  // Solve pills and sight labels
+  // Solve pills and sight labels (Unified Smart Corridor-Overlap Suppression + Dynamic Viewport-Aware Anchoring)
   const pillWrites = [];
+  const pillLatLngWrites = [];
   const centerFixWrites = [];
+  const placedPillHalos = [];
+  const placedCorridorsByMode = new Map();
+  const map = S.map;
+  const clipMinX = SW + 14;
+  const clipMaxX = W - 14;
+  const clipMinY = topH + 12;
+  const clipMaxY = H - cardsH - 12;
+  const hasClipBox = clipMaxX > clipMinX + 20 && clipMaxY > clipMinY + 20;
+
+  const isPillClean = r =>
+    inBox(r) &&
+    !placed.some(p => hit(r, p)) &&
+    !placedPillHalos.some(h => hit(r, h)) &&
+    !vpRects.some(v => hit(r, v));
+
   els.forEach(
-    ({ e, tt, tx, ty, prevW, vis, text, r0, wInt, hInt, pillW, needCenterFix, segMeta, forceShow, sel, wk, keepVis, pill }) => {
+    ({ e, tt, curLl, tx, ty, prevW, vis, text, r0, wInt, hInt, pillW, needCenterFix, segMeta, forceShow, sel, pill }) => {
       if (needCenterFix) {
         centerFixWrites.push([tt, wInt, hInt]);
       }
@@ -585,19 +818,262 @@ export function declutter() {
         if (tx || ty || vis !== 'hidden') pillWrites.push([e, 0, 0, 'hidden', pillW]);
         return;
       }
-      // Zoom-proportional screen-length culling before collision placement so hidden pills never block slots
-      if (pill && segMeta && !forceShow && !passesZoomSpan(segMeta, zoom, pillW)) {
-        if (tx || ty || vis !== 'hidden' || (wInt > 0 && prevW !== wInt)) {
-          pillWrites.push([e, 0, 0, 'hidden', pillW]);
-        }
-        return;
-      }
-      if (!r0.width || !r0.height) {
+      if (!wInt || !hInt) {
         if (tx || ty || vis) pillWrites.push([e, 0, 0, '', pillW]);
         return;
       }
 
+      const subPolys =
+        segMeta && Array.isArray(segMeta.subPolys) && segMeta.subPolys.length
+          ? segMeta.subPolys
+          : segMeta && Array.isArray(segMeta.pts) && segMeta.pts.length >= 2
+            ? [segMeta.pts]
+            : null;
+
+      // Dynamic viewport-aware anchoring & shared-corridor overlap suppression for polyline-backed route pills
+      if (pill && subPolys && map && hasClipBox) {
+        const hidePill = () => {
+          if (tt && tt._dcMoved && segMeta.homeLl) {
+            pillLatLngWrites.push([tt, segMeta.homeLl, false, wInt, hInt]);
+          }
+          if (tx || ty || vis !== 'hidden' || (wInt > 0 && prevW !== wInt)) {
+            pillWrites.push([e, 0, 0, 'hidden', pillW]);
+          }
+        };
+
+        if (!forceShow && !passesZoomSpan(segMeta, zoom, pillW)) {
+          hidePill();
+          return;
+        }
+
+        const { visPolys, corridorPolys, visiblePxLen } = projectAndClipPolys(
+          subPolys,
+          map,
+          mcLeft,
+          mcTop,
+          clipMinX,
+          clipMinY,
+          clipMaxX,
+          clipMaxY
+        );
+        const minVisPx = Math.max(pillW * 0.55, 52);
+
+        if (!forceShow && visiblePxLen < minVisPx) {
+          hidePill();
+          return;
+        }
+
+        const samples = sampleVisPolys(visPolys, visiblePxLen);
+        const modeGrp = segMeta.modeGrp || 'car';
+        const corridors = placedCorridorsByMode.get(modeGrp) || [];
+
+        if (!forceShow) {
+          let uniqueVisiblePx = 0;
+          for (let i = 0; i < samples.length; i++) {
+            const s = samples[i];
+            if (corridors.length && ptToCorridorsMinDistSq(s.x, s.y, corridors) <= SHARED_CORRIDOR_SQ) {
+              s.shared = true;
+            } else {
+              uniqueVisiblePx += s.weight;
+            }
+          }
+          if (uniqueVisiblePx < minVisPx || (visiblePxLen > minVisPx * 2 && uniqueVisiblePx < visiblePxLen * 0.26)) {
+            hidePill();
+            return;
+          }
+        }
+
+        // Partition non-shared samples (or all samples if forced) into contiguous stretches
+        let maxStretchLen = 0;
+        let runStart = -1;
+        let runLen = 0;
+        const finishRun = endExclusive => {
+          if (runStart < 0) return;
+          if (runLen > maxStretchLen) maxStretchLen = runLen;
+          let acc = 0;
+          for (let k = runStart; k < endExclusive; k++) {
+            samples[k].stretchLen = runLen;
+            samples[k].fracInStretch = runLen > 1e-6 ? (acc + samples[k].weight * 0.5) / runLen : 0.5;
+            acc += samples[k].weight;
+          }
+          runStart = -1;
+          runLen = 0;
+        };
+        for (let i = 0; i < samples.length; i++) {
+          const s = samples[i];
+          const okSample = forceShow || !s.shared;
+          if (okSample) {
+            if (runStart >= 0 && samples[i - 1].polyIdx !== s.polyIdx) finishRun(i);
+            if (runStart < 0) runStart = i;
+            runLen += s.weight;
+          } else {
+            finishRun(i);
+          }
+        }
+        finishRun(samples.length);
+
+        const halfW = wInt * 0.5;
+        const halfH = hInt * 0.5;
+        const rectAt = (cx, cy) => ({
+          left: cx - halfW,
+          right: cx + halfW,
+          top: cy - halfH,
+          bottom: cy + halfH,
+          width: wInt,
+          height: hInt
+        });
+
+        let hx = NaN;
+        let hy = NaN;
+        let homeInClip = false;
+        let homeShared = false;
+        if (segMeta.homeLl) {
+          const hPt = map.latLngToContainerPoint(segMeta.homeLl);
+          hx = mcLeft + hPt.x;
+          hy = mcTop + hPt.y;
+          homeInClip = hx >= clipMinX && hx <= clipMaxX && hy >= clipMinY && hy <= clipMaxY;
+          homeShared = !forceShow && corridors.length > 0 && ptToCorridorsMinDistSq(hx, hy, corridors) <= SHARED_CORRIDOR_SQ;
+        }
+
+        let best = null;
+        let chosenIsHome = false;
+
+        // Prefer staying at homeLl if it is visible, non-shared, and 100% unobstructed
+        if (homeInClip && !homeShared) {
+          const hr = rectAt(hx, hy);
+          if (isPillClean(hr)) {
+            best = { cx: hx, cy: hy, r: hr, score: -1 };
+            chosenIsHome = true;
+          }
+        }
+
+        // Otherwise search non-shared visible stretches with perpendicular normal nudges
+        if (!best && samples.length) {
+          let bestScore = Infinity;
+          for (let i = 0; i < samples.length; i++) {
+            const s = samples[i];
+            if (!forceShow && s.shared) continue;
+            const stretchPen = (maxStretchLen - s.stretchLen) * 0.35;
+            const centerPen = Math.abs(s.fracInStretch - 0.5) * 42;
+            for (let oi = 0; oi < NORMAL_OFFSETS.length; oi++) {
+              const off = NORMAL_OFFSETS[oi];
+              const cx = s.x + s.nx * off;
+              const cy = s.y + s.ny * off;
+              const r = rectAt(cx, cy);
+              if (!isPillClean(r)) continue;
+              const absOff = Math.abs(off);
+              const offPen = absOff * (absOff > 24 ? 2.6 : 1.7);
+              const homePen = homeInClip ? Math.min(80, Math.hypot(cx - hx, cy - hy) * 0.08) : 0;
+              const edgeDist = Math.min(
+                r.left - (SW + 4),
+                W - 4 - r.right,
+                r.top - (topH + 2),
+                H - cardsH - 2 - r.bottom
+              );
+              const edgePen = edgeDist < 12 ? (12 - edgeDist) * 1.5 : 0;
+              const score = stretchPen + centerPen + offPen + homePen + edgePen;
+              if (score < bestScore) {
+                bestScore = score;
+                best = { cx, cy, r, score };
+              }
+            }
+          }
+        }
+
+        // Forced-show fallback when a highlighted segment has zero collision-free spot
+        if (!best && forceShow) {
+          const fallbackPts = samples.length
+            ? samples
+            : Number.isFinite(hx)
+              ? [{ x: hx, y: hy, nx: 0, ny: -1, stretchLen: 0, fracInStretch: 0.5 }]
+              : [];
+          let bestScore = Infinity;
+          for (let i = 0; i < fallbackPts.length; i++) {
+            const s = fallbackPts[i];
+            for (let oi = 0; oi < NORMAL_OFFSETS.length; oi++) {
+              const off = NORMAL_OFFSETS[oi];
+              const cx = s.x + s.nx * off;
+              const cy = s.y + s.ny * off;
+              const r = rectAt(cx, cy);
+              let xfOv = 0;
+              for (let k = 0; k < xfRects.length; k++) xfOv += overlapArea(r, xfRects[k]);
+              let phOv = 0;
+              for (let k = 0; k < placedPillHalos.length; k++) phOv += overlapArea(r, placedPillHalos[k]);
+              let vpOv = 0;
+              for (let k = 0; k < vpRects.length; k++) vpOv += overlapArea(r, vpRects[k]);
+              let ovSum = 0;
+              for (let k = 0; k < placed.length; k++) ovSum += overlapArea(r, placed[k]);
+              const oob =
+                Math.max(0, SW + 4 - r.left) +
+                Math.max(0, r.right - (W - 4)) +
+                Math.max(0, topH + 2 - r.top) +
+                Math.max(0, r.bottom - (H - cardsH - 2));
+              const score = xfOv * 500 + phOv * 400 + vpOv * 300 + ovSum + oob * 80 + Math.abs(off) * 1.5;
+              if (score < bestScore) {
+                bestScore = score;
+                best = { cx, cy, r, score };
+              }
+            }
+          }
+          if (!best && Number.isFinite(hx)) {
+            best = { cx: hx, cy: hy, r: rectAt(hx, hy), score: 0 };
+            chosenIsHome = true;
+          }
+        }
+
+        if (!best) {
+          hidePill();
+          return;
+        }
+
+        placed.push(best.r);
+        placedPillHalos.push(padRect(best.r, PILL_HALO_PAD));
+        if (corridorPolys.length) {
+          let list = placedCorridorsByMode.get(modeGrp);
+          if (!list) {
+            list = [];
+            placedCorridorsByMode.set(modeGrp, list);
+          }
+          for (let i = 0; i < corridorPolys.length; i++) list.push(corridorPolys[i]);
+        }
+
+        const curPt = curLl ? map.latLngToContainerPoint(curLl) : null;
+        const curCx = curPt ? mcLeft + curPt.x : (r0.left + r0.right) * 0.5;
+        const curCy = curPt ? mcTop + curPt.y : (r0.top + r0.bottom) * 0.5;
+        const moveDist = Math.hypot(best.cx - curCx, best.cy - curCy);
+        const homeDist = Number.isFinite(hx) ? Math.hypot(best.cx - hx, best.cy - hy) : Infinity;
+
+        let nextDx = 0;
+        let nextDy = 0;
+        if (tt && typeof tt.setLatLng === 'function' && (chosenIsHome || homeDist <= MOVE_THRESHOLD_PX) && segMeta.homeLl) {
+          if (tt._dcMoved || moveDist > MOVE_THRESHOLD_PX) {
+            pillLatLngWrites.push([tt, segMeta.homeLl, false, wInt, hInt]);
+          } else {
+            nextDx = Math.round(best.cx - curCx);
+            nextDy = Math.round(best.cy - curCy);
+          }
+        } else if (tt && typeof tt.setLatLng === 'function' && moveDist > MOVE_THRESHOLD_PX) {
+          const nextLl = map.containerPointToLatLng([best.cx - mcLeft, best.cy - mcTop]);
+          pillLatLngWrites.push([tt, nextLl, true, wInt, hInt]);
+        } else {
+          nextDx = Math.round(best.cx - curCx);
+          nextDy = Math.round(best.cy - curCy);
+        }
+
+        if (nextDx !== tx || nextDy !== ty || vis !== '' || (wInt > 0 && prevW !== wInt)) {
+          pillWrites.push([e, nextDx, nextDy, '', pillW]);
+        }
+        return;
+      }
+
+      // Fallback for non-polyline pills (no segMeta.pts)
       if (pill) {
+        if (segMeta && !forceShow && !passesZoomSpan(segMeta, zoom, pillW)) {
+          if (tx || ty || vis !== 'hidden' || (wInt > 0 && prevW !== wInt)) {
+            pillWrites.push([e, 0, 0, 'hidden', pillW]);
+          }
+          return;
+        }
         let nextDx = 0;
         let nextDy = 0;
         let nextVis = '';
@@ -611,17 +1087,18 @@ export function declutter() {
             width: r0.width,
             height: r0.height
           };
-          if (inBox(r) && !placed.some(p => hit(r, p)) && !vpRects.some(v => hit(r, v))) {
+          if (isPillClean(r)) {
             nextDx = dx;
             nextDy = dy;
             placed.push(r);
+            placedPillHalos.push(padRect(r, PILL_HALO_PAD));
             ok = true;
             break;
           }
         }
 
         if (!ok) {
-          if ((keepVis || wk) && onScreen(r0)) {
+          if (forceShow && onScreen(r0)) {
             let best = null;
             let bestScore = Infinity;
             for (const [dx, dy] of PILL_SHIFTS) {
@@ -635,6 +1112,8 @@ export function declutter() {
               };
               let xfOv = 0;
               for (const x of xfRects) xfOv += overlapArea(r, x);
+              let phOv = 0;
+              for (const h of placedPillHalos) phOv += overlapArea(r, h);
               let vpOv = 0;
               for (const v of vpRects) vpOv += overlapArea(r, v);
               let ovSum = 0;
@@ -644,16 +1123,17 @@ export function declutter() {
                 Math.max(0, r.right - (W - 4)) +
                 Math.max(0, topH + 2 - r.top) +
                 Math.max(0, r.bottom - (H - cardsH - 2));
-              const score = xfOv * 500 + vpOv * 300 + ovSum + oob * 80 + Math.hypot(dx, dy) * 0.4;
+              const score = xfOv * 500 + phOv * 400 + vpOv * 300 + ovSum + oob * 80 + Math.hypot(dx, dy) * 0.4;
               if (score < bestScore) {
                 bestScore = score;
-                best = { dx, dy, r, xfOv, vpOv, oob };
+                best = { dx, dy, r };
               }
             }
-            if (best && (keepVis || (best.xfOv === 0 && best.vpOv === 0 && best.oob === 0))) {
+            if (best) {
               nextDx = best.dx;
               nextDy = best.dy;
               placed.push(best.r);
+              placedPillHalos.push(padRect(best.r, PILL_HALO_PAD));
             } else {
               nextVis = 'hidden';
             }
@@ -678,7 +1158,7 @@ export function declutter() {
   );
 
   // Phase 3: Pure DOM write batch (CSS custom props --ox/--oy drive transform: translate() in map.css;
-  // independent CSS translate shifts pills on GPU without touching Leaflet's style.transform)
+  // cached tt._w/_h ensures tt.setLatLng() performs zero layout reflow; independent CSS translate shifts residual px)
   iconWrites.forEach(([el, par, dx, dy]) => {
     el._dcOx = dx;
     el._dcOy = dy;
@@ -698,10 +1178,22 @@ export function declutter() {
 
   dirWrites.forEach(([t, bestD]) => setDir(t, bestD));
 
+  const movedTips = new Set();
+  pillLatLngWrites.forEach(([tt, nextLl, moved, w, h]) => {
+    if (!tt || !tt._map || typeof tt.setLatLng !== 'function') return;
+    if (w > 0 && h > 0) {
+      tt._w = w;
+      tt._h = h;
+    }
+    tt._dcMoved = moved;
+    movedTips.add(tt);
+    tt.setLatLng(nextLl);
+  });
+
   centerFixWrites.forEach(([tt, w, h]) => {
     tt._w = w;
     tt._h = h;
-    if (tt._map && typeof tt._updatePosition === 'function') tt._updatePosition();
+    if (!movedTips.has(tt) && tt._map && typeof tt._updatePosition === 'function') tt._updatePosition();
   });
 
   pillWrites.forEach(([e, dx, dy, vis, w]) => {

@@ -25,7 +25,8 @@ import {
   parkShortPrice,
   getParkData,
   vpMapUrl,
-  vpParkObj
+  vpParkObj,
+  baseStayKind
 } from './data.js';
 import { schedDeclutter, cancelDeclutter } from './declutter.js';
 import {
@@ -65,16 +66,6 @@ function xferIcon(x, hub) {
   if (x && x.ic) return x.ic;
   if (hub && hub.s && hub.s[3]) return hub.s[3];
   return classifyXferText(x && x.n) || classifyXferText(`${(x && x.d) || ''} ${(x && x.ds) || ''}`) || 'xf';
-}
-
-function baseStayKind(b) {
-  const h = b && b.h;
-  if (!h) return 'htl';
-  if (h.kind === 'apt') return 'apt';
-  if (h.kind === 'htl') return 'htl';
-  return /airbnb|apartment|апарт|loft|лофт|квартир|студи/i.test(`${h.n || ''} ${h.room || ''} ${h.u || ''}`)
-    ? 'apt'
-    : 'htl';
 }
 
 let _popSeq = 0;
@@ -393,32 +384,335 @@ function stageRouteGroup(casL, fgL, ovL, extraL = []) {
   return grp;
 }
 
-function computeSegMeta(pts, kind, refType, refIdx) {
-  if (!Array.isArray(pts) || pts.length < 2) {
-    return { pathM: 0, diagM: 0, lat: 47, kind, refType, refIdx };
+function modeGrpOf(kind, mode = '') {
+  const m = String(mode || kind || '').toLowerCase();
+  if (m === 'walk' || m === 'xfer') return 'walk';
+  if (m === 'lift' || m === 'boat' || m === 'snow') return 'lift';
+  if (m === 'rail' || m === 'metro' || m === 'bus' || m === 'trn' || m === 'transit') return 'transit';
+  return 'car';
+}
+
+function computeSegMeta(pts, kind, refType, refIdx, extra = null) {
+  const subPolys =
+    extra && Array.isArray(extra.subPolys) && extra.subPolys.length
+      ? extra.subPolys
+      : Array.isArray(pts) && pts.length >= 2
+        ? [pts]
+        : null;
+  const cleanPts =
+    Array.isArray(pts) && pts.length >= 2
+      ? pts
+      : subPolys
+        ? subPolys.length === 1
+          ? subPolys[0]
+          : subPolys.flat()
+        : null;
+  const modeGrp = (extra && extra.modeGrp) || modeGrpOf(kind, extra && extra.pillMode);
+  if (!cleanPts || cleanPts.length < 2) {
+    return {
+      pts: null,
+      subPolys: null,
+      pathM: 0,
+      diagM: 0,
+      lat: 47,
+      kind,
+      refType,
+      refIdx,
+      homeLl: null,
+      chrono: 0,
+      modeGrp,
+      elevSegIdx: -1,
+      elevSegCandidates: null,
+      stepRange: null,
+      subRanges: null,
+      ...(extra || {})
+    };
   }
   let pathKm = 0;
-  let minLat = pts[0][0];
-  let maxLat = pts[0][0];
-  let minLng = pts[0][1];
-  let maxLng = pts[0][1];
-  for (let i = 1; i < pts.length; i++) {
-    const p = pts[i];
-    pathKm += hv(pts[i - 1], p);
-    if (p[0] < minLat) minLat = p[0];
-    if (p[0] > maxLat) maxLat = p[0];
-    if (p[1] < minLng) minLng = p[1];
-    if (p[1] > maxLng) maxLng = p[1];
+  let minLat = cleanPts[0][0];
+  let maxLat = cleanPts[0][0];
+  let minLng = cleanPts[0][1];
+  let maxLng = cleanPts[0][1];
+  const polysForLen = subPolys || [cleanPts];
+  for (let pi = 0; pi < polysForLen.length; pi++) {
+    const poly = polysForLen[pi];
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i];
+      if (i > 0) pathKm += hv(poly[i - 1], p);
+      if (p[0] < minLat) minLat = p[0];
+      if (p[0] > maxLat) maxLat = p[0];
+      if (p[1] < minLng) minLng = p[1];
+      if (p[1] > maxLng) maxLng = p[1];
+    }
   }
   const diagKm = hv([minLat, minLng], [maxLat, maxLng]);
   return {
+    pts: cleanPts,
+    subPolys: subPolys || [cleanPts],
     pathM: pathKm * 1000,
     diagM: diagKm * 1000,
     lat: (minLat + maxLat) * 0.5,
     kind,
     refType,
-    refIdx
+    refIdx,
+    homeLl: null,
+    chrono: 0,
+    modeGrp,
+    elevSegIdx: -1,
+    elevSegCandidates: null,
+    stepRange: null,
+    subRanges: null,
+    ...(extra || {})
   };
+}
+
+function extractPolysFromSteps(steps) {
+  const subPolys = [];
+  if (!Array.isArray(steps) || !steps.length) return { subPolys: null, pts: null };
+  for (let i = 0; i < steps.length; i++) {
+    const s = steps[i];
+    if (!s || !Array.isArray(s.raw) || s.hi <= s.lo) continue;
+    const lo = Math.max(0, Math.min(s.raw.length - 1, s.lo));
+    const hi = Math.max(lo, Math.min(s.raw.length - 1, s.hi));
+    if (hi <= lo) continue;
+    const slice = s.raw.slice(lo, hi + 1);
+    if (s.rev) slice.reverse();
+    if (subPolys.length) {
+      const prev = subPolys[subPolys.length - 1];
+      const dJoin = hv(prev[prev.length - 1], slice[0]);
+      if (dJoin <= 0.12) {
+        for (let k = dJoin <= 0.001 ? 1 : 0; k < slice.length; k++) prev.push(slice[k]);
+        continue;
+      }
+    }
+    subPolys.push(slice);
+  }
+  if (!subPolys.length) return { subPolys: null, pts: null };
+  const pts = subPolys.length === 1 ? subPolys[0] : subPolys.flat();
+  return { subPolys, pts };
+}
+
+function resolveElevCandidatesForRef(elevKey, planSteps, refType, refIdx) {
+  const E = elevKey && D.ELEV && D.ELEV[elevKey];
+  const evSegs = E && Array.isArray(E.segs) ? E.segs : null;
+  if (!evSegs || !evSegs.length || !Array.isArray(planSteps) || !planSteps.length) return [];
+  const out = [];
+  for (let si = 0; si < evSegs.length; si++) {
+    const seg = evSegs[si];
+    const ti = seg && Array.isArray(seg.ti) && seg.ti.length >= 2 ? seg.ti : null;
+    if (!ti) continue;
+    const a = Math.min(ti[0], ti[1]);
+    const b = Math.max(ti[0], ti[1]);
+    for (let k = 0; k < planSteps.length; k++) {
+      const s = planSteps[k];
+      if (s.stepIdx < a || s.stepIdx > b) continue;
+      if (s.refType === refType && s.refIdx === refIdx) {
+        out.push(si);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+function bindLeglPillMeta(
+  l,
+  li,
+  { activeKey, elevKey, subSteps, activePlanSteps, segs, claimedElev, claimedSteps, forcedElevIdx = null }
+) {
+  const pillMode = pillModeOf(l);
+  const pillKm = parseNonSpeedKm(l.t);
+  const pillCodes = extractSchCodes(normSch(l.t));
+  const fallbackRefIdx = matchLeglSegIdx(l, segs);
+  const sSteps = Array.isArray(subSteps) ? subSteps.filter(s => s && s.refType === 's') : [];
+  const E = elevKey && D.ELEV && D.ELEV[elevKey];
+  const evSegs = E && Array.isArray(E.segs) ? E.segs : null;
+
+  let matchedSteps = [];
+  let matchedElevIdx = -1;
+  let matchedStepRange = null;
+
+  if (evSegs && evSegs.length && sSteps.length) {
+    const cands = [];
+    for (let esi = 0; esi < evSegs.length; esi++) {
+      const seg = evSegs[esi];
+      const ti = seg && Array.isArray(seg.ti) && seg.ti.length >= 2 ? seg.ti : null;
+      if (!ti) continue;
+      const a = Math.min(ti[0], ti[1]);
+      const b = Math.max(ti[0], ti[1]);
+      const segSteps = sSteps.filter(s => s.stepIdx >= a && s.stepIdx <= b);
+      if (!segSteps.length) continue;
+      let bestD = Infinity;
+      for (let k = 0; k < segSteps.length; k++) {
+        const s = segSteps[k];
+        if (!Array.isArray(s.raw) || s.hi <= s.lo) continue;
+        const d = ptToPolyKm(l.ll, s.raw.slice(s.lo, s.hi + 1));
+        if (d < bestD) bestD = d;
+      }
+      cands.push({
+        esi,
+        a,
+        b,
+        d: bestD,
+        m: seg.m || '',
+        km: Number(seg.km) || 0,
+        n: seg.n || '',
+        steps: segSteps
+      });
+    }
+
+    if (cands.length) {
+      let pool = cands;
+      let minAnyD = Infinity;
+      for (let i = 0; i < cands.length; i++) if (cands[i].d < minAnyD) minAnyD = cands[i].d;
+      const compatNear = cands.filter(c => isModeCompatible(c.m, pillMode) && c.d <= minAnyD + 0.15);
+      if (compatNear.length) pool = compatNear;
+
+      let minD = Infinity;
+      for (let i = 0; i < pool.length; i++) if (pool[i].d < minD) minD = pool[i].d;
+      let tied = Number.isFinite(minD) ? pool.filter(c => Math.abs(c.d - minD) <= 0.05) : pool.slice();
+      if (!tied.length) tied = pool.slice();
+
+      if (tied.length > 1 && pillMode) {
+        const exactM = tied.filter(c => c.m === pillMode);
+        const compatM = exactM.length ? exactM : tied.filter(c => isModeCompatible(c.m, pillMode));
+        if (compatM.length) tied = compatM;
+      }
+
+      if (tied.length > 1 && pillKm != null && pillKm > 0) {
+        const withKm = tied.filter(c => c.km > 0);
+        if (withKm.length) {
+          let minRel = Infinity;
+          for (let i = 0; i < withKm.length; i++) {
+            const rel = Math.abs(withKm[i].km - pillKm) / Math.max(pillKm, 1);
+            if (rel < minRel) minRel = rel;
+          }
+          const nearBest = withKm.filter(
+            c => Math.abs(Math.abs(c.km - pillKm) / Math.max(pillKm, 1) - minRel) <= 0.05
+          );
+          if (nearBest.length) tied = nearBest;
+        }
+      }
+
+      if (tied.length > 1 && pillCodes.length) {
+        let bestCodeScore = -Infinity;
+        const scored = tied.map(c => {
+          const cCodes = extractSchCodes(normSch(c.n));
+          let sc = 0;
+          for (let i = 0; i < pillCodes.length; i++) {
+            if (cCodes.includes(pillCodes[i])) sc += 2;
+            else sc -= 1;
+          }
+          for (let i = 0; i < cCodes.length; i++) {
+            if (!pillCodes.includes(cCodes[i])) sc -= 1;
+          }
+          if (sc > bestCodeScore) bestCodeScore = sc;
+          return { c, sc };
+        });
+        const bestCodes = scored.filter(x => x.sc === bestCodeScore).map(x => x.c);
+        if (bestCodes.length) tied = bestCodes;
+      }
+
+      if (tied.length > 1 && claimedElev) {
+        const unclaimed = tied.filter(c => !claimedElev.has(c.esi));
+        if (unclaimed.length) tied = unclaimed;
+      }
+
+      const pick = tied[0];
+      if (pick) {
+        matchedSteps = pick.steps;
+        matchedElevIdx = pick.esi;
+        matchedStepRange = [pick.a, pick.b];
+        if (claimedElev) claimedElev.add(pick.esi);
+      }
+    }
+  }
+
+  // Fallback directly to subSteps when ELEV is absent or had no matching segment
+  if (!matchedSteps.length && sSteps.length) {
+    let bestD = Infinity;
+    const cands = sSteps
+      .filter(s => Array.isArray(s.raw) && s.hi > s.lo)
+      .map(s => {
+        const d = ptToPolyKm(l.ll, s.raw.slice(s.lo, s.hi + 1));
+        if (d < bestD) bestD = d;
+        const mode = (s.style && s.style.mode) || 'car';
+        let km = 0;
+        for (let k = s.lo + 1; k <= s.hi; k++) km += hv(s.raw[k - 1], s.raw[k]);
+        return { s, d, mode, km };
+      });
+    let tied = cands.filter(c => Math.abs(c.d - bestD) <= 0.05);
+    if (!tied.length) tied = cands;
+    if (tied.length > 1 && pillMode) {
+      const compat = tied.filter(c => isModeCompatible(c.mode, pillMode));
+      if (compat.length) tied = compat;
+    }
+    if (tied.length > 1 && pillKm != null && pillKm > 0) {
+      let minRel = Infinity;
+      for (let i = 0; i < tied.length; i++) {
+        const rel = Math.abs(tied[i].km - pillKm) / Math.max(pillKm, 1);
+        if (rel < minRel) minRel = rel;
+      }
+      tied = tied.filter(c => Math.abs(Math.abs(c.km - pillKm) / Math.max(pillKm, 1) - minRel) <= 0.08);
+    }
+    if (tied.length > 1 && claimedSteps) {
+      const unclaimed = tied.filter(c => !claimedSteps.has(c.s.stepIdx));
+      if (unclaimed.length) tied = unclaimed;
+    }
+    if (tied[0]) {
+      matchedSteps = [tied[0].s];
+      matchedStepRange = [tied[0].s.stepIdx, tied[0].s.stepIdx];
+      if (claimedSteps) claimedSteps.add(tied[0].s.stepIdx);
+    }
+  }
+
+  const refIdx = matchedSteps.length ? matchedSteps[0].refIdx : fallbackRefIdx;
+  const extracted = extractPolysFromSteps(matchedSteps);
+  const fallbackPts = refIdx >= 0 && segs[refIdx] ? segs[refIdx].p : null;
+  const pts = extracted.pts || fallbackPts;
+  const subPolys = extracted.subPolys || (fallbackPts ? [fallbackPts] : null);
+  const subRanges = matchedSteps.length
+    ? matchedSteps.map(s => ({
+        refType: s.refType,
+        refIdx: s.refIdx,
+        lo: s.lo,
+        hi: s.hi,
+        stepIdx: s.stepIdx
+      }))
+    : refIdx >= 0 && fallbackPts && fallbackPts.length >= 2
+      ? [{ refType: 's', refIdx, lo: 0, hi: fallbackPts.length - 1, stepIdx: li }]
+      : null;
+  const chrono = matchedSteps.length ? matchedSteps[0].stepIdx : li;
+
+  // Bind elevSegIdx & stepRange to the ACTIVE view's elevation chart & timeline
+  let activeElevIdx = forcedElevIdx != null ? forcedElevIdx : activeKey === elevKey ? matchedElevIdx : -1;
+  let activeStepRange = activeKey === elevKey ? matchedStepRange : null;
+  if (activeKey && activeKey !== elevKey && forcedElevIdx == null) {
+    const activeCands = resolveElevCandidatesForRef(activeKey, activePlanSteps, 's', refIdx);
+    if (activeCands.length) {
+      activeElevIdx = activeCands[0];
+      const activeEv = D.ELEV && D.ELEV[activeKey] && D.ELEV[activeKey].segs && D.ELEV[activeKey].segs[activeElevIdx];
+      if (activeEv && Array.isArray(activeEv.ti) && activeEv.ti.length >= 2) {
+        activeStepRange = [Math.min(activeEv.ti[0], activeEv.ti[1]), Math.max(activeEv.ti[0], activeEv.ti[1])];
+      }
+    }
+  } else if (forcedElevIdx != null && Array.isArray(activePlanSteps) && activePlanSteps.length) {
+    activeStepRange = [0, activePlanSteps.length - 1];
+  }
+
+  const pillMeta = computeSegMeta(pts, 'leg', 's', refIdx, {
+    subPolys,
+    homeLl: l.ll,
+    chrono,
+    modeGrp: modeGrpOf('leg', pillMode),
+    elevSegIdx: activeElevIdx,
+    elevSegCandidates: activeElevIdx >= 0 ? [activeElevIdx] : null,
+    elevKey: activeKey || elevKey || null,
+    stepRange: activeStepRange,
+    subRanges,
+    isShort: !!l.sh
+  });
+  return pillMeta;
 }
 
 function ptToPolyKm(ll, pts) {
@@ -508,6 +802,26 @@ function resolveElevSegForPill(activeKey, meta, pillLl) {
   if (!segs || !segs.length) return -1;
   if (segs.length === 1) return 0;
 
+  // Prefer pre-resolved elevation segment index/candidates so dynamically repositioned pills zoom the exact segment
+  if ((!meta.elevKey || meta.elevKey === activeKey) && Array.isArray(meta.elevSegCandidates) && meta.elevSegCandidates.length) {
+    const valid = meta.elevSegCandidates.filter(si => si >= 0 && si < segs.length);
+    if (valid.length === 1) return valid[0];
+    if (valid.length > 1) {
+      if (_hlState && _hlState.key === activeKey) {
+        const curPos = valid.findIndex(si => {
+          const ti = segs[si] && segs[si].ti;
+          return Array.isArray(ti) && ti.length >= 2 && Math.min(ti[0], ti[1]) === _hlState.range[0] && Math.max(ti[0], ti[1]) === _hlState.range[1];
+        });
+        if (curPos >= 0) return valid[(curPos + 1) % valid.length];
+      }
+      return valid[0];
+    }
+  }
+  if ((!meta.elevKey || meta.elevKey === activeKey) && Number.isInteger(meta.elevSegIdx) && meta.elevSegIdx >= 0 && meta.elevSegIdx < segs.length) {
+    return meta.elevSegIdx;
+  }
+
+  const anchorLl = meta.homeLl || pillLl;
   const planSteps = (_activeRouteCtx && _activeRouteCtx.plan && _activeRouteCtx.plan.steps) || [];
   const candidates = [];
 
@@ -524,8 +838,8 @@ function resolveElevSegForPill(activeKey, meta, pillLl) {
       if (s.stepIdx < a || s.stepIdx > b) continue;
       if (s.refType === meta.refType && s.refIdx === meta.refIdx) {
         matched = true;
-        if (pillLl && Array.isArray(s.raw) && s.hi > s.lo) {
-          const d = ptToPolyKm(pillLl, s.raw.slice(s.lo, s.hi + 1));
+        if (anchorLl && Array.isArray(s.raw) && s.hi > s.lo) {
+          const d = ptToPolyKm(anchorLl, s.raw.slice(s.lo, s.hi + 1));
           if (d < bestD) bestD = d;
         }
       }
@@ -576,7 +890,7 @@ function resolveElevSegForPill(activeKey, meta, pillLl) {
   }
 
   // Geographic fallback when pill has no direct ref match
-  if (pillLl && planSteps.length) {
+  if (anchorLl && planSteps.length) {
     let bestCompatSi = -1;
     let bestCompatD = Infinity;
     let bestSi = 0;
@@ -590,7 +904,7 @@ function resolveElevSegForPill(activeKey, meta, pillLl) {
       for (let k = 0; k < planSteps.length; k++) {
         const s = planSteps[k];
         if (s.stepIdx < a || s.stepIdx > b || !Array.isArray(s.raw) || s.hi <= s.lo) continue;
-        const d = ptToPolyKm(pillLl, s.raw.slice(s.lo, s.hi + 1));
+        const d = ptToPolyKm(anchorLl, s.raw.slice(s.lo, s.hi + 1));
         if (d < bestD) {
           bestD = d;
           bestSi = si;
@@ -609,12 +923,15 @@ function resolveElevSegForPill(activeKey, meta, pillLl) {
 
 function registerRoutePill(tt, meta, pillLl = null) {
   if (!tt || !meta) return tt;
+  if (!meta.homeLl && pillLl) meta.homeLl = pillLl;
   tt._segMeta = meta;
   tt._segForceShow = false;
+  tt._segForceHide = false;
   const el = tt.getElement && tt.getElement();
   if (el) {
     el._segMeta = meta;
     el._segForceShow = false;
+    el._segForceHide = false;
     const stopProp = e => L.DomEvent.stopPropagation(e);
     el.addEventListener('mousedown', stopProp);
     el.addEventListener('pointerdown', stopProp);
@@ -624,7 +941,11 @@ function registerRoutePill(tt, meta, pillLl = null) {
       L.DomEvent.stop(e);
       const activeKey = _activeRouteCtx && _activeRouteCtx.key;
       if (!activeKey) return;
-      const segIdx = resolveElevSegForPill(activeKey, meta, pillLl || (tt.getLatLng && [tt.getLatLng().lat, tt.getLatLng().lng]));
+      const segIdx = resolveElevSegForPill(
+        activeKey,
+        meta,
+        meta.homeLl || pillLl || (tt.getLatLng && [tt.getLatLng().lat, tt.getLatLng().lng])
+      );
       if (segIdx < 0) return;
       hidePop();
       window.dispatchEvent(new CustomEvent('eurotour:elev-zoom', { detail: { key: activeKey, segIdx } }));
@@ -704,6 +1025,14 @@ function computeRevealT(item, planSteps, spanByIdx) {
   // Route pills reveal cleanly as their owning chronological step completes
   if (item.pillMeta) {
     const meta = item.pillMeta;
+    if (Array.isArray(meta.stepRange) && meta.stepRange.length >= 2) {
+      let maxT1 = -1;
+      for (let idx = meta.stepRange[0]; idx <= meta.stepRange[1]; idx++) {
+        const sp = spanByIdx.get(idx);
+        if (sp && sp.t1 > maxT1) maxT1 = sp.t1;
+      }
+      if (maxT1 >= 0) return Math.min(0.98, Math.max(0.02, maxT1));
+    }
     let bestSpan = null;
     let bestD = Infinity;
     for (let i = 0; i < planSteps.length; i++) {
@@ -1439,21 +1768,74 @@ function classifyRangePillRefs(steps, startIdx, endIdx) {
     for (let e = 0; e < arr.length; e++) {
       if (arr[e]) covered++;
     }
-    if (covered / arr.length >= 0.8) hlRefs.add(refKey);
+    if (covered / arr.length >= 0.7) hlRefs.add(refKey);
     else hideRefs.add(refKey);
   });
 
-  return { hlRefs, hideRefs };
+  return { hlRefs, hideRefs, covByRef, startIdx, endIdx };
 }
 
-function setForcedRoutePills(hlRefs, hideRefs = null) {
+function pillCoverageAgainstRange(meta, rangeInfo) {
+  if (!meta || !rangeInfo || !rangeInfo.covByRef) return null;
+  const covByRef = rangeInfo.covByRef;
+  const ranges =
+    Array.isArray(meta.subRanges) && meta.subRanges.length
+      ? meta.subRanges
+      : meta.refType && meta.refIdx >= 0
+        ? [{ refType: meta.refType, refIdx: meta.refIdx, lo: 0, hi: -1 }]
+        : [];
+  if (!ranges.length) return null;
+
+  let sharesActiveRef = false;
+  let totalEdges = 0;
+  let coveredEdges = 0;
+  for (let i = 0; i < ranges.length; i++) {
+    const sr = ranges[i];
+    const rk = `${sr.refType}:${sr.refIdx}`;
+    const arr = covByRef.get(rk);
+    const len = sr.hi >= 0 ? Math.max(0, sr.hi - sr.lo) : arr ? arr.length : 0;
+    totalEdges += len;
+    if (!arr) continue;
+    sharesActiveRef = true;
+    const lo = Math.max(0, Math.min(arr.length, sr.lo));
+    const hi = sr.hi >= 0 ? Math.max(lo, Math.min(arr.length, sr.hi)) : arr.length;
+    for (let e = lo; e < hi; e++) {
+      if (arr[e]) coveredEdges++;
+    }
+  }
+  if (!sharesActiveRef) return null;
+  const covRatio = totalEdges > 0 ? coveredEdges / totalEdges : 1;
+  const stepIntersects =
+    meta.kind === 'leg' && Array.isArray(meta.stepRange) && meta.stepRange.length >= 2 && rangeInfo.startIdx != null
+      ? !(rangeInfo.endIdx < meta.stepRange[0] || rangeInfo.startIdx > meta.stepRange[1])
+      : true;
+  const force = stepIntersects && covRatio >= 0.7;
+  return { force, hide: !force };
+}
+
+function setForcedRoutePills(hlRefs, hideRefs = null, rangeInfo = null) {
   let changed = false;
+  const hasRange = Boolean(rangeInfo && rangeInfo.covByRef && rangeInfo.covByRef.size > 0);
   for (let i = 0; i < _routePills.length; i++) {
     const tt = _routePills[i];
     const meta = tt._segMeta;
-    const refKey = meta ? `${meta.refType}:${meta.refIdx}` : '';
-    const hide = !!(refKey && hideRefs && hideRefs.has(refKey));
-    const force = !hide && !!(refKey && hlRefs && hlRefs.has(refKey));
+    let force = false;
+    let hide = false;
+    if (hasRange && meta) {
+      const res = pillCoverageAgainstRange(meta, rangeInfo);
+      if (res) {
+        force = res.force;
+        hide = res.hide;
+      } else {
+        const refKey = `${meta.refType}:${meta.refIdx}`;
+        hide = !!(refKey && hideRefs && hideRefs.has(refKey));
+        force = !hide && !!(refKey && hlRefs && hlRefs.has(refKey));
+      }
+    } else if (meta && (hlRefs || hideRefs)) {
+      const refKey = `${meta.refType}:${meta.refIdx}`;
+      hide = !!(refKey && hideRefs && hideRefs.has(refKey));
+      force = !hide && !!(refKey && hlRefs && hlRefs.has(refKey));
+    }
     if (!!tt._segForceShow !== force || !!tt._segForceHide !== hide) {
       tt._segForceShow = force;
       tt._segForceHide = hide;
@@ -1641,8 +2023,8 @@ export function highlightTimelineRange(key, tiRange, opts = {}) {
   // If full-day scrub (scopeTi == null) is actively painting, only surface pills without drawing _hlGrp on top
   if (_scrubState && !_scrubState.scopeTi && _scrubState.key === _activeRouteCtx.key) {
     const steps = (_activeRouteCtx.plan && _activeRouteCtx.plan.steps) || [];
-    const { hlRefs, hideRefs } = classifyRangePillRefs(steps, startIdx, endIdx);
-    if (setForcedRoutePills(hlRefs, hideRefs)) schedDeclutter(0);
+    const rangeInfo = classifyRangePillRefs(steps, startIdx, endIdx);
+    if (setForcedRoutePills(rangeInfo.hlRefs, rangeInfo.hideRefs, rangeInfo)) schedDeclutter(0);
     return;
   }
 
@@ -1668,7 +2050,8 @@ export function highlightTimelineRange(key, tiRange, opts = {}) {
   const seenSpans = new Set();
 
   const steps = (_activeRouteCtx.plan && _activeRouteCtx.plan.steps) || [];
-  const { hlRefs, hideRefs } = classifyRangePillRefs(steps, startIdx, endIdx);
+  const rangeInfo = classifyRangePillRefs(steps, startIdx, endIdx);
+  const { hlRefs, hideRefs } = rangeInfo;
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i];
     if (s.stepIdx < startIdx || s.stepIdx > endIdx) continue;
@@ -1680,7 +2063,7 @@ export function highlightTimelineRange(key, tiRange, opts = {}) {
 
   _hlGrp = stageRouteGroup(hlCas, hlFg, hlOv);
   _hlGrp.addTo(S.lyrRoute);
-  _hlState = { key: _activeRouteCtx.key, range: [startIdx, endIdx], hlRefs, hideRefs, wave: wantWave };
+  _hlState = { key: _activeRouteCtx.key, range: [startIdx, endIdx], hlRefs, hideRefs, rangeInfo, wave: wantWave };
 
   const targetMode = _scrubState && _scrubState.scopeTi ? 'scrub-zoom' : 'hl';
   applyRouteDim(targetMode, true);
@@ -1688,7 +2071,7 @@ export function highlightTimelineRange(key, tiRange, opts = {}) {
   if (wantWave && !_scrubState) {
     startRouteWave(S.map, _activeRouteCtx.plan, [startIdx, endIdx]);
   }
-  if (setForcedRoutePills(hlRefs, hideRefs)) schedDeclutter(0);
+  if (setForcedRoutePills(hlRefs, hideRefs, rangeInfo)) schedDeclutter(0);
 }
 
 export function setRouteScrub(key, opts) {
@@ -1740,10 +2123,12 @@ export function setRouteScrub(key, opts) {
     if (applyRouteDim('scrub-full')) dimChanged = true;
     const steps = (_activeRouteCtx.plan && _activeRouteCtx.plan.steps) || [];
     const activeStep = steps.find(s => s.stepIdx === stepIdx);
-    const { hlRefs: activeRefs, hideRefs: activeHide } = activeStep
-      ? classifyRangePillRefs([activeStep], stepIdx, stepIdx)
-      : { hlRefs: null, hideRefs: null };
-    pillsChanged = setForcedRoutePills(activeRefs, activeHide);
+    const activeRangeInfo = activeStep ? classifyRangePillRefs([activeStep], stepIdx, stepIdx) : null;
+    pillsChanged = setForcedRoutePills(
+      activeRangeInfo ? activeRangeInfo.hlRefs : null,
+      activeRangeInfo ? activeRangeInfo.hideRefs : null,
+      activeRangeInfo
+    );
   }
 
   if (dimChanged) flushStaticCanvas();
@@ -1761,7 +2146,7 @@ export function clearRouteScrub() {
   let pillsChanged = false;
   if (_hlState && _activeRouteCtx && _hlState.key === _activeRouteCtx.key && _hlGrp) {
     dimChanged = applyRouteDim('hl', true);
-    pillsChanged = setForcedRoutePills(_hlState.hlRefs || null, _hlState.hideRefs || null);
+    pillsChanged = setForcedRoutePills(_hlState.hlRefs || null, _hlState.hideRefs || null, _hlState.rangeInfo || null);
     const schMatchesHl = Boolean(
       _schState &&
         _schState.routeHl &&
@@ -3129,14 +3514,29 @@ export function render(anim = true) {
               });
             }
           });
-          // Render clickable route pills for active Leg view (L1..L7) with zoom-proportional metadata
-          (d0 && D.LEGL[d0] ? D.LEGL[d0] : []).forEach(l => {
+          // Render clickable route pills for active Leg view (L1..L7) with chronological sub-polylines & zoom-proportional metadata
+          const legSubPlan = d0 ? buildDayTimeline(d0, { segs, walks: [], walkTrims: [], lifts: [], baseCc: ctB(li) }) : plan;
+          const legClaimedElev = new Set();
+          const legClaimedSteps = new Set();
+          (d0 && D.LEGL[d0] ? D.LEGL[d0] : []).forEach((l, lIdx) => {
             const lcc = l.cc || ctB(li);
             const isTrn = !!(l.trn || l.ico === 'trn' || l.ico === 'bus' || l.ico === 'metro');
+            const pillMeta = bindLeglPillMeta(l, lIdx, {
+              activeKey: legKey,
+              elevKey: d0 || legKey,
+              subSteps: (legSubPlan && legSubPlan.steps) || plan.steps,
+              activePlanSteps: plan.steps,
+              segs,
+              claimedElev: legClaimedElev,
+              claimedSteps: legClaimedSteps
+            });
+            pillMeta.pillMode = pillModeOf(l);
+            pillMeta.pillKm = parseNonSpeedKm(l.t);
+            const useShCls = l.sh && !(pillMeta.pts && pillMeta.pts.length >= 2);
             const tt = L.tooltip({
               permanent: true,
               direction: 'center',
-              className: 'lb lleg' + (isTrn ? ' trn' : '') + (l.sh ? ' sh' : ''),
+              className: 'lb lleg' + (isTrn ? ' trn' : '') + (useShCls ? ' sh' : ''),
               interactive: true
             })
               .setLatLng(l.ll)
@@ -3144,11 +3544,6 @@ export function render(anim = true) {
                 `<span class="mpill" style="--cc:var(--c-${lcc})">${svgI(l.ico || (l.trn ? 'trn' : 'car'), '')}${l.t}</span>`
               )
               .addTo(lyrSights);
-            const refIdx = matchLeglSegIdx(l, segs);
-            const refPts = refIdx >= 0 && segs[refIdx] ? segs[refIdx].p : null;
-            const pillMeta = computeSegMeta(refPts, 'leg', 's', refIdx);
-            pillMeta.pillMode = pillModeOf(l);
-            pillMeta.pillKm = parseNonSpeedKm(l.t);
             registerRoutePill(tt, pillMeta, l.ll);
           });
         } else {
@@ -3522,23 +3917,33 @@ export function renderEndLeg(anim = true) {
     revealItems.push({ layer: m, ll: x.ll });
   });
 
-  (D.LEGL[dk] || []).forEach(l => {
+  const endClaimedElev = new Set();
+  const endClaimedSteps = new Set();
+  (D.LEGL[dk] || []).forEach((l, lIdx) => {
     const lcc = l.cc || cc;
     const isTrn = !!(l.trn || l.ico === 'trn' || l.ico === 'bus' || l.ico === 'metro');
+    const pillMeta = bindLeglPillMeta(l, lIdx, {
+      activeKey: dk,
+      elevKey: dk,
+      subSteps: plan.steps,
+      activePlanSteps: plan.steps,
+      segs,
+      claimedElev: endClaimedElev,
+      claimedSteps: endClaimedSteps,
+      forcedElevIdx: 0
+    });
+    pillMeta.pillMode = pillModeOf(l);
+    pillMeta.pillKm = parseNonSpeedKm(l.t);
+    const useShCls = l.sh && !(pillMeta.pts && pillMeta.pts.length >= 2);
     const tt = L.tooltip({
       permanent: true,
       direction: 'center',
-      className: 'lb lleg' + (isTrn ? ' trn' : '') + (l.sh ? ' sh' : ''),
+      className: 'lb lleg' + (isTrn ? ' trn' : '') + (useShCls ? ' sh' : ''),
       interactive: true
     })
       .setLatLng(l.ll)
       .setContent(`<span class="mpill" style="--cc:var(--c-${lcc})">${svgI(l.ico || (l.trn ? 'trn' : 'car'), '')}${l.t}</span>`)
       .addTo(lyrSights);
-    const refIdx = matchLeglSegIdx(l, segs);
-    const refPts = refIdx >= 0 && segs[refIdx] ? segs[refIdx].p : null;
-    const pillMeta = computeSegMeta(refPts, 'leg', 's', refIdx);
-    pillMeta.pillMode = pillModeOf(l);
-    pillMeta.pillKm = parseNonSpeedKm(l.t);
     registerRoutePill(tt, pillMeta, l.ll);
     revealItems.push({ layer: tt, ll: l.ll, pillMeta });
   });
@@ -3848,7 +4253,19 @@ export function renderDay(anim = true) {
   });
 
   const pkPts = [];
-  const walkTrims = [];
+  const walkTrims = dayWalks.map(w => {
+    const isXfer = w.kind === 'xfer';
+    if (isXfer && Array.isArray(w.c) && w.c.length >= 2) {
+      const tsXf = w.ts || dayXfers.some(x => x.ll && hv(w.c[0], x.ll) <= XFER_HUB_KM);
+      const teXf = w.te || dayXfers.some(x => x.ll && hv(w.c[w.c.length - 1], x.ll) <= XFER_HUB_KM);
+      return { tsPx: tsXf ? 10 : 0, tePx: teXf ? 10 : 0 };
+    }
+    return { tsPx: 0, tePx: 0 };
+  });
+  // Build day chronological timeline BEFORE registering route pills so every pill gets true sub-polylines & metadata
+  const plan = buildDayTimeline(dayKey, { segs, walks: dayWalks, walkTrims, lifts: dayLifts, baseCc });
+  const planSteps = (plan && plan.steps) || [];
+
   const stOccupiedPts = [
     ...st.filter(s => s.base != null || !suppressedStops.has(s.n)).map(s => s.ll),
     ...dayXfers.map(x => x.ll)
@@ -3885,18 +4302,10 @@ export function renderDay(anim = true) {
     });
     casL.push(pCas);
     fgL.push(pFg);
-    let tsPx = 0;
-    let tePx = 0;
-    if (isXfer && w.c.length >= 2) {
-      const tsXf = w.ts || dayXfers.some(x => x.ll && hv(w.c[0], x.ll) <= XFER_HUB_KM);
-      const teXf = w.te || dayXfers.some(x => x.ll && hv(w.c[w.c.length - 1], x.ll) <= XFER_HUB_KM);
-      if (tsXf || teXf) {
-        tsPx = tsXf ? 10 : 0;
-        tePx = teXf ? 10 : 0;
-        S.TRIMS.push({ raw: w.c, pls: [pCas, pFg], ts: tsPx, te: tePx });
-      }
+    const { tsPx, tePx } = walkTrims[wi] || { tsPx: 0, tePx: 0 };
+    if (tsPx || tePx) {
+      S.TRIMS.push({ raw: w.c, pls: [pCas, pFg], ts: tsPx, te: tePx });
     }
-    walkTrims[wi] = { tsPx, tePx };
     const walkLbl = formatWalkPillLabel(w, wi, dayKey, segs.length);
     if (w.p && !pkPts.some(p => hv(p, w.p) < PARK_DEDUP_KM)) {
       pkPts.push(w.p);
@@ -3943,7 +4352,20 @@ export function renderDay(anim = true) {
           `<span class="mpill wk${isXfer ? ' xfer' : ''}" style="--cc:var(--c-${cc})">${svgI('wlk', '')}${walkLbl}</span>`
         )
         .addTo(lyrSights);
-      const pillMeta = computeSegMeta(w.c, isXfer ? 'xfer' : 'walk', 'w', wi);
+      const wSteps = planSteps.filter(s => s.refType === 'w' && s.refIdx === wi);
+      const wChrono = wSteps.length ? wSteps[0].stepIdx : 100 + wi;
+      const wElevCands = resolveElevCandidatesForRef(dayKey, planSteps, 'w', wi);
+      const wSubRanges =
+        Array.isArray(w.c) && w.c.length >= 2 ? [{ refType: 'w', refIdx: wi, lo: 0, hi: w.c.length - 1 }] : null;
+      const pillMeta = computeSegMeta(w.c, isXfer ? 'xfer' : 'walk', 'w', wi, {
+        homeLl: w.m,
+        chrono: wChrono,
+        modeGrp: 'walk',
+        elevSegIdx: wElevCands.length ? wElevCands[0] : -1,
+        elevSegCandidates: wElevCands.length ? wElevCands : null,
+        elevKey: dayKey,
+        subRanges: wSubRanges
+      });
       registerRoutePill(tt, pillMeta, w.m);
       dayRevealMarkers.push({ layer: tt, ll: w.m, pillMeta });
     }
@@ -4183,7 +4605,21 @@ export function renderDay(anim = true) {
       .setLatLng(lf.m)
       .setContent(`<span class="${pillCls}" style="--cc:var(--c-${cc})">${svgI(pillIco, '')}${lt}</span>`)
       .addTo(lyrSights);
-    const pillMeta = computeSegMeta(lf.c, 'lift', 'l', lfi);
+    const lSteps = planSteps.filter(s => s.refType === 'l' && s.refIdx === lfi);
+    const lChrono = lSteps.length ? lSteps[0].stepIdx : 200 + lfi;
+    const lElevCands = resolveElevCandidatesForRef(dayKey, planSteps, 'l', lfi);
+    const lSubRanges =
+      Array.isArray(lf.c) && lf.c.length >= 2 ? [{ refType: 'l', refIdx: lfi, lo: 0, hi: lf.c.length - 1 }] : null;
+    const pillMeta = computeSegMeta(lf.c, 'lift', 'l', lfi, {
+      homeLl: lf.m,
+      chrono: lChrono,
+      modeGrp: 'lift',
+      elevSegIdx: lElevCands.length ? lElevCands[0] : -1,
+      elevSegCandidates: lElevCands.length ? lElevCands : null,
+      elevKey: dayKey,
+      subRanges: lSubRanges,
+      isShort: !!lf.sh
+    });
     registerRoutePill(tt, pillMeta, lf.m);
     dayRevealMarkers.push({ layer: tt, ll: lf.m, pillMeta });
   });
@@ -4274,13 +4710,27 @@ export function renderDay(anim = true) {
     dayRevealMarkers.push({ layer: m, ll: x.ll });
   });
 
-  (D.LEGL[dayKey] || []).forEach(l => {
+  const dayClaimedElev = new Set();
+  const dayClaimedSteps = new Set();
+  (D.LEGL[dayKey] || []).forEach((l, lIdx) => {
     const cc = l.cc || baseCc;
     const isTrn = !!(l.trn || l.ico === 'trn' || l.ico === 'bus' || l.ico === 'metro');
+    const pillMeta = bindLeglPillMeta(l, lIdx, {
+      activeKey: dayKey,
+      elevKey: dayKey,
+      subSteps: planSteps,
+      activePlanSteps: planSteps,
+      segs,
+      claimedElev: dayClaimedElev,
+      claimedSteps: dayClaimedSteps
+    });
+    pillMeta.pillMode = pillModeOf(l);
+    pillMeta.pillKm = parseNonSpeedKm(l.t);
+    const useShCls = l.sh && !(pillMeta.pts && pillMeta.pts.length >= 2);
     const tt = L.tooltip({
       permanent: true,
       direction: 'center',
-      className: 'lb lleg' + (isTrn ? ' trn' : '') + (l.sh ? ' sh' : ''),
+      className: 'lb lleg' + (isTrn ? ' trn' : '') + (useShCls ? ' sh' : ''),
       interactive: true
     })
       .setLatLng(l.ll)
@@ -4288,11 +4738,6 @@ export function renderDay(anim = true) {
         `<span class="mpill" style="--cc:var(--c-${cc})">${svgI(l.ico || (l.trn ? 'trn' : 'car'), '')}${l.t}</span>`
       )
       .addTo(lyrSights);
-    const refIdx = matchLeglSegIdx(l, segs);
-    const refPts = refIdx >= 0 && segs[refIdx] ? segs[refIdx].p : null;
-    const pillMeta = computeSegMeta(refPts, 'leg', 's', refIdx);
-    pillMeta.pillMode = pillModeOf(l);
-    pillMeta.pillKm = parseNonSpeedKm(l.t);
     registerRoutePill(tt, pillMeta, l.ll);
     dayRevealMarkers.push({ layer: tt, ll: l.ll, pillMeta });
   });
@@ -4306,7 +4751,6 @@ export function renderDay(anim = true) {
   }
 
   const routeGrp = stageRouteGroup(casL, fgL, ovL, extraL);
-  const plan = buildDayTimeline(dayKey, { segs, walks: dayWalks, walkTrims, lifts: dayLifts, baseCc });
 
   // Tag morning origin (t=0, visible at start) and evening destination (t=0.98) geometrically from day's timeline
   const firstStep = plan.steps[0];

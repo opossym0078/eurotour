@@ -859,3 +859,13 @@ export function vpParkObj(v) {
   if (v.pkn) return parseParkInfoStr(v.pkn) || { n: v.pkn };
   return null;
 }
+
+export function baseStayKind(b) {
+  const h = b && b.h;
+  if (!h) return 'htl';
+  if (h.kind === 'apt') return 'apt';
+  if (h.kind === 'htl') return 'htl';
+  return /airbnb|apartment|апарт|loft|лофт|квартир|студи/i.test(`${h.n || ''} ${h.room || ''} ${h.u || ''}`)
+    ? 'apt'
+    : 'htl';
+}

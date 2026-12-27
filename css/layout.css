@@ -76,14 +76,11 @@ html[data-theme=dark] #map {
   box-shadow: var(--lg-sh);
 }
 #sheet {
-  background: rgba(252, 250, 249, .92);
+  background: var(--lg-card);
   -webkit-backdrop-filter: var(--lg-blur);
   backdrop-filter: var(--lg-blur);
   border-top: 1px solid var(--lg-border);
   box-shadow: var(--lg-sh);
-}
-html[data-theme=dark] #sheet {
-  background: rgba(28, 25, 24, .90);
 }
 body.map-moving #top,
 body.map-moving #topGhost,
@@ -607,12 +604,6 @@ html[data-theme=dark] .trip-bar-inline [data-ib="theme"] .th-m {
   pointer-events: none;
   transition: opacity .2s;
 }
-body.sheet-open #cards,
-body.sheet-open #cards > .card2,
-body.sheet-open #cards > .trip-bar-inline {
-  opacity: 0;
-  pointer-events: none;
-}
 
 /* #catDock retired — real .card2 cards physically morph into folded tabs on all viewports */
 #catDock {
@@ -865,7 +856,7 @@ html[data-theme=dark] #cards > .card2.dm-day-front {
   transform: translate3d(0, 0, 0);
   transition: transform .44s cubic-bezier(.22, 1, .36, 1), visibility 0s linear 0s;
 }
-#sheet:not(.on) {
+#sheet:not(.on):not(.sheet-prep) {
   box-shadow: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -1110,27 +1101,27 @@ html[data-theme=dark] #a2hs button {
 
   #sheet {
     top: calc(max(env(safe-area-inset-top, 0px), var(--sat, 0px)) + 12px);
-    background: rgba(252, 250, 249, .96);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-  html[data-theme=dark] #sheet {
-    background: rgba(28, 25, 24, .95);
   }
   #sheet.on {
     transition: transform .36s cubic-bezier(.22, 1, .36, 1), visibility 0s linear 0s;
   }
+  #cards {
+    transition: none;
+  }
   body.sheet-open #top,
   body.sheet-open #topGhost,
-  body.sheet-open #cards > .card2 {
+  body.sheet-open #cards {
+    opacity: 0;
+    pointer-events: none;
+  }
+  body.sheet-settled #top,
+  body.sheet-settled #topGhost,
+  body.sheet-settled #cards > .card2 {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  body.sheet-open #top,
-  body.sheet-open #topGhost {
-    opacity: 0;
+  body.sheet-settled #cards > .card2 {
     pointer-events: none;
-    transition: opacity .2s;
   }
   body.pop-open #gps,
   body.pop-open .leaflet-bottom {
@@ -1300,6 +1291,14 @@ html[data-theme=dark] #a2hs button {
     scroll-snap-type: none;
     padding: 0;
     gap: 0;
+    pointer-events: none;
+  }
+  body.sheet-open #cards {
+    opacity: 0;
+    pointer-events: none;
+  }
+  body.sheet-open #cards > .card2,
+  body.sheet-open #cards > .trip-bar-inline {
     pointer-events: none;
   }
   #cards > .card2.dm-card {

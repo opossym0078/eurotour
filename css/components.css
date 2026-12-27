@@ -231,6 +231,24 @@ html[data-theme=dark] .num.numc {
   height: 32px;
   border-radius: 9px;
 }
+.shd .num.num-stay {
+  padding: 0;
+  cursor: pointer;
+  transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .15s, border-color .15s, color .15s;
+}
+.shd .num.num-stay:hover {
+  background: var(--lg-tint);
+  border-color: color-mix(in srgb, var(--color-accent-500) 48%, transparent);
+  color: var(--color-accent-700);
+}
+html[data-theme=dark] .shd .num.num-stay:hover {
+  background: color-mix(in srgb, var(--color-accent-500) 24%, rgba(28, 25, 24, .64));
+  border-color: color-mix(in srgb, var(--color-accent-500) 56%, transparent);
+  color: var(--btn-txt-dark);
+}
+.shd .num.num-stay:active {
+  transform: scale(.94);
+}
 .ov .num svg,
 .shd .num svg {
   width: 16px;
@@ -2589,33 +2607,20 @@ html[data-theme=dark] .sd-ext-dock.is-day-pin > .sdh.sdh-day-bar {
   border-color: color-mix(in srgb, var(--color-accent-500) 42%, var(--line));
 }
 #sbody.has-day-pinned {
-  margin: 8px 16px 0;
-  border-radius: 18px 18px 0 0;
+  margin: 8px 16px calc(env(safe-area-inset-bottom, 0px) + 12px);
+  border-radius: 18px;
   border: 1px solid var(--line);
-  border-bottom: 0;
   background: rgba(255, 255, 255, .60);
-  padding: 10px 11px calc(env(safe-area-inset-bottom, 0px) + 16px);
+  padding: 10px 11px 12px;
   clip-path: none;
 }
 html[data-theme=dark] #sbody.has-day-pinned {
   background: rgba(255, 255, 255, .055);
   border-color: var(--lg-border);
 }
-#sbody.has-day-pinned.is-today {
+#sbody.has-day-pinned.is-today,
+html[data-theme=dark] #sbody.has-day-pinned.is-today {
   border-color: color-mix(in srgb, var(--color-accent-500) 42%, var(--line));
-}
-@media (min-width: 760px) {
-  #sbody.has-day-pinned {
-    margin: 8px 16px 12px;
-    border-bottom: 1px solid var(--line);
-    border-radius: 18px;
-  }
-  html[data-theme=dark] #sbody.has-day-pinned {
-    border-bottom-color: var(--lg-border);
-  }
-  #sbody.has-day-pinned.is-today {
-    border-color: color-mix(in srgb, var(--color-accent-500) 42%, var(--line));
-  }
 }
 #sbody.has-day-pinned > .sd.sd-no-hd {
   margin: 0;
@@ -4378,8 +4383,12 @@ html[data-theme=dark] #schBack .schb-x:hover {
     to { opacity: 1; translate: 0 0; }
   }
   @keyframes sh-line-in {
-    from { opacity: 0; translate: 0 var(--sh-dy, 8px); }
-    to { opacity: 1; translate: 0 0; }
+    from { opacity: 0; transform: translate3d(0, 8px, 0); }
+    to { opacity: 1; transform: translate3d(0, 0, 0); }
+  }
+  @keyframes sh-line-in-mob {
+    from { opacity: 0; transform: translate3d(0, 6px, 0); }
+    to { opacity: 1; transform: translate3d(0, 0, 0); }
   }
   @keyframes sh-op-in {
     from { opacity: 0; }
@@ -4423,15 +4432,18 @@ html[data-theme=dark] #schBack .schb-x:hover {
     animation: fltIn .30s cubic-bezier(.22, 1, .36, 1) var(--fd, 0ms) both;
   }
   .sh-stagger {
-    animation: sh-line-in var(--sh-dur, .36s) cubic-bezier(.22, 1, .36, 1) var(--sh-d, 0ms) both;
+    animation: sh-line-in .36s cubic-bezier(.22, 1, .36, 1) both;
   }
   .sh-stagger-op {
-    animation: sh-op-in var(--sh-dur, .36s) cubic-bezier(.22, 1, .36, 1) var(--sh-d, 0ms) both;
+    animation: sh-op-in .36s cubic-bezier(.22, 1, .36, 1) both;
   }
   @media (max-width: 759px) {
-    #sheet {
-      --sh-dy: 6px;
-      --sh-dur: .28s;
+    .sh-stagger {
+      animation-name: sh-line-in-mob;
+      animation-duration: .28s;
+    }
+    .sh-stagger-op {
+      animation-duration: .28s;
     }
   }
   .sd-dtab.is-new {
@@ -4624,7 +4636,7 @@ html[data-theme=dark] #schBack .schb-x:hover {
   .sd-dtab.is-new,
   .sd-dtab.is-new-dock,
   .sbody > .an { animation: none; }
-  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .dtc, .act-dk, .elv-back, .elv-modes, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .tabs-ind, .pl-flt-ind, .pl-fchip, .pl, .pl-dk, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-cpill, .sr-cpill svg, .sr-t .pc, .chk[data-sp], #schBack .schb-go, #schBack .schb-x, .ck-sync, .ck-pbar > i, .ckr, .ckr.ck-out, .ckr.ck-collapse, .ckb, .ckb svg, .ckt, .ck-acc-btn, .ck-acc-btn .ck-chv, .ck-acc-body, .sd-ext-dock-in, .sd-dtab { transition: none; }
+  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .dtc, .act-dk, .elv-back, .elv-modes, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .shd .num.num-stay, .tabs-ind, .pl-flt-ind, .pl-fchip, .pl, .pl-dk, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-cpill, .sr-cpill svg, .sr-t .pc, .chk[data-sp], #schBack .schb-go, #schBack .schb-x, .ck-sync, .ck-pbar > i, .ckr, .ckr.ck-out, .ckr.ck-collapse, .ckb, .ckb svg, .ckt, .ck-acc-btn, .ck-acc-btn .ck-chv, .ck-acc-body, .sd-ext-dock-in, .sd-dtab { transition: none; }
 }
 
 @media (prefers-reduced-transparency: reduce) {
