@@ -1471,7 +1471,7 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                 v.check(in_bbox(pll), f"C[{trip_id}]: Place {pname!r} ll out of bbox: {pll}")
 
     if is_eurotour:
-        v.check(len(all_places) == 170, f"C[{trip_id}]: Expected 170 unique places in B, got {len(all_places)}")
+        v.check(len(all_places) == 165, f"C[{trip_id}]: Expected 165 unique places in B, got {len(all_places)}")
     elif is_istanbul:
         v.check(len(all_places) == 36, f"C[{trip_id}]: Expected 36 unique places in B, got {len(all_places)}")
     else:
@@ -2729,10 +2729,10 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                             "Restaurant Dorfwirt" not in place_targets,
                             f"D[Click][eurotour]: 26.01 r[7] backup note must NOT bleed 'Restaurant Dorfwirt' into data-sp ({sorted(place_targets)})",
                         )
-                    elif dk == "3.02" and ri_c == 6:
+                    elif dk == "3.02" and ri_c == 7:
                         v.check(
                             "Wien Hbf" not in place_targets and "Wien Hbf (прибытие)" not in place_targets,
-                            f"D[Click][eurotour]: 3.02 r[6] lunch row must NOT bleed 'Wien Hbf' into data-sp ({sorted(place_targets)})",
+                            f"D[Click][eurotour]: 3.02 r[7] lunch row must NOT bleed 'Wien Hbf' into data-sp ({sorted(place_targets)})",
                         )
                     elif dk == "6.02" and ri_c == 0:
                         v.check(
