@@ -31,20 +31,8 @@ a.btn-primary:hover,
 a.btn-primary:active,
 a.btn-primary:visited {
   background: var(--color-accent-500);
-  color: #fff;
+  color: var(--on-accent);
   box-shadow: none;
-}
-html[data-theme=dark][data-ctry=hu] .btn-primary,
-html[data-theme=dark][data-ctry=hu] a.btn-primary,
-html[data-theme=dark][data-ctry=hu] a.btn-primary:hover,
-html[data-theme=dark][data-ctry=hu] a.btn-primary:active,
-html[data-theme=dark][data-ctry=hu] a.btn-primary:visited,
-html[data-theme=dark] [data-ctry=hu] .btn-primary,
-html[data-theme=dark] [data-ctry=hu] a.btn-primary,
-html[data-theme=dark] [data-ctry=hu] a.btn-primary:hover,
-html[data-theme=dark] [data-ctry=hu] a.btn-primary:active,
-html[data-theme=dark] [data-ctry=hu] a.btn-primary:visited {
-  color: #141210;
 }
 .btn-primary:hover {
   filter: brightness(1.06);
@@ -74,23 +62,39 @@ html[data-theme=dark] [data-ctry=hu] a.btn-primary:visited {
 }
 
 .x {
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  padding: 4px;
-  cursor: pointer;
+  position: relative;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  padding: 0;
+  border-radius: 8px;
+  background: var(--lg-chip);
+  border: 1px solid var(--lg-border);
   color: var(--color-neutral-700);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  overflow: visible;
+  transition: background-color .15s, color .15s, border-color .15s, transform .14s cubic-bezier(.2, 0, 0, 1);
 }
-.x svg {
-  width: 20px;
-  height: 20px;
+.x::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+}
+.x svg,
+.x .ic {
+  width: 14px;
+  height: 14px;
   display: block;
+  margin: 0;
 }
 .x:hover {
-  background: rgba(46, 32, 26, .05);
+  background: color-mix(in srgb, var(--color-neutral-900) 10%, transparent);
+  color: var(--color-neutral-900);
 }
-html[data-theme=dark] .x:hover {
-  background: rgba(255, 255, 255, .06);
+.x:active {
+  transform: scale(.93);
 }
 
 /* ═══ Route / Base / Day / Leg Cards (.card2) ═══ */
@@ -176,31 +180,6 @@ html[data-theme=dark] .card2 > .ov-hd .sub {
 html[data-theme=dark] .card2 > .chd,
 html[data-theme=dark] .card2 > .ov-hd {
   background: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-500) 22%, transparent) 0%, var(--lg-tint) 48%, transparent 100%);
-}
-.card2 .chd .x {
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border-radius: 50%;
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, .64);
-  display: grid;
-  place-items: center;
-}
-html[data-theme=dark] .card2 .chd .x {
-  background: rgba(255, 255, 255, .075);
-}
-.card2 .chd .x:hover {
-  background: rgba(255, 255, 255, .86);
-  color: var(--color-neutral-900);
-}
-html[data-theme=dark] .card2 .chd .x:hover {
-  background: rgba(255, 255, 255, .14);
-  color: var(--color-neutral-900);
-}
-.card2 .chd .x svg {
-  width: 13px;
-  height: 13px;
 }
 .num {
   font-family: var(--font-heading);
@@ -893,20 +872,12 @@ html[data-theme=dark] .dtc:hover {
 .dtc.now {
   background: var(--color-accent-500);
   border-color: transparent;
-  color: #fff;
+  color: var(--on-accent);
   box-shadow: none;
 }
 .dtc.now small,
 .dtc.now svg {
-  color: #fff;
-}
-html[data-theme=dark][data-ctry=hu] .dtc.now,
-html[data-theme=dark][data-ctry=hu] .dtc.now small,
-html[data-theme=dark][data-ctry=hu] .dtc.now svg,
-html[data-theme=dark] [data-ctry=hu] .dtc.now,
-html[data-theme=dark] [data-ctry=hu] .dtc.now small,
-html[data-theme=dark] [data-ctry=hu] .dtc.now svg {
-  color: #141210;
+  color: var(--on-accent);
 }
 
 /* Action rows & secondary accent buttons */
@@ -1414,23 +1385,26 @@ html[data-theme=dark] #pop .pop-pill.is-ok {
   border-color: rgba(52, 211, 153, .32);
 }
 #pop .px {
+  position: relative;
   margin: 0;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  background: rgba(255, 255, 255, .68);
+  border-radius: 8px;
+  background: var(--lg-chip);
+  border: 1px solid var(--lg-border);
   color: var(--color-neutral-700);
   display: grid;
   place-items: center;
   cursor: pointer;
-  flex: 0 0 26px;
-  transition: background-color .15s, color .15s, transform .14s cubic-bezier(.2, 0, 0, 1);
+  overflow: visible;
+  transition: background-color .15s, color .15s, border-color .15s, transform .14s cubic-bezier(.2, 0, 0, 1);
 }
-html[data-theme=dark] #pop .px {
-  background: rgba(255, 255, 255, .08);
-  color: rgba(243, 239, 236, .74);
+#pop .px::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
 }
 #pop .px svg,
 #pop .px .ic {
@@ -1440,11 +1414,7 @@ html[data-theme=dark] #pop .px {
   display: block;
 }
 #pop .px:hover {
-  background: var(--lg-chip);
-  color: var(--color-neutral-900);
-}
-html[data-theme=dark] #pop .px:hover {
-  background: rgba(255, 255, 255, .14);
+  background: color-mix(in srgb, var(--color-neutral-900) 10%, transparent);
   color: var(--color-neutral-900);
 }
 #pop .px:active {
@@ -1801,21 +1771,13 @@ html[data-theme=dark] #pop .pop-btn.is-free:hover {
 #pop a.pop-btn-p:visited {
   border-color: transparent;
   background: var(--color-accent-500);
-  color: #fff;
+  color: var(--on-accent);
   box-shadow: none;
 }
 #pop .pop-btn-p:hover,
 html[data-theme=dark] #pop .pop-btn-p:hover {
   background: var(--color-accent-500);
   opacity: .9;
-}
-html[data-theme=dark] #pop[data-ctry=hu] .pop-btn-p,
-html[data-theme=dark] #pop[data-ctry=hu] a.pop-btn-p,
-html[data-theme=dark] #pop[data-ctry=hu] a.pop-btn-p:hover,
-html[data-theme=dark] #pop[data-ctry=hu] a.pop-btn-p:visited,
-html[data-theme=dark][data-ctry=hu] #pop:not([data-ctry]) .pop-btn-p,
-html[data-theme=dark][data-ctry=hu] #pop:not([data-ctry]) a.pop-btn-p {
-  color: #141210;
 }
 #pop .pop-btn:active {
   transform: scale(.93);
@@ -2145,11 +2107,7 @@ html[data-theme=dark] .pl.pl-act {
 .pl.pl-act .pl-top .pic {
   background: var(--color-accent-500);
   border-color: transparent;
-  color: #fff;
-}
-html[data-theme=dark][data-ctry=hu] .pl.pl-act .pl-top .pic,
-html[data-theme=dark] [data-ctry=hu] .pl.pl-act .pl-top .pic {
-  color: #141210;
+  color: var(--on-accent);
 }
 .pl-top {
   display: flex;
@@ -2333,7 +2291,7 @@ a.pl-dk.is-pri,
 html[data-theme=dark] .pl-dk.is-pri,
 html[data-theme=dark] a.pl-dk.is-pri {
   background: var(--color-accent-500);
-  color: #fff;
+  color: var(--on-accent);
 }
 .pl-dk.is-pri:hover,
 a.pl-dk.is-pri:hover,
@@ -2341,17 +2299,7 @@ html[data-theme=dark] .pl-dk.is-pri:hover,
 html[data-theme=dark] a.pl-dk.is-pri:hover {
   opacity: .9;
   background: var(--color-accent-500);
-  color: #fff;
-}
-html[data-theme=dark][data-ctry=hu] .pl-dk.is-pri,
-html[data-theme=dark][data-ctry=hu] a.pl-dk.is-pri,
-html[data-theme=dark][data-ctry=hu] .pl-dk.is-pri:hover,
-html[data-theme=dark][data-ctry=hu] a.pl-dk.is-pri:hover,
-html[data-theme=dark] [data-ctry=hu] .pl-dk.is-pri,
-html[data-theme=dark] [data-ctry=hu] a.pl-dk.is-pri,
-html[data-theme=dark] [data-ctry=hu] .pl-dk.is-pri:hover,
-html[data-theme=dark] [data-ctry=hu] a.pl-dk.is-pri:hover {
-  color: #141210;
+  color: var(--on-accent);
 }
 .pl-tkt {
   flex: 0 0 auto;
@@ -2548,16 +2496,10 @@ html[data-theme=dark] .sdt small {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: .06em;
-  color: #fff;
+  color: var(--on-accent);
   background: var(--color-accent-500);
   border-radius: 999px;
   padding: 3px 8px;
-}
-html[data-theme=dark][data-ctry=hu] .tdy,
-html[data-theme=dark] [data-ctry=hu] .tdy,
-html[data-theme=dark][data-ctry=hu] .nwb,
-html[data-theme=dark] [data-ctry=hu] .nwb {
-  color: #141210;
 }
 .sd-wxpill {
   display: inline-flex;
@@ -2869,11 +2811,7 @@ html[data-theme=dark] .sd-dt-badge {
 .sd-dtab.is-today .sd-dt-badge {
   background: var(--color-accent-500);
   border-color: transparent;
-  color: #fff;
-}
-html[data-theme=dark][data-ctry=hu] .sd-dtab.is-today .sd-dt-badge,
-html[data-theme=dark] [data-ctry=hu] .sd-dtab.is-today .sd-dt-badge {
-  color: #141210;
+  color: var(--on-accent);
 }
 .sd-dt-badge b {
   font: 800 13px/1 var(--font-heading);
@@ -3729,7 +3667,7 @@ html[data-theme=dark] .sr-conn.sr-pin .sr-cpill svg {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: .05em;
-  color: #fff;
+  color: var(--on-accent);
   background: var(--color-accent-500);
   border-radius: 999px;
   padding: 1px 6px;
@@ -4270,7 +4208,22 @@ html[data-theme=dark] .ckr.bk-ckr:hover {
   display: grid;
   place-items: center;
   margin-top: 1px;
+  overflow: visible;
   -webkit-tap-highlight-color: transparent;
+}
+.ckr.bk-ckr.ck-wait .ckb-btn::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 9px;
+  padding: 2px;
+  background: conic-gradient(var(--color-accent-500) var(--ck-p), color-mix(in srgb, var(--color-accent-500) 18%, transparent) 0);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: ckb-countdown 3000ms linear forwards;
 }
 .ckb-btn::after {
   content: '';
@@ -4325,11 +4278,7 @@ html[data-theme=dark] .ckr.bk-ckr:hover {
   place-items: center;
   margin-top: 1px;
   transition: background-color .15s ease, border-color .15s ease;
-  color: #fff;
-}
-html[data-theme=dark][data-ctry=hu] .ckr.ck-dn .ckb,
-html[data-theme=dark] [data-ctry=hu] .ckr.ck-dn .ckb {
-  color: #141210;
+  color: var(--on-accent);
 }
 .ckb svg {
   width: 12px;
@@ -4513,30 +4462,35 @@ html[data-theme=dark] #schBack .schb-lbl {
   font-variant-numeric: tabular-nums;
 }
 #schBack .schb-x {
+  position: relative;
   width: 28px;
   height: 28px;
   flex: 0 0 28px;
   padding: 0;
-  border: 0;
   border-radius: 8px;
-  background: var(--lg-ico);
+  background: var(--lg-chip);
+  border: 1px solid var(--lg-border);
   color: var(--color-neutral-700);
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: background-color .15s, color .15s, transform .14s cubic-bezier(.2, 0, 0, 1);
+  overflow: visible;
+  transition: background-color .15s, color .15s, border-color .15s, transform .14s cubic-bezier(.2, 0, 0, 1);
 }
+#schBack .schb-x::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+}
+#schBack .schb-x svg,
 #schBack .schb-x .ic {
   width: 14px;
   height: 14px;
+  display: block;
   margin: 0;
 }
 #schBack .schb-x:hover {
-  background: rgba(46, 32, 26, .11);
-  color: var(--color-neutral-900);
-}
-html[data-theme=dark] #schBack .schb-x:hover {
-  background: rgba(255, 255, 255, .14);
+  background: color-mix(in srgb, var(--color-neutral-900) 10%, transparent);
   color: var(--color-neutral-900);
 }
 #schBack .schb-x:active {
@@ -4551,6 +4505,10 @@ html[data-theme=dark] #schBack .schb-x:hover {
 /* ═══ Motion, Ripples & Accessibility Fallbacks ═══ */
 @keyframes gspin {
   to { transform: rotate(360deg); }
+}
+@keyframes ckb-countdown {
+  from { --ck-p: 0%; }
+  to { --ck-p: 100%; }
 }
 @keyframes lgpop {
   0% { opacity: 0; scale: .14; }
@@ -4676,7 +4634,7 @@ html[data-theme=dark] #schBack .schb-x:hover {
   #pop .pop-more-body.pop-more-open .pop-rt { animation: pop-line .30s cubic-bezier(.22, 1, .36, 1) var(--pop-d, 0ms) both; }
   #pop .pop-more-body.pop-more-open .pop-rn { animation: pop-wipe .36s cubic-bezier(.22, 1, .36, 1) var(--pop-d, 0ms) both; }
   .sbody > .an { animation: rin .32s cubic-bezier(.22, 1, .36, 1) both; }
-  .btn, .dtc, .x, .tabs button {
+  .btn, .dtc, .tabs button {
     transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .15s, color .15s, border-color .15s;
   }
   .card2, .bm {
@@ -4685,7 +4643,7 @@ html[data-theme=dark] #schBack .schb-x:hover {
   .sm, .dn {
     transition: scale .14s cubic-bezier(.2, 0, 0, 1);
   }
-  .btn:active, .dtc:active, .x:active, .tabs button:active { transform: scale(.96); }
+  .btn:active, .dtc:active, .tabs button:active { transform: scale(.96); }
   .sm:hover, .dn:hover { scale: 1.12; }
   .bm:hover { transform: scale(1.12); }
   .card2:active { transform: scale(.99); }
@@ -4714,7 +4672,7 @@ html[data-theme=dark] #schBack .schb-x:hover {
       transparent 74%
     );
   }
-  .btn, .dtc, .x, .tabs button, .pl {
+  .btn, .dtc, .tabs button, .pl {
     position: relative;
     overflow: hidden;
   }
@@ -4841,7 +4799,11 @@ html[data-theme=dark] #schBack .schb-x:hover {
   .sd-dtab.is-new,
   .sd-dtab.is-new-dock,
   .sbody > .an { animation: none; }
-  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .dtc, .act-dk, .elv-back, .elv-modes, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .shd .num.num-stay, .tabs-ind, .pl-flt-ind, .pl-fchip, .pl, .pl-dk, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-leg-sub, .sr-cpill, .sr-cpill svg, .sr-t .pc, .chk[data-sp], #schBack .schb-go, #schBack .schb-x, .ck-sync, .ck-pbar > i, .ckr, .ckr.ck-out, .ckr.ck-collapse, .bk-card.bk-card-out, .bk-card.bk-card-collapse, .ckb-btn, .ckb-btn > .ckb, .ckb, .ckb svg, .ckt, .ck-acc-btn, .ck-acc-btn .ck-chv, .ck-acc-body, .sd-ext-dock-in, .sd-dtab { transition: none; }
+  .ckr.bk-ckr.ck-wait .ckb-btn::before {
+    animation: none;
+    --ck-p: 100%;
+  }
+  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .dtc, .act-dk, .elv-back, .elv-modes, .x, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .shd .num.num-stay, .tabs-ind, .pl-flt-ind, .pl-fchip, .pl, .pl-dk, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-leg-sub, .sr-cpill, .sr-cpill svg, .sr-t .pc, .chk[data-sp], #schBack .schb-go, #schBack .schb-x, .ck-sync, .ck-pbar > i, .ckr, .ckr.ck-out, .ckr.ck-collapse, .bk-card.bk-card-out, .bk-card.bk-card-collapse, .ckb-btn, .ckb-btn > .ckb, .ckb, .ckb svg, .ckt, .ck-acc-btn, .ck-acc-btn .ck-chv, .ck-acc-body, .sd-ext-dock-in, .sd-dtab { transition: none; }
 }
 
 @media (prefers-reduced-transparency: reduce) {

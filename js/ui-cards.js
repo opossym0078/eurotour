@@ -200,28 +200,28 @@ const dmEaseInOutCubic = t => {
 const CAT_OV_GRADS = {
   eurotour: {
     stops: [
-      ['0%', '#4d8ce0'],
-      ['25%', '#d95355'],
-      ['50%', '#299b7c'],
-      ['75%', '#e06c42'],
-      ['100%', '#e3a22e']
+      ['0%', 'var(--c-fr)'],
+      ['25%', 'var(--c-ch)'],
+      ['50%', 'var(--c-at)'],
+      ['75%', 'var(--c-it)'],
+      ['100%', 'var(--c-hu)']
     ],
-    css: 'linear-gradient(90deg, #4d8ce0 0%, #d95355 25%, #299b7c 50%, #e06c42 75%, #e3a22e 100%)'
+    css: 'linear-gradient(90deg, var(--c-fr) 0%, var(--c-ch) 25%, var(--c-at) 50%, var(--c-it) 75%, var(--c-hu) 100%)'
   },
   istanbul: {
     stops: [
-      ['0%', '#c24486'],
-      ['50%', '#e06c42'],
-      ['100%', '#4d8ce0']
+      ['0%', 'var(--c-tr)'],
+      ['50%', 'var(--c-it)'],
+      ['100%', 'var(--c-fr)']
     ],
-    css: 'linear-gradient(90deg, #c24486 0%, #e06c42 50%, #4d8ce0 100%)'
+    css: 'linear-gradient(90deg, var(--c-tr) 0%, var(--c-it) 50%, var(--c-fr) 100%)'
   }
 };
 
 function catStarSvg(tripId, scope = 'cat') {
   const cfg = CAT_OV_GRADS[tripId] || CAT_OV_GRADS.eurotour;
   const gid = `ctStarGrad-${tripId === 'istanbul' ? 'ist' : 'eu'}-${scope}`;
-  const stopsHtml = cfg.stops.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join('');
+  const stopsHtml = cfg.stops.map(([o, c]) => `<stop offset="${o}" style="stop-color:${c}"/>`).join('');
   return `<svg class="ct-star-ic" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="${gid}" x1="0%" y1="0%" x2="100%" y2="100%">${stopsHtml}</linearGradient></defs><path fill="url(#${gid})" d="M12 2.4l2.92 5.92 6.53.95-4.72 4.6 1.11 6.5L12 17.3l-5.84 3.07 1.11-6.5-4.72-4.6 6.53-.95L12 2.4z"/></svg>`;
 }
 

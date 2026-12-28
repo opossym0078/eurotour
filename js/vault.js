@@ -1581,12 +1581,10 @@ function ensureViewerEl() {
   el.innerHTML =
     `<div class="vv-panel">` +
     `<div class="vv-hd">` +
-    `<div class="pl-dock vv-hd-dock">` +
-    `<button type="button" class="pl-dk vv-back" id="vvClose" aria-label="Закрыть">` +
+    `<button type="button" class="vv-back" id="vvClose" aria-label="Закрыть">` +
     `<span class="vv-ic-mob">${vIco('back', '')}</span>` +
     `<span class="vv-ic-desk">${svgI('x', '')}</span>` +
     `</button>` +
-    `</div>` +
     `<div class="vv-hdt"><h3 id="vvTitle"></h3><div class="vv-sub" id="vvSub"></div></div>` +
     `<div class="pl-dock vv-hd-dock" id="vvExtDock" hidden>` +
     `<a class="pl-dk vv-ext" id="vvExt" target="_blank" rel="noopener" hidden title="Открыть ссылку" aria-label="Открыть ссылку">${svgI('lnk', '')}</a>` +

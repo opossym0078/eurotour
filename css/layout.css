@@ -231,7 +231,7 @@ html[data-theme=dark] #top #vpBtn.on,
 html[data-theme=dark] #topGhost .tg-vp.on,
 html[data-theme=dark] .trip-bar-inline .btn-icon[data-ib="vp"].on {
   background: var(--color-accent-500);
-  color: #fff;
+  color: var(--on-accent);
   box-shadow: none;
 }
 #top #vpBtn.on:hover,
@@ -239,17 +239,8 @@ html[data-theme=dark] .trip-bar-inline .btn-icon[data-ib="vp"].on {
 html[data-theme=dark] #top #vpBtn.on:hover,
 html[data-theme=dark] .trip-bar-inline .btn-icon[data-ib="vp"].on:hover {
   background: var(--color-accent-500);
-  color: #fff;
+  color: var(--on-accent);
   filter: brightness(1.06);
-}
-html[data-theme=dark][data-ctry=hu] #top #vpBtn.on,
-html[data-theme=dark][data-ctry=hu] #top #vpBtn.on:hover,
-html[data-theme=dark] [data-ctry=hu] .tg-vp.on,
-html[data-theme=dark][data-ctry=hu] .trip-bar-inline .btn-icon[data-ib="vp"].on,
-html[data-theme=dark][data-ctry=hu] .trip-bar-inline .btn-icon[data-ib="vp"].on:hover,
-html[data-theme=dark] [data-ctry=hu] .btn-icon[data-ib="vp"].on,
-html[data-theme=dark] [data-ctry=hu] .btn-icon[data-ib="vp"].on:hover {
-  color: #141210;
 }
 #top #vaultBtn.unlocked,
 #topGhost .tg-vault.unlocked,
@@ -294,14 +285,10 @@ html[data-theme=dark] #topGhost .tg-theme .th-m {
   border-radius: 7.5px;
   font: 600 11.5px/1 var(--font-body);
   background: var(--color-accent-500);
-  color: #fff;
+  color: var(--on-accent);
   box-shadow: none;
   cursor: pointer;
   white-space: nowrap;
-}
-html[data-theme=dark][data-ctry=hu] #todayBtn,
-html[data-theme=dark] [data-ctry=hu] .tg-today {
-  color: #141210;
 }
 #todayBtn:hover {
   filter: brightness(1.06);
@@ -734,16 +721,16 @@ html[data-theme=dark] .ov-slot > .ov-star-num {
   font-weight: 700;
 }
 #cards > .card2.dm-card.ov-card.dm-tab > .ov-hd {
-  background: linear-gradient(125deg, rgba(38, 99, 168, .28) 0%, rgba(192, 57, 59, .22) 35%, rgba(28, 124, 99, .22) 68%, rgba(181, 118, 20, .26) 100%);
+  background: linear-gradient(125deg, color-mix(in srgb, var(--c-fr) 28%, transparent) 0%, color-mix(in srgb, var(--c-ch) 22%, transparent) 35%, color-mix(in srgb, var(--c-at) 22%, transparent) 68%, color-mix(in srgb, var(--c-hu) 26%, transparent) 100%);
 }
 html[data-theme=dark] #cards > .card2.dm-card.ov-card.dm-tab > .ov-hd {
-  background: linear-gradient(125deg, rgba(77, 140, 224, .20) 0%, rgba(217, 83, 85, .15) 35%, rgba(41, 155, 124, .15) 68%, rgba(227, 162, 46, .20) 100%);
+  background: linear-gradient(125deg, color-mix(in srgb, var(--c-fr) 20%, transparent) 0%, color-mix(in srgb, var(--c-ch) 15%, transparent) 35%, color-mix(in srgb, var(--c-at) 15%, transparent) 68%, color-mix(in srgb, var(--c-hu) 20%, transparent) 100%);
 }
 #cards > .card2.dm-card.ov-card[data-trip-id="istanbul"].dm-tab > .ov-hd {
-  background: linear-gradient(125deg, rgba(159, 43, 104, .30) 0%, rgba(204, 86, 46, .22) 55%, rgba(38, 99, 168, .24) 100%);
+  background: linear-gradient(125deg, color-mix(in srgb, var(--c-tr) 30%, transparent) 0%, color-mix(in srgb, var(--c-it) 22%, transparent) 55%, color-mix(in srgb, var(--c-fr) 24%, transparent) 100%);
 }
 html[data-theme=dark] #cards > .card2.dm-card.ov-card[data-trip-id="istanbul"].dm-tab > .ov-hd {
-  background: linear-gradient(125deg, rgba(194, 68, 134, .24) 0%, rgba(224, 108, 66, .16) 55%, rgba(77, 140, 224, .18) 100%);
+  background: linear-gradient(125deg, color-mix(in srgb, var(--c-tr) 24%, transparent) 0%, color-mix(in srgb, var(--c-it) 16%, transparent) 55%, color-mix(in srgb, var(--c-fr) 18%, transparent) 100%);
 }
 #cards > .card2.dm-card.dm-front {
   box-shadow: 0 12px 28px rgba(32, 24, 20, .15), 0 2px 6px rgba(32, 24, 20, .07);
@@ -918,7 +905,7 @@ html[data-theme=dark] #cards > .card2.dm-day-front {
 }
 #gps.fol {
   background: var(--color-accent-500);
-  color: #fff;
+  color: var(--on-accent);
 }
 #gps.wait svg {
   animation: gspin 1s linear infinite;
@@ -984,35 +971,44 @@ html[data-theme=dark] #cards > .card2.dm-day-front {
   padding: 7px 12px;
   border-radius: 999px;
   background: var(--color-accent-500);
-  color: #fff;
+  color: var(--on-accent);
   font: 700 12px/1 var(--font-body);
   white-space: nowrap;
 }
-html[data-theme=dark][data-ctry=hu] #gtoast .gt-cta {
-  color: #141210;
-}
 #gtoast .gt-x {
-  width: 26px;
-  height: 26px;
-  flex: 0 0 26px;
+  position: relative;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
   padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--color-neutral-600);
+  border-radius: 8px;
+  background: var(--lg-chip);
+  border: 1px solid var(--lg-border);
+  color: var(--color-neutral-700);
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: background-color .15s, color .15s;
+  overflow: visible;
+  transition: background-color .15s, color .15s, border-color .15s, transform .14s cubic-bezier(.2, 0, 0, 1);
 }
-#gtoast .gt-x svg {
+#gtoast .gt-x::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+}
+#gtoast .gt-x svg,
+#gtoast .gt-x .ic {
   width: 14px;
   height: 14px;
   display: block;
+  margin: 0;
 }
 #gtoast .gt-x:hover {
-  background: var(--lg-ico);
-  color: var(--color-text);
+  background: color-mix(in srgb, var(--color-neutral-900) 10%, transparent);
+  color: var(--color-neutral-900);
+}
+#gtoast .gt-x:active {
+  transform: scale(.93);
 }
 
 /* Install banner (A2HS) */
@@ -1043,7 +1039,7 @@ html[data-theme=dark][data-ctry=hu] #gtoast .gt-cta {
   height: 18px;
   color: var(--color-accent);
 }
-#a2hs button {
+#a2hs button:not(.x) {
   border: 0;
   background: var(--lg-btn);
   color: var(--color-accent-700);
@@ -1053,7 +1049,7 @@ html[data-theme=dark][data-ctry=hu] #gtoast .gt-cta {
   cursor: pointer;
   white-space: nowrap;
 }
-html[data-theme=dark] #a2hs button {
+html[data-theme=dark] #a2hs button:not(.x) {
   color: var(--btn-txt-dark);
 }
 
@@ -1477,6 +1473,7 @@ html[data-theme=dark] #a2hs button {
 @media (prefers-reduced-motion: reduce) {
   #sheet,
   #sheet.on,
+  #gtoast .gt-x,
   .cbd-wrap,
   .cbd-wrap > .cbd,
   #cards > .card2,

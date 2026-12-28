@@ -49,7 +49,7 @@ html[data-theme=dark] .leaflet-container .leaflet-control-attribution a {
   place-items: center;
   border-radius: 999px;
   background: var(--cc, var(--route));
-  color: #fff;
+  color: var(--on-cc);
   border: 2px solid #fff;
   font: 700 11px/1 var(--font-heading);
   box-shadow: 0 3px 10px color-mix(in srgb, var(--cc, var(--route)) 40%, transparent);
@@ -72,7 +72,7 @@ html[data-theme=dark] .bm {
   box-shadow: 0 3px 10px rgba(0, 0, 0, .5);
 }
 html[data-theme=dark] .bm.on {
-  background: color-mix(in srgb, var(--cc, var(--route)) 85%, #fff);
+  background: color-mix(in srgb, var(--cc, var(--route)) 92%, #000);
 }
 
 /* Day map base stay marker (.bm-stay: apt house vs htl hotel) */
@@ -80,7 +80,7 @@ html[data-theme=dark] .bm.on {
   border-radius: 9px;
   border: 2px solid #fff;
   background: color-mix(in srgb, var(--cc, var(--route)) 86%, #000);
-  color: #fff;
+  color: var(--on-cc);
   box-shadow: 0 0 0 1px rgba(46, 32, 26, .08), 0 3px 10px color-mix(in srgb, var(--cc, var(--route)) 44%, transparent);
 }
 .bm.bm-stay.bm-apt {
@@ -97,7 +97,7 @@ html[data-theme=dark] .bm.on {
 }
 html[data-theme=dark] .bm.bm-stay {
   background: var(--cc, var(--route));
-  color: #141210;
+  color: var(--on-cc);
   border-color: #1c1917;
   box-shadow: 0 0 0 1.5px rgba(20, 18, 16, .88), 0 3px 10px rgba(0, 0, 0, .55);
 }

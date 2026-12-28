@@ -32,6 +32,13 @@
   initial-value: 400px;
 }
 
+/* Typed percentage enables smooth GPU-interpolated 3s booking countdown ring */
+@property --ck-p {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 0%;
+}
+
 :root {
   /* Core surfaces & neutral ramp */
   --color-bg: #f3f2f2;
@@ -86,37 +93,39 @@
   --lg-chip-rim: none;
   --lg-ico: rgba(46, 32, 26, .06);
 
-  /* Country route palette (light) */
-  --c-fr: #2663a8;
-  --c-de: #1f6f8b;
-  --c-ch: #c0393b;
-  --c-li: #6f48a8;
-  --c-at: #1c7c63;
-  --c-it: #cc562e;
-  --c-hu: #b57614;
-  --c-tr: #9f2b68;
+  /* Country route palette (light · Variant A) */
+  --c-fr: #164682;
+  --c-de: #0c7c96;
+  --c-ch: #a81442;
+  --c-li: #6844c2;
+  --c-at: #11634c;
+  --c-it: #c2520a;
+  --c-hu: #6b5506;
+  --c-tr: #8c1d5e;
+  --on-accent: #fff;
+  --on-cc: #fff;
 
   /* Default accent (France · Parisian cobalt) */
-  --color-accent: #2663a8;
-  --color-accent-100: #e4effa;
-  --color-accent-200: #c5ddf5;
-  --color-accent-300: #95c0ec;
-  --color-accent-400: #5d9ade;
-  --color-accent-500: #2663a8;
-  --color-accent-600: #1e518c;
-  --color-accent-700: #174172;
-  --color-accent-800: #113259;
-  --color-accent-900: #0c2442;
-  --route: #2663a8;
-  --route-d: #1b4b82;
-  --elv-f: rgba(38, 99, 168, .15);
-  --lg-tint: rgba(38, 99, 168, .11);
-  --lg-btn: rgba(38, 99, 168, .12);
-  --btn-g1: #3a7bc2;
-  --btn-g2: #1e5391;
-  --btn-sh: rgba(38, 99, 168, .30);
-  --card-glow: rgba(38, 99, 168, .22);
-  --btn-txt-dark: #8ec0f7;
+  --color-accent: #164682;
+  --color-accent-100: #e5ebf1;
+  --color-accent-200: #c5d1e0;
+  --color-accent-300: #94aac6;
+  --color-accent-400: #577aa5;
+  --color-accent-500: #164682;
+  --color-accent-600: #133c6e;
+  --color-accent-700: #10325e;
+  --color-accent-800: #0d294b;
+  --color-accent-900: #0a1f39;
+  --route: #164682;
+  --route-d: #123868;
+  --elv-f: rgba(22, 70, 130, .15);
+  --lg-tint: rgba(22, 70, 130, .11);
+  --lg-btn: rgba(22, 70, 130, .12);
+  --btn-g1: #2d588e;
+  --btn-g2: #133c70;
+  --btn-sh: rgba(22, 70, 130, .30);
+  --card-glow: rgba(22, 70, 130, .22);
+  --btn-txt-dark: #78abec;
 }
 
 /* Dark theme base tokens */
@@ -154,137 +163,139 @@ html[data-theme=dark] {
   --lg-chip-rim: none;
   --lg-ico: rgba(255, 255, 255, .08);
 
-  /* Country route palette (dark) */
-  --c-fr: #63a4ed;
-  --c-de: #5ab6d6;
-  --c-ch: #ed7274;
-  --c-li: #b28df0;
-  --c-at: #48c2a0;
-  --c-it: #ed835e;
-  --c-hu: #edb54c;
-  --c-tr: #e879b0;
+  /* Country route palette (dark · Variant A) */
+  --c-fr: #4e91e6;
+  --c-de: #7fd9ee;
+  --c-ch: #ef5c82;
+  --c-li: #d6a8fc;
+  --c-at: #3db38d;
+  --c-it: #f7953e;
+  --c-hu: #e8db5c;
+  --c-tr: #e874ae;
+  --on-accent: #1c1917;
+  --on-cc: #1c1917;
 }
 
-/* ═══ 7 Country Themes (FR · CH · LI · AT · IT · DE · HU) ═══ */
+/* ═══ 8 Country Themes (FR · CH · LI · AT · IT · DE · HU · TR) ═══ */
 
 /* Франция (парижский кобальт) */
 html[data-ctry=fr], [data-ctry=fr] {
-  --color-accent: #2663a8; --color-accent-100: #e4effa; --color-accent-200: #c5ddf5; --color-accent-300: #95c0ec; --color-accent-400: #5d9ade;
-  --color-accent-500: #2663a8; --color-accent-600: #1e518c; --color-accent-700: #174172; --color-accent-800: #113259; --color-accent-900: #0c2442;
-  --route: #2663a8; --route-d: #1b4b82; --elv-f: rgba(38, 99, 168, .15);
-  --lg-tint: rgba(38, 99, 168, .11); --lg-btn: rgba(38, 99, 168, .12);
-  --btn-g1: #3a7bc2; --btn-g2: #1e5391; --btn-sh: rgba(38, 99, 168, .30); --card-glow: rgba(38, 99, 168, .22);
+  --color-accent: #164682; --color-accent-100: #e5ebf1; --color-accent-200: #c5d1e0; --color-accent-300: #94aac6; --color-accent-400: #577aa5;
+  --color-accent-500: #164682; --color-accent-600: #133c6e; --color-accent-700: #10325e; --color-accent-800: #0d294b; --color-accent-900: #0a1f39;
+  --route: #164682; --route-d: #123868; --elv-f: rgba(22, 70, 130, .15);
+  --lg-tint: rgba(22, 70, 130, .11); --lg-btn: rgba(22, 70, 130, .12);
+  --btn-g1: #2d588e; --btn-g2: #133c70; --btn-sh: rgba(22, 70, 130, .30); --card-glow: rgba(22, 70, 130, .22);
 }
 html[data-theme=dark][data-ctry=fr], html[data-theme=dark] [data-ctry=fr] {
-  --color-accent: #63a4ed; --color-accent-500: #468ad9; --color-accent-600: #63a4ed; --color-accent-700: #8ec0f7; --color-accent-800: #b5d7fa; --color-accent-900: #daecfd;
-  --route: #63a4ed; --route-d: #8ec0f7; --elv-f: rgba(99, 164, 237, .18);
-  --lg-tint: rgba(99, 164, 237, .16); --lg-btn: rgba(99, 164, 237, .14);
-  --btn-g1: #5496e0; --btn-g2: #316db5; --btn-sh: rgba(99, 164, 237, .25); --card-glow: rgba(99, 164, 237, .16); --btn-txt-dark: #8ec0f7;
+  --color-accent: #4e91e6; --color-accent-500: #4e91e6; --color-accent-600: #609ce8; --color-accent-700: #78abec; --color-accent-800: #a3c6f2; --color-accent-900: #cde0f8;
+  --route: #4e91e6; --route-d: #78abec; --elv-f: rgba(78, 145, 230, .18);
+  --lg-tint: rgba(78, 145, 230, .16); --lg-btn: rgba(78, 145, 230, .14);
+  --btn-g1: #609ce8; --btn-g2: #4b8bdd; --btn-sh: rgba(78, 145, 230, .25); --card-glow: rgba(78, 145, 230, .16); --btn-txt-dark: #78abec;
 }
 
 /* Швейцария (альпийский гранат) */
 html[data-ctry=ch], [data-ctry=ch] {
-  --color-accent: #c0393b; --color-accent-100: #fbe8e8; --color-accent-200: #f6cece; --color-accent-300: #eda4a5; --color-accent-400: #df6f71;
-  --color-accent-500: #c0393b; --color-accent-600: #a12c2e; --color-accent-700: #832224; --color-accent-800: #661a1c; --color-accent-900: #4c1214;
-  --route: #c0393b; --route-d: #962729; --elv-f: rgba(192, 57, 59, .15);
-  --lg-tint: rgba(192, 57, 59, .11); --lg-btn: rgba(192, 57, 59, .12);
-  --btn-g1: #d65254; --btn-g2: #a92e30; --btn-sh: rgba(192, 57, 59, .30); --card-glow: rgba(192, 57, 59, .22);
+  --color-accent: #a81442; --color-accent-100: #f5e5ea; --color-accent-200: #e9c4d0; --color-accent-300: #d793a8; --color-accent-400: #c05677;
+  --color-accent-500: #a81442; --color-accent-600: #8f1138; --color-accent-700: #790e30; --color-accent-800: #610c26; --color-accent-900: #4a091d;
+  --route: #a81442; --route-d: #861035; --elv-f: rgba(168, 20, 66, .15);
+  --lg-tint: rgba(168, 20, 66, .11); --lg-btn: rgba(168, 20, 66, .12);
+  --btn-g1: #b12c55; --btn-g2: #901139; --btn-sh: rgba(168, 20, 66, .30); --card-glow: rgba(168, 20, 66, .22);
 }
 html[data-theme=dark][data-ctry=ch], html[data-theme=dark] [data-ctry=ch] {
-  --color-accent: #ed7274; --color-accent-500: #dc5759; --color-accent-600: #ed7274; --color-accent-700: #f59ea0; --color-accent-800: #f9c2c3; --color-accent-900: #fde2e2;
-  --route: #ed7274; --route-d: #f59ea0; --elv-f: rgba(237, 114, 116, .18);
-  --lg-tint: rgba(237, 114, 116, .16); --lg-btn: rgba(237, 114, 116, .14);
-  --btn-g1: #e46365; --btn-g2: #be3d3f; --btn-sh: rgba(237, 114, 116, .25); --card-glow: rgba(237, 114, 116, .16); --btn-txt-dark: #f59ea0;
+  --color-accent: #ef5c82; --color-accent-500: #ef5c82; --color-accent-600: #f16c8e; --color-accent-700: #f383a0; --color-accent-800: #f7aabe; --color-accent-900: #fbd1dc;
+  --route: #ef5c82; --route-d: #f383a0; --elv-f: rgba(239, 92, 130, .18);
+  --lg-tint: rgba(239, 92, 130, .16); --lg-btn: rgba(239, 92, 130, .14);
+  --btn-g1: #f16c8e; --btn-g2: #e5587d; --btn-sh: rgba(239, 92, 130, .25); --card-glow: rgba(239, 92, 130, .16); --btn-txt-dark: #f383a0;
 }
 
 /* Лихтенштейн (княжеский индиго) */
 html[data-ctry=li], [data-ctry=li] {
-  --color-accent: #6f48a8; --color-accent-100: #f0eaf9; --color-accent-200: #dfd1f3; --color-accent-300: #c3aae8; --color-accent-400: #9c7ad4;
-  --color-accent-500: #6f48a8; --color-accent-600: #5b398d; --color-accent-700: #492d73; --color-accent-800: #382259; --color-accent-900: #291842;
-  --route: #6f48a8; --route-d: #543384; --elv-f: rgba(111, 72, 168, .15);
-  --lg-tint: rgba(111, 72, 168, .11); --lg-btn: rgba(111, 72, 168, .12);
-  --btn-g1: #845ec0; --btn-g2: #5d3a91; --btn-sh: rgba(111, 72, 168, .30); --card-glow: rgba(111, 72, 168, .22);
+  --color-accent: #6844c2; --color-accent-100: #eeeaf8; --color-accent-200: #d9d0f0; --color-accent-300: #baa9e3; --color-accent-400: #9278d3;
+  --color-accent-500: #6844c2; --color-accent-600: #583aa5; --color-accent-700: #4b318c; --color-accent-800: #3c2771; --color-accent-900: #2e1e55;
+  --route: #6844c2; --route-d: #53369b; --elv-f: rgba(104, 68, 194, .15);
+  --lg-tint: rgba(104, 68, 194, .11); --lg-btn: rgba(104, 68, 194, .12);
+  --btn-g1: #7757c8; --btn-g2: #593aa7; --btn-sh: rgba(104, 68, 194, .30); --card-glow: rgba(104, 68, 194, .22);
 }
 html[data-theme=dark][data-ctry=li], html[data-theme=dark] [data-ctry=li] {
-  --color-accent: #b28df0; --color-accent-500: #976ee0; --color-accent-600: #b28df0; --color-accent-700: #ccb2f6; --color-accent-800: #dfd0fa; --color-accent-900: #f0e8fd;
-  --route: #b28df0; --route-d: #ccb2f6; --elv-f: rgba(178, 141, 240, .18);
-  --lg-tint: rgba(178, 141, 240, .16); --lg-btn: rgba(178, 141, 240, .14);
-  --btn-g1: #a17be6; --btn-g2: #7851bd; --btn-sh: rgba(178, 141, 240, .25); --card-glow: rgba(178, 141, 240, .16); --btn-txt-dark: #ccb2f6;
+  --color-accent: #d6a8fc; --color-accent-500: #d6a8fc; --color-accent-600: #dab1fc; --color-accent-700: #e0bdfd; --color-accent-800: #ead2fd; --color-accent-900: #f4e7fe;
+  --route: #d6a8fc; --route-d: #e0bdfd; --elv-f: rgba(214, 168, 252, .18);
+  --lg-tint: rgba(214, 168, 252, .16); --lg-btn: rgba(214, 168, 252, .14);
+  --btn-g1: #dab1fc; --btn-g2: #cda1f2; --btn-sh: rgba(214, 168, 252, .25); --card-glow: rgba(214, 168, 252, .16); --btn-txt-dark: #e0bdfd;
 }
 
 /* Австрия (альпийский изумруд) */
 html[data-ctry=at], [data-ctry=at] {
-  --color-accent: #1c7c63; --color-accent-100: #e0f4ee; --color-accent-200: #bde7da; --color-accent-300: #8bd3be; --color-accent-400: #51b89a;
-  --color-accent-500: #1c7c63; --color-accent-600: #166651; --color-accent-700: #115241; --color-accent-800: #0d4033; --color-accent-900: #092f25;
-  --route: #1c7c63; --route-d: #14614d; --elv-f: rgba(28, 124, 99, .15);
-  --lg-tint: rgba(28, 124, 99, .11); --lg-btn: rgba(28, 124, 99, .12);
-  --btn-g1: #2b997c; --btn-g2: #166b54; --btn-sh: rgba(28, 124, 99, .30); --card-glow: rgba(28, 124, 99, .22);
+  --color-accent: #11634c; --color-accent-100: #e5eeeb; --color-accent-200: #c4d8d2; --color-accent-300: #92b7ad; --color-accent-400: #548f7e;
+  --color-accent-500: #11634c; --color-accent-600: #0e5441; --color-accent-700: #0c4737; --color-accent-800: #0a392c; --color-accent-900: #072c21;
+  --route: #11634c; --route-d: #0e4f3d; --elv-f: rgba(17, 99, 76, .15);
+  --lg-tint: rgba(17, 99, 76, .11); --lg-btn: rgba(17, 99, 76, .12);
+  --btn-g1: #29735e; --btn-g2: #0f5541; --btn-sh: rgba(17, 99, 76, .30); --card-glow: rgba(17, 99, 76, .22);
 }
 html[data-theme=dark][data-ctry=at], html[data-theme=dark] [data-ctry=at] {
-  --color-accent: #48c2a0; --color-accent-500: #30a181; --color-accent-600: #48c2a0; --color-accent-700: #7edac0; --color-accent-800: #a8e9d6; --color-accent-900: #d2f5eb;
-  --route: #48c2a0; --route-d: #7edac0; --elv-f: rgba(72, 194, 160, .18);
-  --lg-tint: rgba(72, 194, 160, .16); --lg-btn: rgba(72, 194, 160, .14);
-  --btn-g1: #3ab08e; --btn-g2: #208064; --btn-sh: rgba(72, 194, 160, .25); --card-glow: rgba(72, 194, 160, .16); --btn-txt-dark: #7edac0;
+  --color-accent: #3db38d; --color-accent-500: #3db38d; --color-accent-600: #50bb98; --color-accent-700: #6cc5a8; --color-accent-800: #9ad7c4; --color-accent-900: #c9eadf;
+  --route: #3db38d; --route-d: #6cc5a8; --elv-f: rgba(61, 179, 141, .18);
+  --lg-tint: rgba(61, 179, 141, .16); --lg-btn: rgba(61, 179, 141, .14);
+  --btn-g1: #50bb98; --btn-g2: #3bac87; --btn-sh: rgba(61, 179, 141, .25); --card-glow: rgba(61, 179, 141, .16); --btn-txt-dark: #6cc5a8;
 }
 
 /* Италия · Доломиты (терракота Enrosadira) */
 html[data-ctry=it], [data-ctry=it] {
-  --color-accent: #cc562e; --color-accent-100: #fbece6; --color-accent-200: #f6d5c8; --color-accent-300: #edb29c; --color-accent-400: #e28868;
-  --color-accent-500: #cc562e; --color-accent-600: #ae4420; --color-accent-700: #8c3619; --color-accent-800: #6d2a13; --color-accent-900: #501e0d;
-  --route: #cc562e; --route-d: #a33e1c; --elv-f: rgba(204, 86, 46, .15);
-  --lg-tint: rgba(204, 86, 46, .11); --lg-btn: rgba(204, 86, 46, .12);
-  --btn-g1: #e0734a; --btn-g2: #bc4a24; --btn-sh: rgba(204, 86, 46, .30); --card-glow: rgba(204, 86, 46, .22);
+  --color-accent: #c2520a; --color-accent-100: #f8ece4; --color-accent-200: #f0d4c2; --color-accent-300: #e3af8e; --color-accent-400: #d3824f;
+  --color-accent-500: #c2520a; --color-accent-600: #a54608; --color-accent-700: #8c3b07; --color-accent-800: #713006; --color-accent-900: #552404;
+  --route: #c2520a; --route-d: #9b4208; --elv-f: rgba(194, 82, 10, .15);
+  --lg-tint: rgba(194, 82, 10, .11); --lg-btn: rgba(194, 82, 10, .12);
+  --btn-g1: #c2520a; --btn-g2: #a74709; --btn-sh: rgba(194, 82, 10, .30); --card-glow: rgba(194, 82, 10, .22);
 }
 html[data-theme=dark][data-ctry=it], html[data-theme=dark] [data-ctry=it] {
-  --color-accent: #ed835e; --color-accent-500: #e06e47; --color-accent-600: #ed835e; --color-accent-700: #f5a98d; --color-accent-800: #f8c6b3; --color-accent-900: #fbe3d9;
-  --route: #ed835e; --route-d: #f5a98d; --elv-f: rgba(237, 131, 94, .18);
-  --lg-tint: rgba(237, 131, 94, .16); --lg-btn: rgba(237, 131, 94, .14);
-  --btn-g1: #e67954; --btn-g2: #c7552f; --btn-sh: rgba(237, 131, 94, .25); --card-glow: rgba(237, 131, 94, .16); --btn-txt-dark: #f5a98d;
+  --color-accent: #f7953e; --color-accent-500: #f7953e; --color-accent-600: #f8a051; --color-accent-700: #f9ae6c; --color-accent-800: #fbc89b; --color-accent-900: #fde1c9;
+  --route: #f7953e; --route-d: #f9ae6c; --elv-f: rgba(247, 149, 62, .18);
+  --lg-tint: rgba(247, 149, 62, .16); --lg-btn: rgba(247, 149, 62, .14);
+  --btn-g1: #f8a051; --btn-g2: #ed8f3c; --btn-sh: rgba(247, 149, 62, .25); --card-glow: rgba(247, 149, 62, .16); --btn-txt-dark: #f9ae6c;
 }
 
 /* Германия · Бавария (бирюзовый Кёнигсзее) */
 html[data-ctry=de], [data-ctry=de] {
-  --color-accent: #1f6f8b; --color-accent-100: #e2f1f6; --color-accent-200: #c1e1ec; --color-accent-300: #90c9dc; --color-accent-400: #56a9c6;
-  --color-accent-500: #1f6f8b; --color-accent-600: #185a72; --color-accent-700: #13495c; --color-accent-800: #0e3848; --color-accent-900: #0a2a36;
-  --route: #1f6f8b; --route-d: #16546a; --elv-f: rgba(31, 111, 139, .15);
-  --lg-tint: rgba(31, 111, 139, .11); --lg-btn: rgba(31, 111, 139, .12);
-  --btn-g1: #3289a8; --btn-g2: #185d76; --btn-sh: rgba(31, 111, 139, .30); --card-glow: rgba(31, 111, 139, .22);
+  --color-accent: #0c7c96; --color-accent-100: #e4f1f3; --color-accent-200: #c2dee5; --color-accent-300: #8fc3cf; --color-accent-400: #50a1b3;
+  --color-accent-500: #0c7c96; --color-accent-600: #0a6980; --color-accent-700: #09596c; --color-accent-800: #074857; --color-accent-900: #053742;
+  --route: #0c7c96; --route-d: #0a6378; --elv-f: rgba(12, 124, 150, .15);
+  --lg-tint: rgba(12, 124, 150, .11); --lg-btn: rgba(12, 124, 150, .12);
+  --btn-g1: #117f98; --btn-g2: #0a6b81; --btn-sh: rgba(12, 124, 150, .30); --card-glow: rgba(12, 124, 150, .22);
 }
 html[data-theme=dark][data-ctry=de], html[data-theme=dark] [data-ctry=de] {
-  --color-accent: #5ab6d6; --color-accent-500: #3e9aba; --color-accent-600: #5ab6d6; --color-accent-700: #8ad0e8; --color-accent-800: #b2e1f1; --color-accent-900: #d8f0f8;
-  --route: #5ab6d6; --route-d: #8ad0e8; --elv-f: rgba(90, 182, 214, .18);
-  --lg-tint: rgba(90, 182, 214, .16); --lg-btn: rgba(90, 182, 214, .14);
-  --btn-g1: #4ca8c8; --btn-g2: #287a98; --btn-sh: rgba(90, 182, 214, .25); --card-glow: rgba(90, 182, 214, .16); --btn-txt-dark: #8ad0e8;
+  --color-accent: #7fd9ee; --color-accent-500: #7fd9ee; --color-accent-600: #8cddf0; --color-accent-700: #9ee2f2; --color-accent-800: #bcebf6; --color-accent-900: #dbf4fa;
+  --route: #7fd9ee; --route-d: #9ee2f2; --elv-f: rgba(127, 217, 238, .18);
+  --lg-tint: rgba(127, 217, 238, .16); --lg-btn: rgba(127, 217, 238, .14);
+  --btn-g1: #8cddf0; --btn-g2: #7ad0e4; --btn-sh: rgba(127, 217, 238, .25); --card-glow: rgba(127, 217, 238, .16); --btn-txt-dark: #9ee2f2;
 }
 
 /* Венгрия · Будапешт (золотой Дунай) */
 html[data-ctry=hu], [data-ctry=hu] {
-  --color-accent: #b57614; --color-accent-100: #fbf3e2; --color-accent-200: #f5e1ba; --color-accent-300: #eac581; --color-accent-400: #dca243;
-  --color-accent-500: #b57614; --color-accent-600: #96600e; --color-accent-700: #784c0a; --color-accent-800: #5c3a07; --color-accent-900: #422905;
-  --route: #b57614; --route-d: #8a580c; --elv-f: rgba(181, 118, 20, .15);
-  --lg-tint: rgba(181, 118, 20, .11); --lg-btn: rgba(181, 118, 20, .12);
-  --btn-g1: #cc8b20; --btn-g2: #96600e; --btn-sh: rgba(181, 118, 20, .30); --card-glow: rgba(181, 118, 20, .22);
+  --color-accent: #6b5506; --color-accent-100: #efece4; --color-accent-200: #dad4c1; --color-accent-300: #bbb18c; --color-accent-400: #94854c;
+  --color-accent-500: #6b5506; --color-accent-600: #5b4805; --color-accent-700: #4d3d04; --color-accent-800: #3e3103; --color-accent-900: #2f2503;
+  --route: #6b5506; --route-d: #564405; --elv-f: rgba(107, 85, 6, .15);
+  --lg-tint: rgba(107, 85, 6, .11); --lg-btn: rgba(107, 85, 6, .12);
+  --btn-g1: #7a661f; --btn-g2: #5c4905; --btn-sh: rgba(107, 85, 6, .30); --card-glow: rgba(107, 85, 6, .22);
 }
 html[data-theme=dark][data-ctry=hu], html[data-theme=dark] [data-ctry=hu] {
-  --color-accent: #edb54c; --color-accent-500: #d99f32; --color-accent-600: #edb54c; --color-accent-700: #f5cd7c; --color-accent-800: #fae0a8; --color-accent-900: #fdf0d2;
-  --route: #edb54c; --route-d: #f5cd7c; --elv-f: rgba(237, 181, 76, .18);
-  --lg-tint: rgba(237, 181, 76, .16); --lg-btn: rgba(237, 181, 76, .14);
-  --btn-g1: #e4ac40; --btn-g2: #b8801c; --btn-sh: rgba(237, 181, 76, .25); --card-glow: rgba(237, 181, 76, .16); --btn-txt-dark: #f5cd7c;
+  --color-accent: #e8db5c; --color-accent-500: #e8db5c; --color-accent-600: #eadf6c; --color-accent-700: #eee483; --color-accent-800: #f3ecaa; --color-accent-900: #f9f5d1;
+  --route: #e8db5c; --route-d: #eee483; --elv-f: rgba(232, 219, 92, .18);
+  --lg-tint: rgba(232, 219, 92, .16); --lg-btn: rgba(232, 219, 92, .14);
+  --btn-g1: #eadf6c; --btn-g2: #dfd258; --btn-sh: rgba(232, 219, 92, .25); --card-glow: rgba(232, 219, 92, .16); --btn-txt-dark: #eee483;
 }
 
 /* Турция · Стамбул (османский гранат) */
 html[data-ctry=tr], [data-ctry=tr] {
-  --color-accent: #9f2b68; --color-accent-100: #fae8f1; --color-accent-200: #f3cde0; --color-accent-300: #e79fc3; --color-accent-400: #d1659c;
-  --color-accent-500: #9f2b68; --color-accent-600: #862256; --color-accent-700: #6d1b46; --color-accent-800: #551436; --color-accent-900: #3d0e27;
-  --route: #9f2b68; --route-d: #7d2050; --elv-f: rgba(159, 43, 104, .15);
-  --lg-tint: rgba(159, 43, 104, .11); --lg-btn: rgba(159, 43, 104, .12);
-  --btn-g1: #b83d7d; --btn-g2: #852255; --btn-sh: rgba(159, 43, 104, .30); --card-glow: rgba(159, 43, 104, .22);
+  --color-accent: #8c1d5e; --color-accent-100: #f2e6ed; --color-accent-200: #e2c6d7; --color-accent-300: #ca97b5; --color-accent-400: #ac5c8b;
+  --color-accent-500: #8c1d5e; --color-accent-600: #771950; --color-accent-700: #651544; --color-accent-800: #511137; --color-accent-900: #3e0d29;
+  --route: #8c1d5e; --route-d: #70174b; --elv-f: rgba(140, 29, 94, .15);
+  --lg-tint: rgba(140, 29, 94, .11); --lg-btn: rgba(140, 29, 94, .12);
+  --btn-g1: #98346e; --btn-g2: #781951; --btn-sh: rgba(140, 29, 94, .30); --card-glow: rgba(140, 29, 94, .22);
 }
 html[data-theme=dark][data-ctry=tr], html[data-theme=dark] [data-ctry=tr] {
-  --color-accent: #e879b0; --color-accent-500: #d95d9c; --color-accent-600: #e879b0; --color-accent-700: #f2a7cc; --color-accent-800: #f7c7df; --color-accent-900: #fce4f0;
-  --route: #e879b0; --route-d: #f2a7cc; --elv-f: rgba(232, 121, 176, .18);
-  --lg-tint: rgba(232, 121, 176, .16); --lg-btn: rgba(232, 121, 176, .14);
-  --btn-g1: #df69a4; --btn-g2: #b83f7d; --btn-sh: rgba(232, 121, 176, .25); --card-glow: rgba(232, 121, 176, .16); --btn-txt-dark: #f2a7cc;
+  --color-accent: #e874ae; --color-accent-500: #e874ae; --color-accent-600: #ea82b6; --color-accent-700: #ee95c1; --color-accent-800: #f3b7d5; --color-accent-900: #f9d8e8;
+  --route: #e874ae; --route-d: #ee95c1; --elv-f: rgba(232, 116, 174, .18);
+  --lg-tint: rgba(232, 116, 174, .16); --lg-btn: rgba(232, 116, 174, .14);
+  --btn-g1: #ea82b6; --btn-g2: #df6fa7; --btn-sh: rgba(232, 116, 174, .25); --card-glow: rgba(232, 116, 174, .16); --btn-txt-dark: #ee95c1;
 }
 
 /* ═══ Base Reset & Typography ═══ */

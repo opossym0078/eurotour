@@ -604,7 +604,7 @@ function initInteractions() {
     document.addEventListener(
       'pointerdown',
       e => {
-        const el = e.target.closest('.btn,.dtc,.x,.tabs button,.pl');
+        const el = e.target.closest('.btn,.dtc,.tabs button,.pl');
         if (!el || el.disabled || el.id === 'themeBtn' || el.dataset.ib === 'theme') return;
         if (!WIDE() && el.matches('[data-sh],[data-dsh],[data-guide]') && el.closest('#cards')) return;
         const r = el.getBoundingClientRect();

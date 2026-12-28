@@ -115,8 +115,8 @@ let _plFilterCtx = '';
 let _lastWalletPublicBk = '';
 let _ckDoneOpen = false;
 const _ckAnimTimers = new Set();
-const _ckItemTimers = new Map();
 const _ckPending = new Set();
+const _bkCountdown = new Map();
 let _sheetFoldAnim = null;
 let _sheetFoldPillTimer = null;
 let _sheetFoldDoneTimer = null;
@@ -1022,158 +1022,117 @@ function cancelSheetFoldAnim() {
   }
 }
 
-function schedCkTimer(fn, ms, itemKey = null) {
+function schedCkTimer(fn, ms) {
   const id = setTimeout(() => {
     _ckAnimTimers.delete(id);
-    if (itemKey != null) {
-      const set = _ckItemTimers.get(itemKey);
-      if (set) {
-        set.delete(id);
-        if (!set.size) _ckItemTimers.delete(itemKey);
-      }
-    }
     fn();
   }, ms);
   _ckAnimTimers.add(id);
-  if (itemKey != null) {
-    let set = _ckItemTimers.get(itemKey);
-    if (!set) {
-      set = new Set();
-      _ckItemTimers.set(itemKey, set);
-    }
-    set.add(id);
-  }
   return id;
-}
-
-function cancelCkItemTimers(itemKey) {
-  if (itemKey == null) return;
-  const set = _ckItemTimers.get(itemKey);
-  if (set) {
-    for (const tid of set) {
-      clearTimeout(tid);
-      _ckAnimTimers.delete(tid);
-    }
-    _ckItemTimers.delete(itemKey);
-  }
-  _ckPending.delete(itemKey);
 }
 
 function cancelChecklistAnims() {
   for (const id of _ckAnimTimers) clearTimeout(id);
   _ckAnimTimers.clear();
-  _ckItemTimers.clear();
   _ckPending.clear();
 }
 
-function shortChkToastLabel(rawText) {
-  let s = String(rawText || '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/^[\s⏳✅✓🔴🟠🟡🟢⚠️•·–—-]+/, '')
-    .replace(/^(?:запрос\s+отправлен|оплачено)\s*:\s*/i, '')
-    .replace(/\s*\([^)]*\)/g, '')
-    .replace(/\bhttps?:\/\/\S+/gi, '')
-    .replace(/\s+[·—–]\s+.*$/, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  const colonIdx = s.indexOf(':');
-  if (colonIdx >= 12) s = s.slice(0, colonIdx).trim();
-  if (!s) return 'Пункт';
-  s = s[0].toUpperCase() + s.slice(1);
-  if (s.length > 32) {
-    const cut = s.slice(0, 31);
-    const sp = cut.lastIndexOf(' ');
-    s = (sp >= 14 ? cut.slice(0, sp) : cut).replace(/[.,:;–—-]+$/, '').trim() + '…';
+function flushPendingBkCountdowns() {
+  if (!_bkCountdown.size) return;
+  const entries = [..._bkCountdown.values()];
+  _bkCountdown.clear();
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    clearTimeout(entry.timerId);
+    setChk(entry.id, true, entry.defaultDone, entry.tripId);
   }
-  return s;
 }
 
-function undoCheckItem(id, prevDone, defaultDone, label, opts = null) {
-  if (!id) return;
-  cancelCkItemTimers(id);
-  cancelCkItemTimers('__bk_card__');
-  setChk(id, prevDone, defaultDone);
-
-  const sh = $('#sheet');
-  const sbd = $('#sbody');
-  const sheetOpen = Boolean(sh && sbd && sh.classList.contains('on'));
-  let restoredInPlace = false;
-
-  if (sheetOpen) {
-    if (!S.SGUIDE && S.stab === 'days') {
-      flushPendingSheetContent({ sync: true });
-      const ds = S.SDAY
-        ? [S.SDAY]
-        : ((D.B && D.B[S.sb] && D.B[S.sb].days) || []).map(x => x.d);
-      const belongsHere = bkRowsForDays(ds).some(x => x && x[2] === id);
-      if (belongsHere) {
-        const freshHtml = bkBlock(ds);
-        if (freshHtml) {
-          const prevScroll = sbd.scrollTop;
-          const existingCard = sbd.querySelector('.bk-card');
-          if (existingCard) {
-            existingCard.outerHTML = freshHtml;
-          } else {
-            const srcEl = sbd.querySelector(':scope > .src');
-            if (srcEl) srcEl.insertAdjacentHTML('beforebegin', freshHtml);
-            else sbd.insertAdjacentHTML('beforeend', freshHtml);
-          }
-          sbd.scrollTop = prevScroll;
-          restoredInPlace = true;
-        }
-      }
-    } else if (S.SGUIDE && S.GTAB === 'bk') {
-      const prevScroll = sbd.scrollTop;
-      const vw = sbd.querySelector('.vw-root');
-      if (vw) {
-        const freshPublic = buildPublicBkHtml();
-        _lastWalletPublicBk = freshPublic;
-        vw._pendingBkHtml = freshPublic;
-        let flt = $('#sheet > .pl-flt.vw-flt');
-        const activeBtn = flt ? flt.querySelector('.pl-fchip.on[data-wflt]') : null;
-        let targetFilter = (activeBtn && activeBtn.dataset.wflt) || 'all';
-        const pendCnt = bkPendingAll().length;
-        const pendBtn = flt ? flt.querySelector('.pl-fchip[data-wflt="pending"]') : null;
-        if (opts && opts.fromWalletPending && pendCnt > 0) {
-          targetFilter = 'pending';
-        }
-        if (pendBtn) {
-          const cntEl = pendBtn.querySelector('.pl-fcnt');
-          if (cntEl) cntEl.textContent = String(pendCnt);
-        }
-        const applied = applyWalletFilter(sbd, targetFilter, freshPublic);
-        if (!pendBtn && pendCnt > 0) {
-          mountWalletFilterBar(sbd, freshPublic, { animate: false, syncIndNow: true });
-        } else if (flt && applied !== (activeBtn && activeBtn.dataset.wflt)) {
-          flt.querySelectorAll('.pl-fchip[data-wflt]').forEach(btn => {
-            const isOn = btn.dataset.wflt === applied;
-            btn.classList.toggle('on', isOn);
-            btn.setAttribute('aria-pressed', isOn ? 'true' : 'false');
-          });
-          syncFilterInd(flt, false);
-        }
-        bindWalletEvents(sbd, { pendingBkHtml: freshPublic, externalFilters: true });
-        sbd.scrollTop = prevScroll;
-        if (applied === 'pending') restoredInPlace = true;
-      } else {
-        renderGuide({ animateInd: false, skipStagger: true });
-        sbd.scrollTop = prevScroll;
-        restoredInPlace = true;
-      }
-    } else if (S.SGUIDE && S.GTAB === 'chk') {
-      cancelPendingSheetFlush();
-      const prevScroll = sbd.scrollTop;
-      const curCard = sbd.querySelector('.ck-card');
-      if (curCard) curCard.innerHTML = renderChecklistInnerHtml();
-      else sbd.innerHTML = renderChecklistHtml();
-      sbd.scrollTop = prevScroll;
-      restoredInPlace = true;
+function syncWalletPendingMeta(sbd) {
+  const freshPublic = buildPublicBkHtml();
+  _lastWalletPublicBk = freshPublic;
+  const vw = sbd && sbd.querySelector('.vw-root');
+  if (vw) vw._pendingBkHtml = freshPublic;
+  const flt = $('#sheet > .pl-flt.vw-flt');
+  if (flt) {
+    const pendCnt = bkPendingAll().length;
+    const pendBtn = flt.querySelector('.pl-fchip[data-wflt="pending"]');
+    if (pendBtn) {
+      const cntEl = pendBtn.querySelector('.pl-fcnt');
+      if (cntEl) cntEl.textContent = String(pendCnt);
     }
   }
+  return freshPublic;
+}
 
-  if (!restoredInPlace) {
-    showToast(`Возвращено: ${label}`, 2200);
+function finishEmptyBkCard(sbd, bkCard, inWallet) {
+  if (!bkCard || !bkCard.isConnected) return;
+  if (inWallet && sbd && sbd.isConnected) {
+    const freshPublic = syncWalletPendingMeta(sbd);
+    const applied = applyWalletFilter(sbd, 'pending', freshPublic);
+    mountWalletFilterBar(sbd, freshPublic, { animate: false, syncIndNow: true });
+    if (applied !== 'pending') {
+      const vw = sbd.querySelector('.vw-root');
+      if (vw) bindWalletEvents(sbd, { pendingBkHtml: freshPublic, externalFilters: true });
+    }
+    return;
   }
+  if (S.SGUIDE && S.GTAB === 'bk') {
+    bkCard.outerHTML = '<div class="vw-empty">Все брони и слоты отмечены в чеклисте</div>';
+    return;
+  }
+  if (RM()) {
+    bkCard.remove();
+    return;
+  }
+  const ch = bkCard.offsetHeight;
+  bkCard.style.height = `${ch}px`;
+  bkCard.classList.add('bk-card-out');
+  schedCkTimer(() => {
+    if (!bkCard.isConnected) return;
+    bkCard.classList.add('bk-card-collapse');
+    bkCard.style.height = '0px';
+  }, 160, '__bk_card__');
+  schedCkTimer(() => {
+    if (bkCard.isConnected) bkCard.remove();
+  }, 380, '__bk_card__');
+}
+
+function commitBkRow(id) {
+  const entry = _bkCountdown.get(id);
+  if (!entry) return;
+  _bkCountdown.delete(id);
+  setChk(entry.id, true, entry.defaultDone, entry.tripId);
+  const sbd = $('#sbody');
+  const { rowEl, bkCard, inWallet } = entry;
+  if (inWallet && sbd && sbd.isConnected) syncWalletPendingMeta(sbd);
+  if (!rowEl || !rowEl.isConnected) return;
+  if (RM()) {
+    rowEl.remove();
+    if (bkCard && bkCard.isConnected && !bkCard.querySelector('[data-bk-ck]')) {
+      finishEmptyBkCard(sbd, bkCard, inWallet);
+    }
+    return;
+  }
+  _ckPending.add(id);
+  rowEl.style.pointerEvents = 'none';
+  rowEl.classList.remove('ck-wait');
+  const h = rowEl.offsetHeight;
+  rowEl.style.height = `${h}px`;
+  rowEl.style.overflow = 'hidden';
+  rowEl.classList.add('ck-out');
+  schedCkTimer(() => {
+    if (!rowEl.isConnected) return;
+    rowEl.classList.add('ck-collapse');
+    rowEl.style.height = '0px';
+  }, 180, id);
+  schedCkTimer(() => {
+    _ckPending.delete(id);
+    if (rowEl.isConnected) rowEl.remove();
+    if (bkCard && bkCard.isConnected && !bkCard.querySelector('[data-bk-ck]')) {
+      finishEmptyBkCard(sbd, bkCard, inWallet);
+    }
+  }, 400, id);
 }
 
 function clearScheduleRowClasses() {
@@ -1491,6 +1450,7 @@ export function syncScheduleMode() {
 }
 
 export function resetSheetCache() {
+  flushPendingBkCountdowns();
   _PIDX = null;
   _PIDX_BY_BASE.clear();
   _sDayPartsCache.clear();
@@ -1731,8 +1691,8 @@ function isChkDone(row, st) {
   return Boolean(row[3]);
 }
 
-function setChk(id, on, defaultDone = false) {
-  const tripId = (S.TRIP && S.TRIP.id) || 'eurotour';
+function setChk(id, on, defaultDone = false, tripIdOverride = null) {
+  const tripId = tripIdOverride || (S.TRIP && S.TRIP.id) || 'eurotour';
   const [key] = resolveTripChkKeys(tripId);
   const s = readChecklistTripState(tripId);
   const prev = s[id];
@@ -4146,6 +4106,7 @@ export async function openGuide(t = 'chk', opts = {}) {
   cancelSheetLandTimer();
   _pendingOpenCtry = null;
   cancelPendingSheetFlush();
+  flushPendingBkCountdowns();
   cancelChecklistAnims();
   clearPlacesFilterBar();
   clearDayDock(sbdInit);
@@ -4838,6 +4799,7 @@ export async function openSheet(i, tab, dk, opts = {}) {
   cancelSheetLandTimer();
   _pendingOpenCtry = null;
   cancelPendingSheetFlush();
+  flushPendingBkCountdowns();
   cancelChecklistAnims();
   clearPlacesFilterBar();
   clearDayDock(sbdInit);
@@ -5025,6 +4987,7 @@ export function closeSheet(opts = {}) {
   } else {
     cancelSheetFoldAnim();
   }
+  flushPendingBkCountdowns();
   cancelChecklistAnims();
   cancelTabsIndRafs();
   clearActivePlaceCard();
@@ -5136,6 +5099,7 @@ export function initSheetEvents() {
     _schEventsBound = true;
     window.addEventListener('eurotour:schedule-cleared', handleExternalScheduleCleared);
     window.addEventListener('eurotour:pop-closed', handlePopClosed);
+    window.addEventListener('pagehide', flushPendingBkCountdowns);
     window.addEventListener(
       'resize',
       () => {
@@ -5233,12 +5197,14 @@ export function initSheetEvents() {
       if (WIDE() && S.POPLL) hidePop();
       if (S.SGUIDE && x.dataset.g) {
         if (x.dataset.g === S.GTAB) return;
+        flushPendingBkCountdowns();
         resetSheetFilters();
         S.GTAB = x.dataset.g;
         renderGuide();
         if (S.GTAB === 'chk') pullChecklistSync();
       } else if (x.dataset.t) {
         if (x.dataset.t === S.stab) return;
+        flushPendingBkCountdowns();
         resetSheetFilters();
         clearActivePlaceCard();
         S.stab = x.dataset.t;
@@ -5280,6 +5246,7 @@ export function initSheetEvents() {
           const k = GTABS.indexOf(S.GTAB) + (dx < 0 ? 1 : -1);
           if (k < 0 || k >= GTABS.length) return;
           if (WIDE() && S.POPLL) hidePop();
+          flushPendingBkCountdowns();
           resetSheetFilters();
           S.GTAB = GTABS[k];
           renderGuide();
@@ -5290,6 +5257,7 @@ export function initSheetEvents() {
           const k = T.indexOf(S.stab) + (dx < 0 ? 1 : -1);
           if (k < 0 || k >= T.length) return;
           if (WIDE() && S.POPLL) hidePop();
+          flushPendingBkCountdowns();
           resetSheetFilters();
           clearActivePlaceCard();
           S.stab = T[k];
@@ -5442,6 +5410,8 @@ export function initSheetEvents() {
       if (wfltBtn) {
         e.stopPropagation();
         if (WIDE() && S.POPLL) hidePop();
+        const hadPendingBk = _bkCountdown.size > 0;
+        flushPendingBkCountdowns();
         const flt = wfltBtn.closest('.pl-flt');
         const prevBtn = flt ? flt.querySelector('.pl-fchip.on[data-wflt]') : null;
         const prevId = prevBtn ? prevBtn.dataset.wflt : '';
@@ -5449,7 +5419,9 @@ export function initSheetEvents() {
         _lastWalletPublicBk = buildPublicBkHtml();
         const applied = applyWalletFilter(sbd, nextId, _lastWalletPublicBk);
         const activeId = typeof applied === 'string' && applied ? applied : nextId;
-        if (flt) {
+        if (hadPendingBk) {
+          mountWalletFilterBar(sbd, _lastWalletPublicBk, { animate: false, syncIndNow: true });
+        } else if (flt) {
           flt.querySelectorAll('.pl-fchip[data-wflt]').forEach(btn => {
             const isOn = btn.dataset.wflt === activeId;
             btn.classList.toggle('on', isOn);
@@ -5538,12 +5510,7 @@ export function initSheetEvents() {
         const row = (D.CHECKLIST || []).find(x => x[0] === id);
         const defaultDone = Boolean(row && row[3]);
         const on = !ck.classList.contains('ck-dn');
-        const txEl = ck.querySelector('.ck-tx');
-        const toastLabel = shortChkToastLabel((txEl && txEl.textContent) || (row && row[2]) || '');
         setChk(id, on, defaultDone);
-        if (on) {
-          showToast(`Отмечено: ${toastLabel}`, 3000, () => undoCheckItem(id, false, defaultDone, toastLabel), 'Отменить');
-        }
         const card = ck.closest('.ck-card');
         if (RM()) {
           cancelPendingSheetFlush();
@@ -5608,101 +5575,25 @@ export function initSheetEvents() {
         if (WIDE() && S.POPLL) hidePop();
         const id = bkCk.dataset.bkCk;
         if (!id || _ckPending.has(id)) return;
-        const row = findChkRowById(id);
-        const defaultDone = Boolean(row && row[3]);
-        const txEl = bkCk.querySelector('.ck-tx');
-        const toastLabel = shortChkToastLabel((txEl && txEl.textContent) || (row && row[2]) || '');
-        const bkCard = bkCk.closest('.bk-card');
-        const inWallet = Boolean(bkCk.closest('.vw-root'));
-        setChk(id, true, defaultDone);
-        showToast(
-          `Отмечено: ${toastLabel}`,
-          3000,
-          () => undoCheckItem(id, false, defaultDone, toastLabel, { fromWalletPending: inWallet }),
-          'Отменить'
-        );
-
-        const syncWalletPendingMeta = () => {
-          const freshPublic = buildPublicBkHtml();
-          _lastWalletPublicBk = freshPublic;
-          const vw = sbd.querySelector('.vw-root');
-          if (vw) vw._pendingBkHtml = freshPublic;
-          const flt = $('#sheet > .pl-flt.vw-flt');
-          if (flt) {
-            const pendCnt = bkPendingAll().length;
-            const pendBtn = flt.querySelector('.pl-fchip[data-wflt="pending"]');
-            if (pendBtn) {
-              const cntEl = pendBtn.querySelector('.pl-fcnt');
-              if (cntEl) cntEl.textContent = String(pendCnt);
-            }
-          }
-          return freshPublic;
-        };
-        const finishEmptyBkCard = () => {
-          if (!bkCard || !bkCard.isConnected) return;
-          if (inWallet) {
-            const freshPublic = syncWalletPendingMeta();
-            const applied = applyWalletFilter(sbd, 'pending', freshPublic);
-            mountWalletFilterBar(sbd, freshPublic, { animate: false, syncIndNow: true });
-            if (applied !== 'pending') {
-              const vw = sbd.querySelector('.vw-root');
-              if (vw) bindWalletEvents(sbd, { pendingBkHtml: freshPublic, externalFilters: true });
-            }
-            return;
-          }
-          if (S.SGUIDE && S.GTAB === 'bk') {
-            bkCard.outerHTML = '<div class="vw-empty">Все брони и слоты отмечены в чеклисте</div>';
-            return;
-          }
-          if (RM()) {
-            bkCard.remove();
-            return;
-          }
-          const ch = bkCard.offsetHeight;
-          bkCard.style.height = `${ch}px`;
-          bkCard.classList.add('bk-card-out');
-          schedCkTimer(() => {
-            if (!bkCard.isConnected) return;
-            bkCard.classList.add('bk-card-collapse');
-            bkCard.style.height = '0px';
-          }, 160, '__bk_card__');
-          schedCkTimer(() => {
-            if (bkCard.isConnected) bkCard.remove();
-          }, 380, '__bk_card__');
-        };
-
-        if (inWallet) syncWalletPendingMeta();
-
-        if (RM()) {
-          bkCk.remove();
-          if (bkCard && bkCard.isConnected && !bkCard.querySelector('[data-bk-ck]')) {
-            finishEmptyBkCard();
-          }
+        if (_bkCountdown.has(id)) {
+          const entry = _bkCountdown.get(id);
+          clearTimeout(entry.timerId);
+          _bkCountdown.delete(id);
+          bkCk.classList.remove('ck-dn', 'ck-pop', 'ck-wait');
+          bkToggle.setAttribute('aria-pressed', 'false');
+          bkToggle.setAttribute('aria-label', 'Отметить бронь выполненной');
           return;
         }
-        _ckPending.add(id);
-        bkCk.style.pointerEvents = 'none';
+        const row = findChkRowById(id);
+        const defaultDone = Boolean(row && row[3]);
+        const bkCard = bkCk.closest('.bk-card');
+        const inWallet = Boolean(bkCk.closest('.vw-root'));
+        const tripId = (S.TRIP && S.TRIP.id) || 'eurotour';
+        bkCk.classList.add('ck-dn', 'ck-pop', 'ck-wait');
         bkToggle.setAttribute('aria-pressed', 'true');
-        bkCk.classList.add('ck-dn', 'ck-pop');
-        schedCkTimer(() => {
-          if (!bkCk.isConnected) return;
-          const h = bkCk.offsetHeight;
-          bkCk.style.height = `${h}px`;
-          bkCk.style.overflow = 'hidden';
-          bkCk.classList.add('ck-out');
-        }, 280, id);
-        schedCkTimer(() => {
-          if (!bkCk.isConnected) return;
-          bkCk.classList.add('ck-collapse');
-          bkCk.style.height = '0px';
-        }, 460, id);
-        schedCkTimer(() => {
-          _ckPending.delete(id);
-          if (bkCk.isConnected) bkCk.remove();
-          if (bkCard && bkCard.isConnected && !bkCard.querySelector('[data-bk-ck]')) {
-            finishEmptyBkCard();
-          }
-        }, 680, id);
+        bkToggle.setAttribute('aria-label', 'Отменить отметку брони');
+        const timerId = setTimeout(() => commitBkRow(id), 3000);
+        _bkCountdown.set(id, { id, defaultDone, tripId, rowEl: bkCk, bkCard, inWallet, timerId });
         return;
       }
       const cp = e.target.closest('[data-cpy]');
