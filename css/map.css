@@ -658,14 +658,12 @@ html[data-theme=dark] .mpill {
 
 /* Interactive schedule scroll-sync marker emphasis (in-place inner scale only, zero map drift) */
 .leaflet-marker-icon.mk-sch-dim {
-  opacity: .42 !important;
-  filter: grayscale(1);
-  transition: opacity .18s ease, filter .18s ease;
+  opacity: .34 !important;
+  transition: opacity .18s ease;
 }
 .leaflet-tooltip.lb.mk-sch-dim {
-  opacity: .34 !important;
-  filter: grayscale(1);
-  transition: opacity .18s ease, filter .18s ease;
+  opacity: .28 !important;
+  transition: opacity .18s ease;
 }
 .leaflet-marker-icon.mk-sch-hi {
   opacity: 1;

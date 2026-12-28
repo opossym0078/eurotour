@@ -974,7 +974,7 @@ function extractPendingHtml(arg) {
 function countPendingRows(pendingBkHtml) {
   const s = extractPendingHtml(pendingBkHtml).trim();
   if (!s) return 0;
-  const m = s.match(/\bclass\s*=\s*["'][^"']*\b(?:ref-row|sr)\b[^"']*["']/g);
+  const m = s.match(/\bclass\s*=\s*["'][^"']*\b(?:ref-row|bk-ckr|sr)\b[^"']*["']/g);
   return m && m.length ? m.length : 1;
 }
 

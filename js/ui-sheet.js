@@ -218,7 +218,7 @@ function collectSheetStaggerCandidates(sbd) {
       return sbd.querySelectorAll('.sd:not(.sd-passed) > .sdh, .sd:not(.sd-passed) .ref-row');
     }
     return sbd.querySelectorAll(
-      '.vw-hero:not(.vw-card .vw-hero), .vw-sec-hd, .vw-card, .vw-empty, .sd > .sdh, .sd > .sd-bd > .ref-tbl > .ref-row'
+      '.vw-hero:not(.vw-card .vw-hero), .vw-sec-hd, .vw-card, .vw-empty, .sd > .sdh, .sd > .sd-bd > .ref-tbl > .ref-row, .sd > .sd-bd > .bk-tbl > .bk-ckr'
     );
   }
   if (S.stab === 'pl') {
@@ -226,7 +226,7 @@ function collectSheetStaggerCandidates(sbd) {
   }
   if (S.stab === 'days') {
     return sbd.querySelectorAll(
-      '.sd:not(.sd-passed) > .sdh, .sd:not(.sd-passed) .sd-info > *, .sd:not(.sd-passed) .stl > .sr, .sd:not(.sd-passed) .stl > .sr-conn, .sd:not(.sd-passed) > .sd-bd > .sn, .sd:not(.sd-passed) > .sd-bd > .chk, .sd:not(.sd-passed) > .sd-bd > .tmr, .sd:not(.sd-passed) > .sd-bd > .ref-tbl > .ref-row, :scope > .src'
+      '.sd:not(.sd-passed) > .sdh, .sd:not(.sd-passed) .sd-info > *, .sd:not(.sd-passed) .stl > .sr, .sd:not(.sd-passed) .stl > .sr-conn, .sd:not(.sd-passed) > .sd-bd > .sn, .sd:not(.sd-passed) > .sd-bd > .chk, .sd:not(.sd-passed) > .sd-bd > .tmr, .sd:not(.sd-passed) > .sd-bd > .ref-tbl > .ref-row, .sd:not(.sd-passed) > .sd-bd > .bk-tbl > .bk-ckr, :scope > .src'
     );
   }
   return sbd.querySelectorAll('.sdh, .hm-io, .hm-tbl > .hrw, .sd-bd > .sn');
@@ -1701,40 +1701,91 @@ export const lnk = s => {
 
 const nD = k => String(k).replace(/^0/, '');
 
-function bkRowsForDays(ds) {
+function findChkRowById(id) {
+  if (!id) return null;
+  const list = D.CHECKLIST || [];
+  for (let i = 0; i < list.length; i++) {
+    if (list[i] && list[i][0] === id) return list[i];
+  }
+  return null;
+}
+
+function isBkRowDone(x, st = chkState()) {
+  const cid = x && x[2];
+  if (!cid) return false;
+  const row = findChkRowById(cid);
+  return isChkDone(row || [cid], st);
+}
+
+function bkRowsForDays(ds, st = chkState()) {
   const ns = ds.map(nD);
-  return (D.BK || []).filter(x => ns.includes(nD(x[0])));
+  return (D.BK || []).filter(x => ns.includes(nD(x[0])) && !isBkRowDone(x, st));
+}
+
+function bkPendingAll(st = chkState()) {
+  return (D.BK || []).filter(x => !isBkRowDone(x, st));
+}
+
+function bkRowHtml(x, { showDate = true } = {}) {
+  const cid = String(x[2] || '');
+  const cleanTxt = String(x[1] || '').replace(/^\s*⏳\s*/, '');
+  if (!cid) {
+    return showDate
+      ? `<div class="ref-row"><b>${escH(x[0])}</b><span>${lnk(x[1])}</span></div>`
+      : `<div class="ref-row"><span>${lnk(cleanTxt)}</span></div>`;
+  }
+  const dtHtml = showDate ? `<b class="bk-dt">${escH(x[0])}</b>` : '';
+  return `<label class="ckr bk-ckr${showDate ? ' has-dt' : ''}" data-bk-ck="${escAttr(cid)}"><input type="checkbox"><span class="ckb">${svgI('ok', '')}</span>${dtHtml}<span class="ckt"><span class="ck-tx">${lnk(cleanTxt)}</span></span></label>`;
+}
+
+function bkCardHtml(rowsHtml, { title = 'Брони и слоты', daysAttr = '' } = {}) {
+  const da = daysAttr ? ` data-bk-days="${escAttr(daysAttr)}"` : '';
+  return `<div class="sd bk-card"${da}><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>${title}</h4><small>⏳ осталось забронировать</small></div></div><div class="sd-bd"><div class="hm-tbl bk-tbl">${rowsHtml}</div></div></div>`;
+}
+
+function buildPublicBkHtml(st = chkState()) {
+  const pending = bkPendingAll(st);
+  if (!pending.length) return '';
+  return bkCardHtml(
+    pending.map(x => bkRowHtml(x, { showDate: true })).join(''),
+    { title: 'Все брони и слоты' }
+  );
 }
 
 function bkBlock(ds) {
   const r = bkRowsForDays(ds);
+  const showDate = ds.length > 1;
   return r.length
-    ? `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Брони и слоты</h4><small>⏳ осталось забронировать</small></div></div><div class="sd-bd"><div class="ref-tbl">${r.map(x => `<div class="ref-row"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`).join('')}</div></div></div>`
+    ? bkCardHtml(
+        r.map(x => bkRowHtml(x, { showDate })).join(''),
+        { title: 'Брони и слоты', daysAttr: ds.join(',') }
+      )
     : '';
 }
 
 function createBkRowStreamer(ds, batchSize = 2) {
   const rows = bkRowsForDays(ds);
+  const showDate = ds.length > 1;
+  const daysAttr = ds.join(',');
   let idx = 0;
   let tblEl = null;
   return {
     hasAny: rows.length > 0,
     step(sbd, allAtOnce = false) {
       if (!rows.length || idx >= rows.length || !sbd.isConnected) return false;
+      const st = chkState();
       const end = allAtOnce ? rows.length : Math.min(rows.length, idx + batchSize);
       let chunk = '';
       for (let i = idx; i < end; i++) {
-        chunk += `<div class="ref-row"><b>${rows[i][0]}</b><span>${lnk(rows[i][1])}</span></div>`;
+        if (!isBkRowDone(rows[i], st)) chunk += bkRowHtml(rows[i], { showDate });
       }
       idx = end;
+      if (!chunk) return idx < rows.length;
       if (!tblEl) {
-        sbd.insertAdjacentHTML(
-          'beforeend',
-          `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Брони и слоты</h4><small>⏳ осталось забронировать</small></div></div><div class="sd-bd"><div class="ref-tbl">${chunk}</div></div></div>`
-        );
+        sbd.insertAdjacentHTML('beforeend', bkCardHtml(chunk, { title: 'Брони и слоты', daysAttr }));
         const lastSd = sbd.lastElementChild;
-        tblEl = lastSd ? lastSd.querySelector('.ref-tbl') : null;
-      } else if (chunk && tblEl.isConnected) {
+        tblEl = lastSd ? lastSd.querySelector('.bk-tbl') : null;
+      } else if (tblEl.isConnected) {
         tblEl.insertAdjacentHTML('beforeend', chunk);
       }
       return idx < rows.length;
@@ -3425,17 +3476,44 @@ export function updateChecklistSyncPill() {
 export function refreshChecklistView() {
   const sh = $('#sheet');
   const sbd = $('#sbody');
-  if (!sh || !sbd || !sh.classList.contains('on') || !S.SGUIDE || S.GTAB !== 'chk') return;
+  if (!sh || !sbd || !sh.classList.contains('on')) return;
   if (_ckPending.size > 0) {
-    updateChecklistSyncPill();
+    if (S.SGUIDE && S.GTAB === 'chk') updateChecklistSyncPill();
     return;
   }
-  cancelPendingSheetFlush();
-  const card = sbd.querySelector('.ck-card');
-  const prevScroll = sbd.scrollTop;
-  if (card) card.innerHTML = renderChecklistInnerHtml();
-  else sbd.innerHTML = renderChecklistHtml();
-  sbd.scrollTop = prevScroll;
+  if (S.SGUIDE && S.GTAB === 'chk') {
+    cancelPendingSheetFlush();
+    const card = sbd.querySelector('.ck-card');
+    const prevScroll = sbd.scrollTop;
+    if (card) card.innerHTML = renderChecklistInnerHtml();
+    else sbd.innerHTML = renderChecklistHtml();
+    sbd.scrollTop = prevScroll;
+    return;
+  }
+  if (S.SGUIDE && S.GTAB === 'bk') {
+    const prevScroll = sbd.scrollTop;
+    renderGuide({ animateInd: false, skipStagger: true });
+    sbd.scrollTop = prevScroll;
+    return;
+  }
+  if (!S.SGUIDE && S.stab === 'days') {
+    const prevScroll = sbd.scrollTop;
+    const bkCard = sbd.querySelector('.bk-card');
+    const ds = S.SDAY ? [S.SDAY] : (((D.B && D.B[S.sb] && D.B[S.sb].days) || []).map(x => x.d));
+    const freshHtml = bkBlock(ds);
+    if (bkCard) {
+      if (freshHtml) {
+        bkCard.outerHTML = freshHtml;
+      } else {
+        bkCard.remove();
+      }
+    } else if (freshHtml) {
+      const srcEl = sbd.querySelector(':scope > .src');
+      if (srcEl) srcEl.insertAdjacentHTML('beforebegin', freshHtml);
+      else sbd.insertAdjacentHTML('beforeend', freshHtml);
+    }
+    sbd.scrollTop = prevScroll;
+  }
 }
 
 function chkRowHtml(x, isDone) {
@@ -3627,47 +3705,51 @@ export function renderGuide(opts = {}) {
       h = secs.map((g, idx) => refSecHtml(g, idx, (g.rows || []).map(refRowHtml).join(''))).join('');
     }
   } else {
-    const bkSub = '⏳ осталось забронировать';
-    const bkList = D.BK || [];
+    const bkList = bkPendingAll();
     if (isVaultUnlocked()) {
-      const publicBkHtml = `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Все брони и слоты</h4><small>${bkSub}</small></div></div><div class="sd-bd"><div class="ref-tbl">${bkList.map(x => `<div class="ref-row"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`).join('')}</div></div></div>`;
+      const publicBkHtml = buildPublicBkHtml();
       walletPublicBk = publicBkHtml;
       _lastWalletPublicBk = publicBkHtml;
       h = renderWalletHtml({ pendingBkHtml: publicBkHtml, externalFilters: true });
     } else {
       _lastWalletPublicBk = '';
-      const initBk = 9;
-      if (!WIDE() && fromOpen && !RM() && bkList.length > initBk) {
-        const headRows = bkList
-          .slice(0, initBk)
-          .map(x => `<div class="ref-row"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`)
-          .join('');
-        h = `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Все брони и слоты</h4><small>${bkSub}</small></div></div><div class="sd-bd"><div class="ref-tbl">${headRows}</div></div></div>`;
-        let bkCursor = initBk;
-        const appendBk = count => {
-          if (!sbd.isConnected || bkCursor >= bkList.length) return false;
-          const tbl = sbd.querySelector('.ref-tbl');
-          if (!tbl || !tbl.isConnected) return false;
-          const end = count > 0 ? Math.min(bkList.length, bkCursor + count) : bkList.length;
-          let chunk = '';
-          for (let i = bkCursor; i < end; i++) {
-            chunk += `<div class="ref-row"><b>${bkList[i][0]}</b><span>${lnk(bkList[i][1])}</span></div>`;
-          }
-          bkCursor = end;
-          if (chunk) tbl.insertAdjacentHTML('beforeend', chunk);
-          return bkCursor < bkList.length;
-        };
-        _pendingSheetFlush = {
-          seq: _sheetSeq,
-          tripSeq: getTripSeq(),
-          rafId: 0,
-          timerId: 0,
-          landed: false,
-          runStep: () => appendBk(4),
-          flushAll: () => appendBk(0)
-        };
+      if (!bkList.length) {
+        h = '<div class="vw-empty">Все брони и слоты отмечены в чеклисте</div>';
       } else {
-        h = `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Все брони и слоты</h4><small>${bkSub}</small></div></div><div class="sd-bd"><div class="ref-tbl">${bkList.map(x => `<div class="ref-row"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`).join('')}</div></div></div>`;
+        const initBk = 9;
+        if (!WIDE() && fromOpen && !RM() && bkList.length > initBk) {
+          const headRows = bkList
+            .slice(0, initBk)
+            .map(x => bkRowHtml(x, { showDate: true }))
+            .join('');
+          h = bkCardHtml(headRows, { title: 'Все брони и слоты' });
+          let bkCursor = initBk;
+          const appendBk = count => {
+            if (!sbd.isConnected || bkCursor >= bkList.length) return false;
+            const tbl = sbd.querySelector('.bk-tbl');
+            if (!tbl || !tbl.isConnected) return false;
+            const stNow = chkState();
+            const end = count > 0 ? Math.min(bkList.length, bkCursor + count) : bkList.length;
+            let chunk = '';
+            for (let i = bkCursor; i < end; i++) {
+              if (!isBkRowDone(bkList[i], stNow)) chunk += bkRowHtml(bkList[i], { showDate: true });
+            }
+            bkCursor = end;
+            if (chunk) tbl.insertAdjacentHTML('beforeend', chunk);
+            return bkCursor < bkList.length;
+          };
+          _pendingSheetFlush = {
+            seq: _sheetSeq,
+            tripSeq: getTripSeq(),
+            rafId: 0,
+            timerId: 0,
+            landed: false,
+            runStep: () => appendBk(4),
+            flushAll: () => appendBk(0)
+          };
+        } else {
+          h = buildPublicBkHtml();
+        }
       }
     }
   }
@@ -5039,6 +5121,7 @@ export function initSheetEvents() {
         const prevBtn = flt ? flt.querySelector('.pl-fchip.on[data-wflt]') : null;
         const prevId = prevBtn ? prevBtn.dataset.wflt : '';
         const nextId = wfltBtn.dataset.wflt;
+        _lastWalletPublicBk = buildPublicBkHtml();
         const applied = applyWalletFilter(sbd, nextId, _lastWalletPublicBk);
         const activeId = typeof applied === 'string' && applied ? applied : nextId;
         if (flt) {
@@ -5183,6 +5266,104 @@ export function initSheetEvents() {
           if (curCard) curCard.innerHTML = renderChecklistInnerHtml();
           else sbd.innerHTML = renderChecklistHtml();
           sbd.scrollTop = prevScroll;
+        }, 680);
+        return;
+      }
+      const bkCk = e.target.closest('[data-bk-ck]');
+      if (bkCk) {
+        if (e.target.closest('a')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (WIDE() && S.POPLL) hidePop();
+        const id = bkCk.dataset.bkCk;
+        if (!id || _ckPending.has(id)) return;
+        const row = findChkRowById(id);
+        const defaultDone = Boolean(row && row[3]);
+        setChk(id, true, defaultDone);
+
+        const bkCard = bkCk.closest('.bk-card');
+        const inWallet = Boolean(bkCk.closest('.vw-root'));
+        const syncWalletPendingMeta = () => {
+          const freshPublic = buildPublicBkHtml();
+          _lastWalletPublicBk = freshPublic;
+          const vw = sbd.querySelector('.vw-root');
+          if (vw) vw._pendingBkHtml = freshPublic;
+          const flt = $('#sheet > .pl-flt.vw-flt');
+          if (flt) {
+            const pendCnt = bkPendingAll().length;
+            const pendBtn = flt.querySelector('.pl-fchip[data-wflt="pending"]');
+            if (pendBtn) {
+              const cntEl = pendBtn.querySelector('.pl-fcnt');
+              if (cntEl) cntEl.textContent = String(pendCnt);
+            }
+          }
+          return freshPublic;
+        };
+        const finishEmptyBkCard = () => {
+          if (!bkCard || !bkCard.isConnected) return;
+          if (inWallet) {
+            const freshPublic = syncWalletPendingMeta();
+            const applied = applyWalletFilter(sbd, 'pending', freshPublic);
+            mountWalletFilterBar(sbd, freshPublic, { animate: false, syncIndNow: true });
+            if (applied !== 'pending') {
+              const vw = sbd.querySelector('.vw-root');
+              if (vw) bindWalletEvents(sbd, { pendingBkHtml: freshPublic, externalFilters: true });
+            }
+            return;
+          }
+          if (S.SGUIDE && S.GTAB === 'bk') {
+            bkCard.outerHTML = '<div class="vw-empty">Все брони и слоты отмечены в чеклисте</div>';
+            return;
+          }
+          if (RM()) {
+            bkCard.remove();
+            return;
+          }
+          const ch = bkCard.offsetHeight;
+          bkCard.style.height = `${ch}px`;
+          bkCard.classList.add('bk-card-out');
+          schedCkTimer(() => {
+            if (!bkCard.isConnected) return;
+            bkCard.classList.add('bk-card-collapse');
+            bkCard.style.height = '0px';
+          }, 160);
+          schedCkTimer(() => {
+            if (bkCard.isConnected) bkCard.remove();
+          }, 380);
+        };
+
+        if (inWallet) syncWalletPendingMeta();
+
+        if (RM()) {
+          bkCk.remove();
+          if (bkCard && bkCard.isConnected && !bkCard.querySelector('[data-bk-ck]')) {
+            finishEmptyBkCard();
+          }
+          return;
+        }
+        _ckPending.add(id);
+        bkCk.style.pointerEvents = 'none';
+        bkCk.classList.add('ck-dn', 'ck-pop');
+        const inp = bkCk.querySelector('input');
+        if (inp) inp.checked = true;
+        schedCkTimer(() => {
+          if (!bkCk.isConnected) return;
+          const h = bkCk.offsetHeight;
+          bkCk.style.height = `${h}px`;
+          bkCk.style.overflow = 'hidden';
+          bkCk.classList.add('ck-out');
+        }, 280);
+        schedCkTimer(() => {
+          if (!bkCk.isConnected) return;
+          bkCk.classList.add('ck-collapse');
+          bkCk.style.height = '0px';
+        }, 460);
+        schedCkTimer(() => {
+          _ckPending.delete(id);
+          if (bkCk.isConnected) bkCk.remove();
+          if (bkCard && bkCard.isConnected && !bkCard.querySelector('[data-bk-ck]')) {
+            finishEmptyBkCard();
+          }
         }, 680);
         return;
       }

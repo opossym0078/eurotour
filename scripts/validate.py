@@ -1594,6 +1594,13 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
         len(chk_ids) == len(guide.get("CHECKLIST", [])) and len(chk_ids) == len(set(chk_ids)),
         f"C[{trip_id}]: guide.json CHECKLIST must have unique 3-element rows",
     )
+    chk_id_set = set(chk_ids)
+    bk_rows = guide.get("BK", [])
+    bk_chk_ids = [row[2] for row in bk_rows if isinstance(row, list) and len(row) >= 3 and isinstance(row[2], str) and row[2]]
+    v.check(
+        len(bk_chk_ids) == len(bk_rows) and len(bk_chk_ids) == len(set(bk_chk_ids)) and all(cid in chk_id_set for cid in bk_chk_ids),
+        f"C[{trip_id}]: guide.json BK rows must each map 1:1 to a unique CHECKLIST id",
+    )
 
     # --- C5. routes.json schema, polylines, dedup & country splits ---
     for req_key in ("version", "encoding", "polylines", "routes", "dayr", "stripGrad", "walk", "lift", "legl", "xfer", "elev", "timeline"):
