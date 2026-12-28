@@ -3248,15 +3248,54 @@ function compactMetaK(raw, { hideDate = false, hasChip = false } = {}) {
 }
 
 const BOOKED_CHIP_RE = /заброн|бронь|куплен|оплач|вкл\.|✓|✅/i;
+const CHIP_CURRENCY_RE = /(?:€|CHF|₺|\b(?:EUR|Ft|HUF|TL|TRY)\b)/i;
+const CHIP_PRICE_SEG_RE =
+  /^((?:~|≈)?(?:(?:€|CHF|₺)\s*\d[\d\s.,–-]*|\d[\d\s.,–-]*\s*(?:€|CHF|₺|Ft|HUF|TL|TRY))(?:\s*(?:на двоих|за двоих|\/\s*чел\.?))?)(?:\s*\([^)]+\))?$/i;
+const CHIP_LEAD_PRICE_RE =
+  /^((?:~|≈)?(?:(?:€|CHF|₺)\s*\d[\d\s.,–-]*|\d[\d\s.,–-]*\s*(?:€|CHF|₺|Ft|HUF|TL|TRY))(?:\s*(?:на двоих|за двоих|\/\s*чел\.?))?)(?:\s*\([^)]+\))?(?:\s*·\s*.*)?$/i;
 const LEAD_BOOKED_RE =
-  /^(?:[✅✓]\s*)?(?:забронирован[оа]?|заброн\.?|оплачен[оа]?|куплен[оа]?)\s*(?:\([^)]*\)|[:·–-]\s*|\d\d:\d\d(?:[–-]\d\d:\d\d)?\s*(?:·\s*)?)*/i;
+  /^(?:(?:[✅✓]\s*)?(?:забронирован[оа]?|заброн\.?|оплачен[оа]?|куплен[оа]?)|⏳\s*запрос(?:\s+брони)?)\s*(?:\([^)]*\)|[:·–-]\s*|\d\d:\d\d(?:[–-]\d\d:\d\d)?\s*(?:·\s*)?)*/i;
 const normUrl = u => String(u || '').trim().replace(/\/+$/, '').toLowerCase();
-const fmtChipLabel = s =>
-  String(s || '')
+function fmtChipLabel(s) {
+  let out = String(s || '')
     .trim()
     .replace(/^[✓✅]\s*бесплатно\s*\(([^)]+)\)$/i, '✓ Вкл. ($1)')
     .replace(/\s*\/\s*2\b/g, ' на двоих')
     .replace(/^в\s+пассе\s+/i, 'Пасс ');
+  const mTime = out.match(
+    /^(?:[✅✓]\s*)?(?:забронирован[оа]?|заброн\.?|куплен[оаы]?|оплачен[оа]?)\s+(\d{1,2}:\d{2}(?:[–-]\d{1,2}:\d{2})?)$/i
+  );
+  if (mTime) return `✓ ${mTime[1]}`;
+  const mTour = out.match(
+    /^(?:[✅✓]\s*)?тур\s+(?:забронирован[оа]?|заброн\.?)\s+(\d{1,2}:\d{2}(?:[–-]\d{1,2}:\d{2})?)$/i
+  );
+  if (mTour) return `✓ Тур ${mTour[1]}`;
+  const mPend = out.match(/^⏳\s*запрос\s+(\d{1,2}:\d{2}(?:[–-]\d{1,2}:\d{2})?)$/i);
+  if (mPend) return `⏳ ${mPend[1]}`;
+  return out;
+}
+function extractChipPrice(dStr, prStr) {
+  const clean = s =>
+    String(s || '')
+      .replace(/^[✅✓]\s*(?:(?:забронирован[оа]?|заброн\.?|оплачен[оа]?|куплен[оаы]?)\s*)?/i, '')
+      .replace(/\s*\/\s*2\b/g, ' на двоих')
+      .trim();
+  const ds = clean(dStr);
+  if (ds) {
+    const ml = ds.match(CHIP_LEAD_PRICE_RE);
+    if (ml) return ml[1].trim();
+    for (const seg of ds.split(/\s*·\s*/)) {
+      const ms = seg.trim().match(CHIP_PRICE_SEG_RE);
+      if (ms) return ms[1].trim();
+    }
+  }
+  const ps = clean(prStr);
+  if (ps) {
+    const mp = ps.match(CHIP_LEAD_PRICE_RE);
+    if (mp) return mp[1].trim();
+  }
+  return '';
+}
 
 function placeFilterCat(ic) {
   if (ic === 'fod') return 'food';
@@ -3485,7 +3524,7 @@ export function plRow(s, j, bi, opts = {}) {
   const siteUrl = String((D.SITE && D.SITE[s[0]]) || '').trim();
   const rawMenu = String((D.MENU && D.MENU[s[0]]) || '').trim();
   const menuUrl = rawMenu && (!siteUrl || normUrl(rawMenu) !== normUrl(siteUrl)) ? rawMenu : '';
-  let chip = '';
+  const chips = [];
   let chipTxt = '';
   if (tk) {
     const p = String(tk.p || '').trim();
@@ -3495,8 +3534,15 @@ export function plRow(s, j, bi, opts = {}) {
       if (lbl && !isFreeVal(lbl)) {
         chipTxt = lbl;
         const isOk = BOOKED_CHIP_RE.test(lbl);
-        const isPass = !isOk && /^пасс\b/i.test(lbl);
-        chip = `<span class="pl-tkt${isOk ? ' is-ok' : isPass ? ' pl-tkt-pass' : ''}">${escH(lbl)}</span>`;
+        const isPend = !isOk && /^⏳/.test(lbl);
+        const isPass = !isOk && !isPend && /^пасс\b/i.test(lbl);
+        chips.push(`<span class="pl-tkt${isOk ? ' is-ok' : isPass ? ' pl-tkt-pass' : ''}">${escH(lbl)}</span>`);
+        if ((isOk || isPend) && !CHIP_CURRENCY_RE.test(lbl)) {
+          const extraPr = extractChipPrice(tk.d, D.PRICE && D.PRICE[s[0]]);
+          if (extraPr && !isFreeVal(extraPr)) {
+            chips.push(`<span class="pl-tkt">${escH(shortBadge(extraPr, 22))}</span>`);
+          }
+        }
       }
     }
   } else if (isFood && D.PRICE[s[0]]) {
@@ -3505,10 +3551,12 @@ export function plRow(s, j, bi, opts = {}) {
     if (fm) {
       const forTwo = /(?:на\s+двоих|\/\s*2\b)/i.test(prStr);
       chipTxt = fm[1].trim() + (forTwo ? ' на двоих' : '');
-      chip = `<span class="pl-tkt">${escH(chipTxt)}</span>`;
+      chips.push(`<span class="pl-tkt">${escH(chipTxt)}</span>`);
     }
   }
-  const hasBookedChip = BOOKED_CHIP_RE.test(chipTxt);
+  const hasDualChip = chips.length > 1;
+  const chip = chips.length > 1 ? `<span class="pl-tkts">${chips.join('')}</span>` : chips[0] || '';
+  const hasBookedChip = BOOKED_CHIP_RE.test(chipTxt) || /^⏳/.test(chipTxt);
   let desc = String(shortOf(s) || '').trim();
   if (hasBookedChip && LEAD_BOOKED_RE.test(desc)) {
     desc = desc.replace(LEAD_BOOKED_RE, '').trim();
@@ -3575,7 +3623,9 @@ export function plRow(s, j, bi, opts = {}) {
     : '';
   const descHtml = desc ? `<p class="pl-desc">${desc}</p>` : '';
   const bodyHtml =
-    descHtml || chip ? `<div class="pl-body"><div class="pl-row-b">${descHtml}${chip}</div></div>` : '';
+    descHtml || chip
+      ? `<div class="pl-body"><div class="pl-row-b${hasDualChip ? ' is-dual' : ''}">${descHtml}${chip}</div></div>`
+      : '';
   return `<div class="pl${isFood ? ' is-food' : ''}" data-fcat="${placeFilterCat(s[3])}" data-j="${j}"${bi != null ? ` data-b="${bi}"` : ''}><div class="pl-top"><div class="pic">${svgI(s[3], '')}</div><div class="pl-hd-t"><h4>${escH(nm(s[0]))}</h4>${subHtml}</div>${dockHtml}</div>${bodyHtml}</div>`;
 }
 

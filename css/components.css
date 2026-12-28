@@ -891,14 +891,17 @@ html[data-theme=dark] .dtc {
 html[data-theme=dark] .dtc:hover {
   background: rgba(255, 255, 255, .10);
 }
-.dtc.now {
+.dtc.now,
+html[data-theme=dark] .dtc.now {
   background: var(--color-accent-500);
   border-color: transparent;
   color: var(--on-accent);
   box-shadow: none;
 }
 .dtc.now small,
-.dtc.now svg {
+.dtc.now svg,
+html[data-theme=dark] .dtc.now small,
+html[data-theme=dark] .dtc.now svg {
   color: var(--on-accent);
 }
 
@@ -1398,6 +1401,14 @@ html[data-theme=dark] #pop .pop-hero .pic {
   margin-top: 8px;
   min-width: 0;
 }
+#pop .pop-pills {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
 #pop .pop-pill {
   flex: 0 1 auto;
   min-width: 0;
@@ -1411,6 +1422,9 @@ html[data-theme=dark] #pop .pop-hero .pic {
   background: color-mix(in srgb, var(--color-accent-500) 13%, transparent);
   color: var(--color-accent-700);
   border: 1px solid color-mix(in srgb, var(--color-accent-500) 28%, transparent);
+}
+#pop .pop-pills.is-dual .pop-pill {
+  padding: 3px 8.5px;
 }
 html[data-theme=dark] #pop .pop-pill {
   background: color-mix(in srgb, var(--color-accent-500) 20%, transparent);
@@ -1824,7 +1838,11 @@ html[data-theme=dark] #pop .pop-btn.is-free:hover {
 #pop .pop-btn-p,
 #pop a.pop-btn-p,
 #pop a.pop-btn-p:hover,
-#pop a.pop-btn-p:visited {
+#pop a.pop-btn-p:visited,
+html[data-theme=dark] #pop .pop-btn-p,
+html[data-theme=dark] #pop a.pop-btn-p,
+html[data-theme=dark] #pop a.pop-btn-p:hover,
+html[data-theme=dark] #pop a.pop-btn-p:visited {
   border-color: transparent;
   background: var(--color-accent-500);
   color: var(--on-accent);
@@ -1833,6 +1851,7 @@ html[data-theme=dark] #pop .pop-btn.is-free:hover {
 #pop .pop-btn-p:hover,
 html[data-theme=dark] #pop .pop-btn-p:hover {
   background: var(--color-accent-500);
+  color: var(--on-accent);
   opacity: .9;
 }
 #pop .pop-btn:active {
@@ -2169,7 +2188,8 @@ html[data-theme=dark] .pl.pl-act {
   border-color: color-mix(in srgb, var(--color-accent-500) 60%, var(--lg-border));
   box-shadow: inset 3px 0 0 var(--color-accent-500);
 }
-.pl.pl-act .pl-top .pic {
+.pl.pl-act .pl-top .pic,
+html[data-theme=dark] .pl.pl-act .pl-top .pic {
   background: var(--color-accent-500);
   border-color: transparent;
   color: var(--on-accent);
@@ -2426,12 +2446,28 @@ html[data-theme=dark] .pl-tkt.pl-tkt-pass {
   gap: 3px;
   min-width: 0;
 }
+.pl-tkts {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.pl-tkts .pl-tkt {
+  max-width: 100%;
+}
 .pl-row-b {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
+}
+.pl-row-b.is-dual {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
 }
 .pl-desc {
   margin: 0;
@@ -2884,7 +2920,8 @@ html[data-theme=dark] .sd-dt-badge {
   border-color: color-mix(in srgb, var(--color-accent-500) 34%, transparent);
   color: var(--btn-txt-dark);
 }
-.sd-dtab.is-today .sd-dt-badge {
+.sd-dtab.is-today .sd-dt-badge,
+html[data-theme=dark] .sd-dtab.is-today .sd-dt-badge {
   background: var(--color-accent-500);
   border-color: transparent;
   color: var(--on-accent);
