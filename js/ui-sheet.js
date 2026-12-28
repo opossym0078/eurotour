@@ -993,7 +993,7 @@ export function clearMobileScheduleReturn({ restoreBounds = false } = {}) {
   _mobileSchReturn = null;
   hideMobileSchedulePill();
   clearScheduleRowClasses();
-  clearScheduleHighlight({ silent: true });
+  clearScheduleHighlight({ silent: true, restoreBaseView: restoreBounds });
   if (wasFolding) closeSheet({ keepSchedule: false, instant: true });
   if (restoreBounds && S.DAY && dayKey === S.DAY) restoreViewBounds(dayKey);
 }
@@ -1011,7 +1011,7 @@ export function dismissScheduleFocus() {
   _sheetPopTimer = null;
   hideMobileSchedulePill();
   clearScheduleRowClasses();
-  clearScheduleHighlight({ silent: true });
+  clearScheduleHighlight({ silent: true, restoreBaseView: !wasFromPlaces });
   if (wasFolding) closeSheet({ keepSchedule: false, instant: true });
   if (wasFromPlaces) closePop();
   else if (S.DAY && dayKey === S.DAY) restoreViewBounds(dayKey);
@@ -1069,7 +1069,8 @@ function activateScheduleRow(srEl, opts = {}) {
   if (!payload) return;
   const places =
     extraPlaces && extraPlaces.length ? [...new Set([...payload.places, ...extraPlaces])] : payload.places;
-  if (pin && !places.length && (!S.DAY || payload.dayKey !== S.DAY)) return;
+  const hasDayData = Boolean(payload.dayKey && D.DAYPLAN && D.DAYPLAN[payload.dayKey]);
+  if (pin && !places.length && (!hasDayData || (!payload.legText && !payload.legTi))) return;
   if (_schActiveEl && _schActiveEl !== srEl) _schActiveEl.classList.remove('sr-act');
   _schActiveEl = srEl;
   srEl.classList.add('sr-act');
@@ -5347,7 +5348,7 @@ export function initSheetEvents() {
           }
         } else {
           const payload = extractScheduleRowPayload(srEl);
-          const hasDayRoute = Boolean(S.DAY && payload && payload.dayKey === S.DAY);
+          const hasDayRoute = Boolean(payload && payload.dayKey && D.DAYPLAN && D.DAYPLAN[payload.dayKey]);
           if (!payload || (!payload.places.length && (!hasDayRoute || (!payload.legText && !payload.legTi)))) return;
           const highlighted = highlightScheduleTargets(payload.dayKey, {
             places: payload.places,

@@ -109,6 +109,8 @@ let _dimMode = 'none';
 let _routePills = [];
 let _revealCleanup = null;
 let _schState = null;
+let _schPreviewDay = null;
+let _schBaseSavedView = null;
 let _rangeMkState = null;
 const _viewBoundsByKey = new Map();
 
@@ -1496,8 +1498,24 @@ export function hasActiveScheduleHighlight() {
 export function clearScheduleHighlight(opts = {}) {
   const silent = !!(opts && opts.silent);
   const reason = (opts && opts.reason) || 'clear';
+  const keepPreview = !!(opts && opts.keepPreview);
+  const restoreBaseView = opts && opts.restoreBaseView !== undefined ? !!opts.restoreBaseView : true;
   if (!_schState) {
     stopRouteWave();
+    if (!keepPreview && _schPreviewDay && !S.DAY) {
+      const savedBase = _schBaseSavedView;
+      _schPreviewDay = null;
+      _schBaseSavedView = null;
+      render(false, { fromPreviewRestore: true });
+      if (restoreBaseView && savedBase && S.map) {
+        const curC = S.map.getCenter();
+        const curZ = S.map.getZoom();
+        const moved =
+          hv([curC.lat, curC.lng], [savedBase.center.lat, savedBase.center.lng]) > 0.01 ||
+          Math.abs(curZ - savedBase.zoom) > 0.05;
+        if (moved) glideMap(S.map, { ll: savedBase.center, z: savedBase.zoom }, { anim: !RM() });
+      }
+    }
     return;
   }
   const st = _schState;
@@ -1527,10 +1545,37 @@ export function clearScheduleHighlight(opts = {}) {
   } else if (st.pillsStrictHidden) {
     setForcedRoutePills(null, null, null);
   }
-  schedDeclutter(0);
+  if (!keepPreview && _schPreviewDay && !S.DAY) {
+    const savedBase = _schBaseSavedView;
+    _schPreviewDay = null;
+    _schBaseSavedView = null;
+    render(false, { fromPreviewRestore: true });
+    if (restoreBaseView && savedBase && S.map) {
+      const curC = S.map.getCenter();
+      const curZ = S.map.getZoom();
+      const moved =
+        hv([curC.lat, curC.lng], [savedBase.center.lat, savedBase.center.lng]) > 0.01 ||
+        Math.abs(curZ - savedBase.zoom) > 0.05;
+      if (moved) glideMap(S.map, { ll: savedBase.center, z: savedBase.zoom }, { anim: !RM() });
+    }
+  } else {
+    schedDeclutter(0);
+  }
   if (!silent) {
     window.dispatchEvent(new CustomEvent('eurotour:schedule-cleared', { detail: { reason, key: st.key } }));
   }
+}
+
+function ensureSchedulePreviewDay(dayKey) {
+  if (!dayKey || !S.map || !D.DAYPLAN || !D.DAYPLAN[dayKey]) return false;
+  if (_activeRouteCtx && _activeRouteCtx.key === dayKey) return true;
+  if (!S.DAY && !_schBaseSavedView) {
+    try {
+      _schBaseSavedView = { center: S.map.getCenter(), zoom: S.map.getZoom() };
+    } catch (e) {}
+  }
+  renderDay(false, { dayKey });
+  return Boolean(_activeRouteCtx && _activeRouteCtx.key === dayKey);
 }
 
 export function highlightScheduleTargets(dayKey, opts = {}) {
@@ -1570,6 +1615,12 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
 
   // Finish any in-flight route entry animation so all markers are revealed before emphasis
   finishRouteAnim();
+
+  // When Base Schedule (S.DAY === null) highlights/clicks a row or walk pill of `dayKey`,
+  // seamlessly render that day's route & markers so segments, transfers, and waves work identically to Day view
+  if (dayKey && D.DAYPLAN && D.DAYPLAN[dayKey] && (!_activeRouteCtx || _activeRouteCtx.key !== dayKey)) {
+    ensureSchedulePreviewDay(dayKey);
+  }
 
   const allMarkers = [];
   const collect = grp => {
@@ -3339,7 +3390,8 @@ export function flyTrip(bb, mz, anim = true) {
 export function vpItemsForView() {
   const VP = D.VIEWPOINTS;
   if (!VP) return [];
-  if (S.DAY) return (VP[S.DAY] || []).map(v => ({ v, d: S.DAY, ids: [v.id] }));
+  const vpDay = S.DAY || _schPreviewDay;
+  if (vpDay) return (VP[vpDay] || []).map(v => ({ v, d: vpDay, ids: [v.id] }));
   if (S.cur > 0 && S.LEG) {
     const b = D.B[S.cur - 1];
     const dk = b && b.days[0] && b.days[0].d;
@@ -3370,13 +3422,14 @@ export function renderViewpoints() {
   S.lyrView.clearLayers();
   if (!S.VP_ON) return;
   if (!S.map.hasLayer(S.lyrView)) S.lyrView.addTo(S.map);
-  const isMini = !S.DAY && S.cur === 0;
+  const vpDay = S.DAY || _schPreviewDay;
+  const isMini = !vpDay && S.cur === 0;
   const filterCtry = isMini && !isSingleBase() && S.OV_CTRY ? S.OV_CTRY : null;
   vpItemsForView().forEach(({ v, d, ids }) => {
     const cc =
       v.cc ||
-      (S.DAY
-        ? ctB(D.DAYPLAN[S.DAY].b)
+      (vpDay
+        ? ctB(D.DAYPLAN[vpDay].b)
         : S.cur > 0
           ? ctB(Math.min(S.cur - 1, Math.max(0, D.B.length - 1)))
           : d && D.DAYPLAN && D.DAYPLAN[d]
@@ -3585,11 +3638,19 @@ function addStyledSeg(sg, fallbackCc, { lyrRoute, rOpt, on, hi, past, cls = '', 
 }
 
 // Overview / Base / Leg map renderer
-export function render(anim = true) {
+export function render(anim = true, opts = null) {
   if (S.DAY) return renderDay(anim);
+  const fromPreviewRestore = Boolean(opts && opts.fromPreviewRestore);
+  if (!anim && !fromPreviewRestore && _schPreviewDay) {
+    return renderDay(false, { dayKey: _schPreviewDay, keepPrevSch: true });
+  }
+  if (!fromPreviewRestore) {
+    _schPreviewDay = null;
+    _schBaseSavedView = null;
+  }
   const prevHl = !anim ? _hlState : null;
   const prevScrub = !anim ? _scrubState : null;
-  clearScheduleHighlight({ reason: 'render' });
+  clearScheduleHighlight({ silent: fromPreviewRestore, reason: 'render', keepPreview: true });
   stopRouteWave();
   clearProgressiveReveal();
   clearRouteScrubCanvas();
@@ -4587,11 +4648,18 @@ function formatWalkPillLabel(w, wi, dayKey, segsLen) {
 }
 
 // Single-day map renderer (all steady-state routes on L.Canvas + continuous base-to-base Canvas animation)
-export function renderDay(anim = true) {
-  const prevHl = !anim ? _hlState : null;
-  const prevScrub = !anim ? _scrubState : null;
-  const prevSch = !anim && _schState && _schState.key === S.DAY ? _schState.lastReq : null;
-  clearScheduleHighlight({ silent: !!prevSch, reason: 'render' });
+export function renderDay(anim = true, opts = null) {
+  const overrideDayKey = opts && typeof opts === 'object' ? opts.dayKey || null : null;
+  const keepPrevSch = Boolean(opts && typeof opts === 'object' && opts.keepPrevSch);
+  const dayKey = overrideDayKey || S.DAY;
+  const isPreview = Boolean(overrideDayKey && overrideDayKey !== S.DAY);
+  if (isPreview) anim = false;
+  const prevHl = !anim && !isPreview ? _hlState : null;
+  const prevScrub = !anim && !isPreview ? _scrubState : null;
+  const prevSch = !anim && (!isPreview || keepPrevSch) && _schState && _schState.key === dayKey ? _schState.lastReq : null;
+  clearScheduleHighlight({ silent: !!prevSch || isPreview, reason: 'render', keepPreview: true });
+  _schPreviewDay = isPreview ? dayKey : null;
+  if (!isPreview) _schBaseSavedView = null;
   stopRouteWave();
   clearProgressiveReveal();
   clearRouteScrubCanvas();
@@ -4599,7 +4667,6 @@ export function renderDay(anim = true) {
   clearRouteHighlightState();
   cancelRouteAnim();
   const { lyrRoute, lyrSights, lyrBases, rdStatic } = S;
-  const dayKey = S.DAY;
   const dp = D.DAYPLAN[dayKey];
   if (!dp) return;
   const baseCc = ctB(dp.b);
