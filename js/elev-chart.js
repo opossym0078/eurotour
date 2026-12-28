@@ -15,7 +15,7 @@ import { onRouteAnimProgress, getRouteAnimState, drawModeBadge } from './route-a
 const MIN_Y_SPAN = 40;
 const MIN_SEG_SPAN = 0.065;
 const MORPH_MS = 340;
-const HEAD_FADE_MS = 180;
+const HEAD_FADE_MS = 240;
 const TAP_SLOP_PX = 8;
 const BADGE_R = 9;
 const PAD_X = 12;
@@ -505,6 +505,40 @@ function normalizeElevData(key, walk) {
   const peakSeg = rawSegs[peakSegIdx];
   const peakU = lerp(peakSeg.x0, peakSeg.x1, peakLocalFrac);
 
+  const startH = rawSegs[0].h[0];
+  let initDir = 0;
+  if (dayMax - dayMin >= 4) {
+    const firstSeg = rawSegs[0];
+    const winCap = Math.min(0.1, firstSeg.x1);
+    let earlyMin = startH;
+    let earlyMax = startH;
+    const fh = firstSeg.h;
+    const fm = fh.length;
+    for (let j = 0; j < fm; j++) {
+      const u = lerp(firstSeg.x0, firstSeg.x1, fm > 1 ? j / (fm - 1) : 0);
+      if (u > winCap + 1e-6) break;
+      const v = fh[j];
+      if (v < earlyMin) earlyMin = v;
+      if (v > earlyMax) earlyMax = v;
+    }
+    const drop = startH - earlyMin;
+    const rise = earlyMax - startH;
+    if (Math.max(drop, rise) >= 1) {
+      initDir = drop > rise ? -1 : 1;
+    } else {
+      for (let i = 0; i < rawSegs.length && !initDir; i++) {
+        const h = rawSegs[i].h;
+        for (let j = 0; j < h.length; j++) {
+          const v = h[j];
+          if (Math.abs(v - startH) >= 1) {
+            initDir = v < startH ? -1 : 1;
+            break;
+          }
+        }
+      }
+    }
+  }
+
   return {
     empty: false,
     key,
@@ -517,7 +551,9 @@ function normalizeElevData(key, walk) {
     dayYDomain: computeYDomain(dayMin, dayMax),
     peakSegIdx,
     peakU,
-    peakH: dayMax
+    peakH: dayMax,
+    startH,
+    initDir
   };
 }
 
@@ -749,6 +785,8 @@ class ElevChart {
     this.headFadeRaf = 0;
     this.headFadeStart = 0;
     this.lastStepSpans = null;
+    this.animY = null;
+    this.animYEndFrom = null;
 
     // Interactive scrub & zoom morph state
     this.hoverX = null;
@@ -906,27 +944,144 @@ class ElevChart {
     }
   }
 
+  prefixElevRange(u) {
+    const segs = this.data.segs;
+    let lo = this.data.startH;
+    let hi = this.data.startH;
+    const uu = clamp(u, 0, 1);
+    if (uu <= 0 || !segs.length) return { lo, hi };
+    for (let i = 0; i < segs.length; i++) {
+      const seg = segs[i];
+      if (seg.x1 <= uu + 1e-6) {
+        if (seg.minH < lo) lo = seg.minH;
+        if (seg.maxH > hi) hi = seg.maxH;
+      } else {
+        if (uu > seg.x0) {
+          const h = seg.h;
+          const lf = clamp((uu - seg.x0) / Math.max(1e-6, seg.x1 - seg.x0), 0, 1);
+          const pos = lf * (h.length - 1);
+          const i0 = Math.floor(pos);
+          const i1 = Math.min(h.length - 1, i0 + 1);
+          for (let j = 0; j <= i0; j++) {
+            const v = h[j];
+            if (v < lo) lo = v;
+            if (v > hi) hi = v;
+          }
+          const tipH = h[i0] + (h[i1] - h[i0]) * (pos - i0);
+          if (tipH < lo) lo = tipH;
+          if (tipH > hi) hi = tipH;
+        }
+        break;
+      }
+    }
+    return { lo, hi };
+  }
+
+  computeRevealTargetY(u) {
+    const [finalLo, finalHi] = this.data.dayYDomain;
+    const daySpan = this.data.dayMax - this.data.dayMin;
+    if (RM() || daySpan < 4 || !this.data.initDir) {
+      return {
+        lo: finalLo,
+        hi: finalHi,
+        peak: this.data.dayMax,
+        seenMin: this.data.dayMin,
+        seenMax: this.data.dayMax
+      };
+    }
+    const { lo: seenMin, hi: seenMax } = this.prefixElevRange(u);
+    const seenSpan = seenMax - seenMin;
+    const seedSpan = clamp(daySpan * 0.045, 10, MIN_Y_SPAN);
+    let effMin;
+    let effMax;
+    if (seenSpan < seedSpan) {
+      if (this.data.initDir < 0) {
+        effMax = seenMax;
+        effMin = seenMax - seedSpan;
+      } else {
+        effMin = seenMin;
+        effMax = seenMin + seedSpan;
+      }
+    } else {
+      effMin = seenMin;
+      effMax = seenMax;
+    }
+    const effSpan = Math.max(1e-4, effMax - effMin);
+    let lo = effMin - effSpan * 0.08;
+    let hi = effMax + effSpan * 0.14;
+    let peak = effMax;
+    if (daySpan < MIN_Y_SPAN) {
+      const b = clamp((u - 0.55) / 0.45, 0, 1);
+      const sb = b * b * (3 - 2 * b);
+      lo = lerp(lo, finalLo, sb);
+      hi = lerp(hi, finalHi, sb);
+      peak = lerp(peak, this.data.dayMax, sb);
+    }
+    return { lo, hi, peak, seenMin, seenMax };
+  }
+
+  initAnimY(u) {
+    if (RM() || this.data.empty || this.data.dayMax - this.data.dayMin < 4 || !this.data.initDir) {
+      this.animY = null;
+      this.animYEndFrom = null;
+      return;
+    }
+    const t = this.computeRevealTargetY(u);
+    this.animY = { lo: t.lo, hi: t.hi, peak: t.peak, ts: performance.now() };
+    this.animYEndFrom = null;
+  }
+
+  stepAnimY(u) {
+    if (RM() || this.data.empty || this.data.dayMax - this.data.dayMin < 4 || !this.data.initDir) {
+      this.animY = null;
+      this.animYEndFrom = null;
+      return;
+    }
+    if (!this.animY) {
+      this.initAnimY(u);
+      return;
+    }
+    const t = this.computeRevealTargetY(u);
+    const now = performance.now();
+    const dt = clamp(now - this.animY.ts, 1, 50);
+    const k = 1 - Math.exp(-dt / 72);
+    let lo = lerp(this.animY.lo, t.lo, k);
+    let hi = lerp(this.animY.hi, t.hi, k);
+    let peak = lerp(this.animY.peak, t.peak, k);
+    const span = Math.max(1e-4, hi - lo);
+    if (t.seenMin < lo + span * 0.02) lo = Math.min(lo, t.seenMin - span * 0.04);
+    if (t.seenMax > hi - span * 0.04) hi = Math.max(hi, t.seenMax + span * 0.06);
+    if (t.seenMax > peak) peak = Math.max(peak, t.seenMax);
+    this.animY = { lo, hi, peak, ts: now };
+  }
+
   syncInitialAnimState() {
     const st = getRouteAnimState();
     if (!st || st.key !== this.key || !this.isMapActive()) {
       this.animActive = false;
       this.revealX = 1;
       this.headFade = 0;
+      this.animY = null;
+      this.animYEndFrom = null;
       return;
     }
     if (st.phase === 'prepare') {
       this.animActive = true;
       this.revealX = 0;
       this.headFade = 1;
+      this.initAnimY(0);
     } else if (st.phase === 'start' || st.phase === 'frame') {
       this.animActive = true;
       this.lastStepSpans = st.stepSpans || null;
       this.revealX = this.computeAnimRevealX(st);
       this.headFade = 1;
+      this.initAnimY(this.revealX);
     } else {
       this.animActive = false;
       this.revealX = 1;
       this.headFade = 0;
+      this.animY = null;
+      this.animYEndFrom = null;
     }
   }
 
@@ -945,6 +1100,7 @@ class ElevChart {
       this.revealX = 0;
       this.headFade = 1;
       this.lastStepSpans = null;
+      this.initAnimY(0);
       this.drawNow();
       return;
     }
@@ -955,6 +1111,7 @@ class ElevChart {
       this.lastStepSpans = st.stepSpans && st.stepSpans.length ? st.stepSpans : null;
       this.revealX = this.computeAnimRevealX(st);
       this.headFade = 1;
+      this.initAnimY(this.revealX);
       this.drawNow();
       return;
     }
@@ -967,6 +1124,7 @@ class ElevChart {
       const nx = this.computeAnimRevealX(st);
       this.revealX = Math.max(this.revealX, nx);
       this.headFade = 1;
+      this.stepAnimY(this.revealX);
       this.drawNow();
       return;
     }
@@ -976,10 +1134,16 @@ class ElevChart {
       this.animActive = false;
       this.revealX = 1;
       if (wasAnim && !RM() && this.hoverX === null && this.zoomSegIdx < 0 && !this.customSeg) {
-        this.startHeadFade();
+        if (this.animY) this.stepAnimY(1);
+        const settleFrom = this.animY
+          ? { lo: this.animY.lo, hi: this.animY.hi, peak: this.animY.peak }
+          : null;
+        this.startHeadFade(settleFrom);
       } else {
         this.cancelFade();
         this.headFade = 0;
+        this.animY = null;
+        this.animYEndFrom = null;
         this.scheduleDraw();
       }
       return;
@@ -990,6 +1154,8 @@ class ElevChart {
       this.animActive = false;
       this.revealX = 1;
       this.headFade = 0;
+      this.animY = null;
+      this.animYEndFrom = null;
       this.scheduleDraw();
     }
   }
@@ -1057,10 +1223,12 @@ class ElevChart {
       cancelAnimationFrame(this.headFadeRaf);
       this.headFadeRaf = 0;
     }
+    this.animYEndFrom = null;
   }
 
-  startHeadFade() {
+  startHeadFade(settleFrom = this.animYEndFrom) {
     this.cancelFade();
+    this.animYEndFrom = settleFrom || null;
     this.headFade = 1;
     this.headFadeStart = 0;
     const tick = now => {
@@ -1069,6 +1237,22 @@ class ElevChart {
       if (!this.headFadeStart) this.headFadeStart = now;
       const t = clamp((now - this.headFadeStart) / HEAD_FADE_MS, 0, 1);
       this.headFade = 1 - t;
+      if (this.animYEndFrom) {
+        if (t < 1) {
+          const e = easeMorph(t);
+          this.animY = {
+            lo: lerp(this.animYEndFrom.lo, this.data.dayYDomain[0], e),
+            hi: lerp(this.animYEndFrom.hi, this.data.dayYDomain[1], e),
+            peak: lerp(this.animYEndFrom.peak, this.data.dayMax, e),
+            ts: now
+          };
+        } else {
+          this.animY = null;
+          this.animYEndFrom = null;
+        }
+      } else if (t >= 1) {
+        this.animY = null;
+      }
       this.drawNow();
       if (t < 1) {
         this.headFadeRaf = requestAnimationFrame(tick);
@@ -1110,6 +1294,15 @@ class ElevChart {
         w: Math.max(1e-4, base.x1 - base.x0),
         yMin: base.yMin,
         yMax: base.yMax
+      };
+    }
+    if (this.animY && this.morphP === 0 && this.zoomSegIdx < 0 && !this.customSeg && this.hoverX === null) {
+      return {
+        x0: 0,
+        x1: 1,
+        w: 1,
+        yMin: this.animY.lo,
+        yMax: this.animY.hi
       };
     }
     return {
@@ -1187,11 +1380,13 @@ class ElevChart {
     const frac = clamp((clientX - rect.left - PAD_X) / plotW, 0, 1);
 
     // Interrupt playback reveal cleanly if user hovers mid-animation
-    if (this.animActive || this.revealX < 1) {
+    if (this.animActive || this.revealX < 1 || this.headFade > 0 || this.animY || this.animYEndFrom) {
       this.cancelFade();
       this.animActive = false;
       this.revealX = 1;
       this.headFade = 0;
+      this.animY = null;
+      this.animYEndFrom = null;
     }
 
     this.hoverX = frac;
@@ -1259,6 +1454,8 @@ class ElevChart {
     this.animActive = false;
     this.revealX = 1;
     this.headFade = 0;
+    this.animY = null;
+    this.animYEndFrom = null;
 
     this.customSeg = seg;
     this.zoomSegIdx = -1;
@@ -1308,6 +1505,8 @@ class ElevChart {
     this.animActive = false;
     this.revealX = 1;
     this.headFade = 0;
+    this.animY = null;
+    this.animYEndFrom = null;
 
     this.zoomSegIdx = segIdx;
     this.morphSegIdx = segIdx;
@@ -1753,6 +1952,8 @@ class ElevChart {
       visMaxElev = lerp(this.data.dayMax, morphSeg.maxH, this.morphP);
     } else if (isZoomed && segs[this.zoomSegIdx]) {
       visMaxElev = segs[this.zoomSegIdx].maxH;
+    } else if (this.animY && !isZooming && !isZoomed && this.hoverX === null) {
+      visMaxElev = this.animY.peak;
     }
     const yPeak = clamp(toY(visMaxElev), PAD_TOP, baseY - 2);
 
@@ -2047,6 +2248,8 @@ class ElevChart {
     this.ac.abort();
     this.cancelFade();
     this.cancelMorph();
+    this.animY = null;
+    this.animYEndFrom = null;
     if (this.drawRaf) {
       cancelAnimationFrame(this.drawRaf);
       this.drawRaf = 0;
@@ -2241,6 +2444,8 @@ export function syncElevActiveView(activeKey = null) {
       ch.animActive = false;
       ch.revealX = 1;
       ch.headFade = 0;
+      ch.animY = null;
+      ch.animYEndFrom = null;
       ch.scheduleDraw();
     }
   }
