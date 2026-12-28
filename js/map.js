@@ -6093,6 +6093,7 @@ export function placePop() {
   const x = Math.max(minLeft, Math.min(maxLeft, rawX));
   const y = Math.min(maxTop, Math.max(minTop, rawY));
   setDesktopPopPos(pop, x, y);
+  if (_bkPopOpen && _bkPopFromPop) repositionBookingPopover();
 }
 
 export function schedPlacePop() {
@@ -7197,6 +7198,27 @@ function parseBookingPopoverData(placeName) {
   cleanNoteSegments(rawD).forEach(pushNote);
   cleanNoteSegments(rawN).forEach(pushNote);
 
+  if (vaultItem && vaultItem.warn && noteList.length) {
+    const normWords = s =>
+      String(s || '')
+        .toLowerCase()
+        .replace(/ё/g, 'е')
+        .match(/[a-zа-я0-9]{4,}/g) || [];
+    const warnWords = new Set(normWords(vaultItem.warn));
+    if (warnWords.size >= 3) {
+      for (let i = noteList.length - 1; i >= 0; i--) {
+        const ws = normWords(noteList[i]);
+        if (ws.length >= 3) {
+          let hit = 0;
+          for (const w of ws) {
+            if (warnWords.has(w)) hit++;
+          }
+          if (hit / ws.length >= 0.6) noteList.splice(i, 1);
+        }
+      }
+    }
+  }
+
   return {
     placeName,
     displayName: nm(placeName),
@@ -7223,45 +7245,128 @@ function positionBookingPopover(backdropEl, cardEl, triggerEl) {
     backdropEl.classList.remove('is-desk');
     cardEl.style.left = '';
     cardEl.style.top = '';
+    cardEl.style.maxWidth = '';
     cardEl.style.transformOrigin = '';
     return;
   }
   backdropEl.classList.add('is-desk');
   const margin = 12;
+  const gap = 10;
+  const minFitW = 268;
   const vw = innerWidth;
   const vh = innerHeight;
-  const cw = cardEl.offsetWidth || 332;
-  const ch = cardEl.offsetHeight || 240;
+
+  cardEl.style.maxWidth = '';
+  let cw = cardEl.offsetWidth || 332;
+  let ch = cardEl.offsetHeight || 240;
 
   let x = Math.round((vw - cw) / 2);
   let y = Math.round((vh - ch) / 2);
+  let origX = '50%';
   let origY = 'top';
 
-  if (triggerEl && typeof triggerEl.getBoundingClientRect === 'function') {
+  const popHost = triggerEl && triggerEl.closest ? triggerEl.closest('#pop') : null;
+  const sheetHost = !popHost && triggerEl && triggerEl.closest ? triggerEl.closest('#sheet') : null;
+
+  if (popHost) {
+    // Desktop map place card (#pop): dock cleanly BESIDE #pop so both stay fully visible!
+    const hr = popHost.getBoundingClientRect();
+    if (hr.width > 0 && hr.height > 0) {
+      const sideMinLeft = desktopPopMinLeft();
+      const rightAvail = vw - margin - (hr.right + gap);
+      const leftAvailClear = hr.left - gap - sideMinLeft;
+      const leftAvailVp = hr.left - gap - margin;
+
+      if (rightAvail >= cw) {
+        x = hr.right + gap;
+        origX = '0%';
+      } else if (leftAvailClear >= cw) {
+        x = hr.left - gap - cw;
+        origX = '100%';
+      } else if (leftAvailVp >= cw) {
+        x = hr.left - gap - cw;
+        origX = '100%';
+      } else if (Math.max(rightAvail, leftAvailVp) >= minFitW) {
+        const goRight = rightAvail >= leftAvailVp;
+        const avail = Math.floor(goRight ? rightAvail : leftAvailVp);
+        cardEl.style.maxWidth = `${avail}px`;
+        cw = cardEl.offsetWidth || avail;
+        ch = cardEl.offsetHeight || ch;
+        x = goRight ? hr.right + gap : hr.left - gap - cw;
+        origX = goRight ? '0%' : '100%';
+      } else {
+        x = Math.max(margin, Math.min(vw - cw - margin, hr.left));
+      }
+
+      y = Math.max(margin, Math.min(vh - ch - margin, hr.top));
+      const relY = ch > 0 ? Math.max(8, Math.min(92, Math.round(((hr.top + 36 - y) / ch) * 100))) : 16;
+      origY = `${relY}%`;
+    }
+  } else if (sheetHost) {
+    // Desktop Places list (#sheet): dock cleanly to the RIGHT of #sheet beside the clicked card!
+    const sr = sheetHost.getBoundingClientRect();
+    const plCard = triggerEl.closest('.pl') || triggerEl;
+    const ar = plCard.getBoundingClientRect();
+    if (sr.width > 0 && sr.height > 0) {
+      const rightAvail = vw - margin - (sr.right + gap);
+      if (rightAvail >= cw) {
+        x = sr.right + gap;
+        origX = '0%';
+      } else if (rightAvail >= minFitW) {
+        const avail = Math.floor(rightAvail);
+        cardEl.style.maxWidth = `${avail}px`;
+        cw = cardEl.offsetWidth || avail;
+        ch = cardEl.offsetHeight || ch;
+        x = sr.right + gap;
+        origX = '0%';
+      } else {
+        x = Math.max(margin, Math.min(vw - cw - margin, ar.left));
+      }
+      const anchorTop = ar.height > 0 ? ar.top : sr.top;
+      y = Math.max(margin, Math.min(vh - ch - margin, anchorTop));
+      const relY = ch > 0 ? Math.max(8, Math.min(92, Math.round(((anchorTop + 24 - y) / ch) * 100))) : 16;
+      origY = `${relY}%`;
+    }
+  } else if (triggerEl && typeof triggerEl.getBoundingClientRect === 'function') {
     const tr = triggerEl.getBoundingClientRect();
     if (tr.width > 0 && tr.height > 0) {
-      x = tr.left;
-      if (x + cw > vw - margin) x = tr.right - cw;
-      x = Math.max(margin, Math.min(vw - cw - margin, x));
-
-      const belowY = tr.bottom + 8;
-      const aboveY = tr.top - ch - 8;
-      if (belowY + ch <= vh - margin) {
-        y = belowY;
-        origY = 'top';
-      } else if (aboveY >= margin) {
-        y = aboveY;
-        origY = 'bottom';
+      const rightAvail = vw - margin - (tr.right + gap);
+      if (rightAvail >= cw) {
+        x = tr.right + gap;
+        origX = '0%';
+        y = Math.max(margin, Math.min(vh - ch - margin, tr.top));
+        origY = '16%';
       } else {
-        y = Math.max(margin, Math.min(vh - ch - margin, belowY));
-        origY = 'top';
+        x = Math.max(margin, Math.min(vw - cw - margin, tr.left));
+        const belowY = tr.bottom + 8;
+        const aboveY = tr.top - ch - 8;
+        if (belowY + ch <= vh - margin) {
+          y = belowY;
+          origY = 'top';
+        } else if (aboveY >= margin) {
+          y = aboveY;
+          origY = 'bottom';
+        } else {
+          y = Math.max(margin, Math.min(vh - ch - margin, belowY));
+          origY = 'top';
+        }
       }
     }
   }
 
   cardEl.style.left = `${Math.round(x)}px`;
   cardEl.style.top = `${Math.round(y)}px`;
-  cardEl.style.transformOrigin = `50% ${origY}`;
+  cardEl.style.transformOrigin = `${origX} ${origY}`;
+}
+
+export function repositionBookingPopover() {
+  if (!_bkPopOpen) return;
+  const el = $('#bkPop');
+  if (!el) return;
+  const cardEl = el.querySelector('.bkp-card');
+  if (!cardEl) return;
+  const trig = _bkPopTrigger && _bkPopTrigger.isConnected ? _bkPopTrigger : null;
+  positionBookingPopover(el, cardEl, trig);
 }
 
 function ensureBkPopEl() {

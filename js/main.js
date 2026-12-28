@@ -43,6 +43,7 @@ import {
   closePop,
   closeBookingPopover,
   refreshBookingPopoverIfOpen,
+  repositionBookingPopover,
   refreshPopMetrics,
   placePop
 } from './map.js';
@@ -771,6 +772,7 @@ function initResizeSync() {
         }
       }
       S.actions.syncCardStack && S.actions.syncCardStack();
+      repositionBookingPopover();
     }, 150);
   };
 
