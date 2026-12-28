@@ -190,6 +190,8 @@ export function lsSet(key, val) {
 let _toastTimer = null;
 const TOAST_IC_UPD =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>';
+const TOAST_IC_UNDO =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>';
 const TOAST_IC_DL =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>';
 const TOAST_IC_X =
@@ -209,7 +211,11 @@ export function showToast(msg, duration = 3800, onClick = null, actionLabel = ''
   clearTimeout(_toastTimer);
   if (onClick) {
     const lbl = actionLabel || 'Обновить';
-    const ic = /скачат|apk/i.test(`${lbl} ${msg}`) ? TOAST_IC_DL : TOAST_IC_UPD;
+    const ic = /отмен/i.test(lbl)
+      ? TOAST_IC_UNDO
+      : /скачат|apk/i.test(`${lbl} ${msg}`)
+        ? TOAST_IC_DL
+        : TOAST_IC_UPD;
     el.classList.add('act');
     el.innerHTML = `<span class="gt-ic" aria-hidden="true">${ic}</span><span class="gt-t">${escH(msg)}</span><span class="gt-cta">${escH(lbl)}</span><button class="gt-x" type="button" aria-label="Закрыть">${TOAST_IC_X}</button>`;
     const xBtn = el.querySelector('.gt-x');

@@ -4214,6 +4214,9 @@ html[data-theme=dark] .ck-sync-error {
 .bk-tbl > .ckr:first-child {
   border-top: 0;
 }
+.ckr.bk-ckr {
+  cursor: default;
+}
 .ckr.bk-ckr.has-dt {
   grid-template-columns: 20px 38px minmax(0, 1fr);
   column-gap: 8px;
@@ -4250,6 +4253,43 @@ html[data-theme=dark] .ck-sync-error {
 }
 html[data-theme=dark] .ckr:hover {
   background: rgba(255, 255, 255, .045);
+}
+.ckr.bk-ckr:hover,
+html[data-theme=dark] .ckr.bk-ckr:hover {
+  background: transparent;
+}
+.ckb-btn {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  margin-top: 1px;
+  -webkit-tap-highlight-color: transparent;
+}
+.ckb-btn::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.ckb-btn > .ckb {
+  margin-top: 0;
+  transition: background-color .15s ease, border-color .15s ease, transform .12s cubic-bezier(.2, 0, 0, 1);
+}
+.ckr.bk-ckr:not(.ck-dn) .ckb-btn:hover .ckb {
+  background: var(--lg-tint);
+}
+.ckb-btn:active .ckb {
+  transform: scale(.92);
+}
+.ckb-btn:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 .ckr.ck-out {
   opacity: 0;
@@ -4806,7 +4846,7 @@ html[data-theme=dark] #schBack .schb-x:hover {
   .sd-dtab.is-new,
   .sd-dtab.is-new-dock,
   .sbody > .an { animation: none; }
-  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .dtc, .act-dk, .elv-back, .elv-modes, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .shd .num.num-stay, .tabs-ind, .pl-flt-ind, .pl-fchip, .pl, .pl-dk, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-leg-sub, .sr-cpill, .sr-cpill svg, .sr-t .pc, .chk[data-sp], #schBack .schb-go, #schBack .schb-x, .ck-sync, .ck-pbar > i, .ckr, .ckr.ck-out, .ckr.ck-collapse, .bk-card.bk-card-out, .bk-card.bk-card-collapse, .ckb, .ckb svg, .ckt, .ck-acc-btn, .ck-acc-btn .ck-chv, .ck-acc-body, .sd-ext-dock-in, .sd-dtab { transition: none; }
+  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .dtc, .act-dk, .elv-back, .elv-modes, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .shd .num.num-stay, .tabs-ind, .pl-flt-ind, .pl-fchip, .pl, .pl-dk, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-leg-sub, .sr-cpill, .sr-cpill svg, .sr-t .pc, .chk[data-sp], #schBack .schb-go, #schBack .schb-x, .ck-sync, .ck-pbar > i, .ckr, .ckr.ck-out, .ckr.ck-collapse, .bk-card.bk-card-out, .bk-card.bk-card-collapse, .ckb-btn, .ckb-btn > .ckb, .ckb, .ckb svg, .ckt, .ck-acc-btn, .ck-acc-btn .ck-chv, .ck-acc-body, .sd-ext-dock-in, .sd-dtab { transition: none; }
 }
 
 @media (prefers-reduced-transparency: reduce) {

@@ -115,6 +115,7 @@ let _plFilterCtx = '';
 let _lastWalletPublicBk = '';
 let _ckDoneOpen = false;
 const _ckAnimTimers = new Set();
+const _ckItemTimers = new Map();
 const _ckPending = new Set();
 let _sheetFoldAnim = null;
 let _sheetFoldPillTimer = null;
@@ -163,6 +164,7 @@ let _schActiveEl = null;
 let _schPinnedEl = null;
 let _schPinFromPop = false;
 let _schJustUnpinnedEl = null;
+let _schUserCleared = false;
 let _schRaf = 0;
 let _mobileSchReturn = null;
 let _schEventsBound = false;
@@ -862,6 +864,8 @@ function onSheetOpenLanded(seq, tripSeq, sheet) {
       const sbdEl = $('#sbody');
       if (_schPinnedEl && sbdEl && sbdEl.contains(_schPinnedEl)) {
         _schRows = [...sbdEl.querySelectorAll('.sd[data-d] .sr.sr-i, .sd[data-d] .sr-conn.sr-i')];
+      } else if (_schUserCleared) {
+        _schRows = sbdEl ? [...sbdEl.querySelectorAll('.sd[data-d] .sr.sr-i, .sd[data-d] .sr-conn.sr-i')] : [];
       } else {
         initScheduleSyncForBody(sbdEl);
       }
@@ -1018,19 +1022,158 @@ function cancelSheetFoldAnim() {
   }
 }
 
-function schedCkTimer(fn, ms) {
+function schedCkTimer(fn, ms, itemKey = null) {
   const id = setTimeout(() => {
     _ckAnimTimers.delete(id);
+    if (itemKey != null) {
+      const set = _ckItemTimers.get(itemKey);
+      if (set) {
+        set.delete(id);
+        if (!set.size) _ckItemTimers.delete(itemKey);
+      }
+    }
     fn();
   }, ms);
   _ckAnimTimers.add(id);
+  if (itemKey != null) {
+    let set = _ckItemTimers.get(itemKey);
+    if (!set) {
+      set = new Set();
+      _ckItemTimers.set(itemKey, set);
+    }
+    set.add(id);
+  }
   return id;
+}
+
+function cancelCkItemTimers(itemKey) {
+  if (itemKey == null) return;
+  const set = _ckItemTimers.get(itemKey);
+  if (set) {
+    for (const tid of set) {
+      clearTimeout(tid);
+      _ckAnimTimers.delete(tid);
+    }
+    _ckItemTimers.delete(itemKey);
+  }
+  _ckPending.delete(itemKey);
 }
 
 function cancelChecklistAnims() {
   for (const id of _ckAnimTimers) clearTimeout(id);
   _ckAnimTimers.clear();
+  _ckItemTimers.clear();
   _ckPending.clear();
+}
+
+function shortChkToastLabel(rawText) {
+  let s = String(rawText || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/^[\s⏳✅✓🔴🟠🟡🟢⚠️•·–—-]+/, '')
+    .replace(/^(?:запрос\s+отправлен|оплачено)\s*:\s*/i, '')
+    .replace(/\s*\([^)]*\)/g, '')
+    .replace(/\bhttps?:\/\/\S+/gi, '')
+    .replace(/\s+[·—–]\s+.*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const colonIdx = s.indexOf(':');
+  if (colonIdx >= 12) s = s.slice(0, colonIdx).trim();
+  if (!s) return 'Пункт';
+  s = s[0].toUpperCase() + s.slice(1);
+  if (s.length > 32) {
+    const cut = s.slice(0, 31);
+    const sp = cut.lastIndexOf(' ');
+    s = (sp >= 14 ? cut.slice(0, sp) : cut).replace(/[.,:;–—-]+$/, '').trim() + '…';
+  }
+  return s;
+}
+
+function undoCheckItem(id, prevDone, defaultDone, label, opts = null) {
+  if (!id) return;
+  cancelCkItemTimers(id);
+  cancelCkItemTimers('__bk_card__');
+  setChk(id, prevDone, defaultDone);
+
+  const sh = $('#sheet');
+  const sbd = $('#sbody');
+  const sheetOpen = Boolean(sh && sbd && sh.classList.contains('on'));
+  let restoredInPlace = false;
+
+  if (sheetOpen) {
+    if (!S.SGUIDE && S.stab === 'days') {
+      flushPendingSheetContent({ sync: true });
+      const ds = S.SDAY
+        ? [S.SDAY]
+        : ((D.B && D.B[S.sb] && D.B[S.sb].days) || []).map(x => x.d);
+      const belongsHere = bkRowsForDays(ds).some(x => x && x[2] === id);
+      if (belongsHere) {
+        const freshHtml = bkBlock(ds);
+        if (freshHtml) {
+          const prevScroll = sbd.scrollTop;
+          const existingCard = sbd.querySelector('.bk-card');
+          if (existingCard) {
+            existingCard.outerHTML = freshHtml;
+          } else {
+            const srcEl = sbd.querySelector(':scope > .src');
+            if (srcEl) srcEl.insertAdjacentHTML('beforebegin', freshHtml);
+            else sbd.insertAdjacentHTML('beforeend', freshHtml);
+          }
+          sbd.scrollTop = prevScroll;
+          restoredInPlace = true;
+        }
+      }
+    } else if (S.SGUIDE && S.GTAB === 'bk') {
+      const prevScroll = sbd.scrollTop;
+      const vw = sbd.querySelector('.vw-root');
+      if (vw) {
+        const freshPublic = buildPublicBkHtml();
+        _lastWalletPublicBk = freshPublic;
+        vw._pendingBkHtml = freshPublic;
+        let flt = $('#sheet > .pl-flt.vw-flt');
+        const activeBtn = flt ? flt.querySelector('.pl-fchip.on[data-wflt]') : null;
+        let targetFilter = (activeBtn && activeBtn.dataset.wflt) || 'all';
+        const pendCnt = bkPendingAll().length;
+        const pendBtn = flt ? flt.querySelector('.pl-fchip[data-wflt="pending"]') : null;
+        if (opts && opts.fromWalletPending && pendCnt > 0) {
+          targetFilter = 'pending';
+        }
+        if (pendBtn) {
+          const cntEl = pendBtn.querySelector('.pl-fcnt');
+          if (cntEl) cntEl.textContent = String(pendCnt);
+        }
+        const applied = applyWalletFilter(sbd, targetFilter, freshPublic);
+        if (!pendBtn && pendCnt > 0) {
+          mountWalletFilterBar(sbd, freshPublic, { animate: false, syncIndNow: true });
+        } else if (flt && applied !== (activeBtn && activeBtn.dataset.wflt)) {
+          flt.querySelectorAll('.pl-fchip[data-wflt]').forEach(btn => {
+            const isOn = btn.dataset.wflt === applied;
+            btn.classList.toggle('on', isOn);
+            btn.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+          });
+          syncFilterInd(flt, false);
+        }
+        bindWalletEvents(sbd, { pendingBkHtml: freshPublic, externalFilters: true });
+        sbd.scrollTop = prevScroll;
+        if (applied === 'pending') restoredInPlace = true;
+      } else {
+        renderGuide({ animateInd: false, skipStagger: true });
+        sbd.scrollTop = prevScroll;
+        restoredInPlace = true;
+      }
+    } else if (S.SGUIDE && S.GTAB === 'chk') {
+      cancelPendingSheetFlush();
+      const prevScroll = sbd.scrollTop;
+      const curCard = sbd.querySelector('.ck-card');
+      if (curCard) curCard.innerHTML = renderChecklistInnerHtml();
+      else sbd.innerHTML = renderChecklistHtml();
+      sbd.scrollTop = prevScroll;
+      restoredInPlace = true;
+    }
+  }
+
+  if (!restoredInPlace) {
+    showToast(`Возвращено: ${label}`, 2200);
+  }
 }
 
 function clearScheduleRowClasses() {
@@ -1156,6 +1299,7 @@ function handleExternalScheduleCleared() {
   cancelPlFoldDelay();
   const wasFolding = Boolean(_sheetFoldAnim);
   clearScheduleRowClasses();
+  _schUserCleared = true;
   hideMobileSchedulePill();
   _mobileSchReturn = null;
   if (wasFolding) closeSheet({ keepSchedule: false, instant: true });
@@ -1914,7 +2058,7 @@ function bkRowHtml(x, { showDate = true } = {}) {
       : `<div class="ref-row"><span>${lnk(cleanTxt)}</span></div>`;
   }
   const dtHtml = showDate ? `<b class="bk-dt">${escH(x[0])}</b>` : '';
-  return `<label class="ckr bk-ckr${showDate ? ' has-dt' : ''}" data-bk-ck="${escAttr(cid)}"><input type="checkbox"><span class="ckb">${svgI('ok', '')}</span>${dtHtml}<span class="ckt"><span class="ck-tx">${lnk(cleanTxt)}</span></span></label>`;
+  return `<div class="ckr bk-ckr${showDate ? ' has-dt' : ''}" data-bk-ck="${escAttr(cid)}"><button type="button" class="ckb-btn" data-bk-toggle aria-label="Отметить бронь выполненной" aria-pressed="false"><span class="ckb">${svgI('ok', '')}</span></button>${dtHtml}<span class="ckt"><span class="ck-tx">${lnk(cleanTxt)}</span></span></div>`;
 }
 
 function bkCardHtml(rowsHtml, { title = 'Брони и слоты', daysAttr = '' } = {}) {
@@ -2166,7 +2310,7 @@ const HOTEL_LEAVE_RE =
 const HOTEL_BASE_RE =
   /(?:^|[^а-яёa-z])(?:заселен\w*|выселен\w*|размещени\w*|в\s+отел[ьяюе]|к\s+отелю|у\s+отеля|от\s+отеля|из\s+отеля|в\s+отеле|→\s*отел[ьяюе]|отель(?:\s+или|\s*$|\s*[·.,])|квартир[ауые]|апартамент\w*|на\s+баз[уе]|в\s+баз[уе]|из\s+базы|к\s+базе|домой|дома\s+перед|check-?in|check-?out)/i;
 const AIRPORT_ROW_RE =
-  /(?:^|[^а-яёa-z])(?:прил[её]т\w*|вылет\w*|регистраци\w*\s*(?:\(|и\s+досмотр)|паспортн\w*\s+контрол\w*|cdg|bud|ist)(?=$|[^а-яёa-z])/i;
+  /(?:^|[^а-яёa-z])(?:прил[её]т[а-яё]*|вылет[а-яё]*|регистраци[а-яё]*\s*(?:\(|и\s+досмотр)|паспортн[а-яё]*\s+контрол[а-яё]*|cdg|bud|ist)(?=$|[^а-яёa-z])/i;
 
 function buildDayMatchCtx(bi, dayKey) {
   const curObj = D.B[bi] || null;
@@ -4010,6 +4154,7 @@ export async function openGuide(t = 'chk', opts = {}) {
   restoreSheetStrip();
   hideMobileSchedulePill();
   _mobileSchReturn = null;
+  _schUserCleared = false;
   stopScheduleSync({ silent: true });
   clearTimeout(_sheetPopTimer);
   _sheetPopTimer = null;
@@ -4707,6 +4852,7 @@ export async function openSheet(i, tab, dk, opts = {}) {
   }
   hideMobileSchedulePill();
   _mobileSchReturn = null;
+  _schUserCleared = false;
   stopScheduleSync({ silent: true });
   const seq = ++_sheetSeq;
   const tripSeq = getTripSeq();
@@ -5392,7 +5538,12 @@ export function initSheetEvents() {
         const row = (D.CHECKLIST || []).find(x => x[0] === id);
         const defaultDone = Boolean(row && row[3]);
         const on = !ck.classList.contains('ck-dn');
+        const txEl = ck.querySelector('.ck-tx');
+        const toastLabel = shortChkToastLabel((txEl && txEl.textContent) || (row && row[2]) || '');
         setChk(id, on, defaultDone);
+        if (on) {
+          showToast(`Отмечено: ${toastLabel}`, 6000, () => undoCheckItem(id, false, defaultDone, toastLabel), 'Отменить');
+        }
         const card = ck.closest('.ck-card');
         if (RM()) {
           cancelPendingSheetFlush();
@@ -5428,12 +5579,12 @@ export function initSheetEvents() {
           ck.style.height = `${h}px`;
           ck.style.overflow = 'hidden';
           ck.classList.add('ck-out');
-        }, 280);
+        }, 280, id);
         schedCkTimer(() => {
           if (!ck.isConnected) return;
           ck.classList.add('ck-collapse');
           ck.style.height = '0px';
-        }, 460);
+        }, 460, id);
         schedCkTimer(() => {
           _ckPending.delete(id);
           if (_ckPending.size > 0) return;
@@ -5445,12 +5596,13 @@ export function initSheetEvents() {
           if (curCard) curCard.innerHTML = renderChecklistInnerHtml();
           else sbd.innerHTML = renderChecklistHtml();
           sbd.scrollTop = prevScroll;
-        }, 680);
+        }, 680, id);
         return;
       }
-      const bkCk = e.target.closest('[data-bk-ck]');
-      if (bkCk) {
-        if (e.target.closest('a')) return;
+      const bkToggle = e.target.closest('[data-bk-ck] [data-bk-toggle]');
+      if (bkToggle) {
+        const bkCk = bkToggle.closest('[data-bk-ck]');
+        if (!bkCk) return;
         e.preventDefault();
         e.stopPropagation();
         if (WIDE() && S.POPLL) hidePop();
@@ -5458,10 +5610,18 @@ export function initSheetEvents() {
         if (!id || _ckPending.has(id)) return;
         const row = findChkRowById(id);
         const defaultDone = Boolean(row && row[3]);
-        setChk(id, true, defaultDone);
-
+        const txEl = bkCk.querySelector('.ck-tx');
+        const toastLabel = shortChkToastLabel((txEl && txEl.textContent) || (row && row[2]) || '');
         const bkCard = bkCk.closest('.bk-card');
         const inWallet = Boolean(bkCk.closest('.vw-root'));
+        setChk(id, true, defaultDone);
+        showToast(
+          `Отмечено: ${toastLabel}`,
+          6000,
+          () => undoCheckItem(id, false, defaultDone, toastLabel, { fromWalletPending: inWallet }),
+          'Отменить'
+        );
+
         const syncWalletPendingMeta = () => {
           const freshPublic = buildPublicBkHtml();
           _lastWalletPublicBk = freshPublic;
@@ -5505,10 +5665,10 @@ export function initSheetEvents() {
             if (!bkCard.isConnected) return;
             bkCard.classList.add('bk-card-collapse');
             bkCard.style.height = '0px';
-          }, 160);
+          }, 160, '__bk_card__');
           schedCkTimer(() => {
             if (bkCard.isConnected) bkCard.remove();
-          }, 380);
+          }, 380, '__bk_card__');
         };
 
         if (inWallet) syncWalletPendingMeta();
@@ -5522,28 +5682,27 @@ export function initSheetEvents() {
         }
         _ckPending.add(id);
         bkCk.style.pointerEvents = 'none';
+        bkToggle.setAttribute('aria-pressed', 'true');
         bkCk.classList.add('ck-dn', 'ck-pop');
-        const inp = bkCk.querySelector('input');
-        if (inp) inp.checked = true;
         schedCkTimer(() => {
           if (!bkCk.isConnected) return;
           const h = bkCk.offsetHeight;
           bkCk.style.height = `${h}px`;
           bkCk.style.overflow = 'hidden';
           bkCk.classList.add('ck-out');
-        }, 280);
+        }, 280, id);
         schedCkTimer(() => {
           if (!bkCk.isConnected) return;
           bkCk.classList.add('ck-collapse');
           bkCk.style.height = '0px';
-        }, 460);
+        }, 460, id);
         schedCkTimer(() => {
           _ckPending.delete(id);
           if (bkCk.isConnected) bkCk.remove();
           if (bkCard && bkCard.isConnected && !bkCard.querySelector('[data-bk-ck]')) {
             finishEmptyBkCard();
           }
-        }, 680);
+        }, 680, id);
         return;
       }
       const cp = e.target.closest('[data-cpy]');
@@ -5714,10 +5873,12 @@ export function initSheetEvents() {
             const payload = extractScheduleRowPayload(srEl);
             clearScheduleRowClasses();
             _schJustUnpinnedEl = srEl;
+            _schUserCleared = true;
             clearScheduleHighlight({ silent: true });
             if (payload && S.DAY && payload.dayKey === S.DAY) restoreViewBounds(payload.dayKey);
           } else {
             _schJustUnpinnedEl = null;
+            _schUserCleared = false;
             activateScheduleRow(srEl, { pan: true, wave: true, pin: true });
           }
         } else {

@@ -118,6 +118,7 @@ const _viewBoundsByKey = new Map();
 let _bgRouteGrp = null;
 let _bgRouteLines = null;
 let _bgRouteColor = null;
+let _bgRouteOp = 0.7;
 
 // Active tile layer & single-flight 2-stage inter-trip zoom state
 let _tileLayer = null;
@@ -278,9 +279,11 @@ function showBgRoutes(map) {
       })
     );
     _bgRouteColor = S.GREY4;
-  } else if (_bgRouteColor !== S.GREY4) {
+    _bgRouteOp = 0.7;
+  } else if (_bgRouteColor !== S.GREY4 || _bgRouteOp !== 0.7) {
     _bgRouteColor = S.GREY4;
-    _bgRouteLines.forEach(pl => pl.setStyle({ color: S.GREY4 }));
+    _bgRouteOp = 0.7;
+    _bgRouteLines.forEach(pl => pl.setStyle({ color: S.GREY4, opacity: 0.7 }));
   }
   if (!map.hasLayer(_bgRouteGrp)) _bgRouteGrp.addTo(map);
 }
@@ -1513,7 +1516,7 @@ export function clearScheduleHighlight(opts = {}) {
         const moved =
           hv([curC.lat, curC.lng], [savedBase.center.lat, savedBase.center.lng]) > 0.01 ||
           Math.abs(curZ - savedBase.zoom) > 0.05;
-        if (moved) glideMap(S.map, { ll: savedBase.center, z: savedBase.zoom }, { anim: !RM() });
+        if (moved) glideMap(S.map, { center: savedBase.center, zoom: savedBase.zoom }, { anim: !RM() });
       }
     }
     return;
@@ -1542,8 +1545,16 @@ export function clearScheduleHighlight(opts = {}) {
   stopRouteWave();
   if (st.routeHl) {
     highlightTimelineRange(null, null);
-  } else if (st.pillsStrictHidden) {
-    setForcedRoutePills(null, null, null);
+  } else {
+    let needFlush = false;
+    if (st.routeDimmed && !_scrubState) {
+      applyRouteDim('none', true);
+      needFlush = true;
+    }
+    if (st.pillsStrictHidden && !_scrubState) {
+      setForcedRoutePills(null, null, null);
+    }
+    if (needFlush) flushStaticCanvas();
   }
   if (!keepPreview && _schPreviewDay && !S.DAY) {
     const savedBase = _schBaseSavedView;
@@ -1556,7 +1567,7 @@ export function clearScheduleHighlight(opts = {}) {
       const moved =
         hv([curC.lat, curC.lng], [savedBase.center.lat, savedBase.center.lng]) > 0.01 ||
         Math.abs(curZ - savedBase.zoom) > 0.05;
-      if (moved) glideMap(S.map, { ll: savedBase.center, z: savedBase.zoom }, { anim: !RM() });
+      if (moved) glideMap(S.map, { center: savedBase.center, zoom: savedBase.zoom }, { anim: !RM() });
     }
   } else {
     schedDeclutter(0);
@@ -1985,13 +1996,31 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
   }
 
   let routeHl = false;
+  let routeDimmed = false;
   let pillsStrictHidden = false;
   if (legTi) {
     highlightTimelineRange(dayKey, legTi, { wave: wantWave, strictHide: true, fromSchedule: true });
     routeHl = true;
+    routeDimmed = true;
     pillsStrictHidden = true;
   } else {
-    if (hadRouteHl) highlightTimelineRange(null, null, { keepHiddenPills: true, fromSchedule: true });
+    const hasDayRouteCtx = Boolean(_activeRouteCtx && _activeRouteCtx.key === dayKey && S.lyrRoute);
+    if (hadRouteHl) {
+      highlightTimelineRange(null, null, {
+        keepHiddenPills: true,
+        keepDim: hasDayRouteCtx,
+        fromSchedule: true
+      });
+    }
+    if (hasDayRouteCtx) {
+      if (!S.lyrRoute.hasLayer(_activeRouteCtx.routeGrp)) {
+        _activeRouteCtx.routeGrp.addTo(S.lyrRoute);
+        retrimRoutes(true);
+      }
+      applyRouteDim('hl', true);
+      flushStaticCanvas();
+      routeDimmed = true;
+    }
     setForcedRoutePills(null, null, null, { strictHide: true });
     pillsStrictHidden = true;
   }
@@ -2003,6 +2032,7 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
     touchedEls,
     forcedTips,
     routeHl,
+    routeDimmed,
     pillsStrictHidden,
     legTi,
     wave: wantWave,
@@ -2151,11 +2181,18 @@ function applyRouteDim(mode, force = false) {
   _dimMode = mode;
   const baseScale = mode === 'hl' ? 0.24 : mode === 'scrub-full' ? 0.22 : mode === 'scrub-zoom' ? 0.16 : 1;
   const hlScale = mode === 'scrub-zoom' ? 0.38 : mode === 'scrub-full' ? 0 : 1;
+  const bgOp = mode === 'none' ? 0.7 : 0.22;
 
   if (_activeRouteCtx) {
     const { layers, origOp } = _activeRouteCtx;
     for (let i = 0; i < layers.length; i++) {
       layers[i].setStyle({ opacity: origOp[i] * baseScale });
+    }
+  }
+  if (_bgRouteLines && _bgRouteOp !== bgOp) {
+    _bgRouteOp = bgOp;
+    for (let i = 0; i < _bgRouteLines.length; i++) {
+      _bgRouteLines[i].setStyle({ opacity: bgOp });
     }
   }
   if (_hlGrp && _hlGrp._routeLayers) {
@@ -2512,6 +2549,7 @@ export function highlightTimelineRange(key, tiRange, opts = {}) {
   const wantWave = !!(opts && opts.wave);
   const strictHide = opts && opts.strictHide !== undefined ? !!opts.strictHide : true;
   const keepHiddenPills = !!(opts && opts.keepHiddenPills);
+  const keepDim = !!(opts && opts.keepDim);
   const fromSchedule = !!(opts && opts.fromSchedule);
   const clearReq = !Array.isArray(tiRange) || tiRange.length < 2;
   if (clearReq) {
@@ -2525,11 +2563,11 @@ export function highlightTimelineRange(key, tiRange, opts = {}) {
     _hlGrp = null;
     _hlTrims = [];
     _hlState = null;
-    if (!_scrubState) {
+    if (!_scrubState && !keepDim) {
       applyRouteDim('none', true);
     }
     const pillsChanged = !_scrubState && !keepHiddenPills ? setForcedRoutePills(null, null, null) : false;
-    if (hadHl) flushStaticCanvas();
+    if (hadHl && !keepDim) flushStaticCanvas();
     if (pillsChanged || mkCleared) schedDeclutter(0);
     return;
   }
@@ -2726,6 +2764,9 @@ export function clearRouteScrub() {
   } else if (_schState && _schState.routeHl && _schState.legTi && _activeRouteCtx && _schState.key === _activeRouteCtx.key) {
     highlightTimelineRange(_schState.key, _schState.legTi, { wave: _schState.wave !== false, fromSchedule: true });
     return;
+  } else if (_schState && _schState.routeDimmed && _activeRouteCtx && _schState.key === _activeRouteCtx.key) {
+    dimChanged = applyRouteDim('hl', true);
+    pillsChanged = setForcedRoutePills(null, null, null, { strictHide: !!_schState.pillsStrictHidden });
   } else {
     dimChanged = applyRouteDim('none', true);
     pillsChanged = setForcedRoutePills(null, null);
@@ -4371,9 +4412,11 @@ export function countryOverviewBounds(cc) {
 
 // End-leg (8.02 Budapest -> BUD) dedicated map renderer with Canvas route animation, segCountrySlices() & LEGL['8.02']
 export function renderEndLeg(anim = true) {
+  const dk = '8.02';
   const prevHl = !anim ? _hlState : null;
   const prevScrub = !anim ? _scrubState : null;
-  clearScheduleHighlight({ reason: 'render' });
+  const prevSch = !anim && _schState && _schState.key === dk ? _schState.lastReq : null;
+  clearScheduleHighlight({ silent: !!prevSch, reason: 'render' });
   stopRouteWave();
   clearProgressiveReveal();
   clearRouteScrubCanvas();
@@ -4384,7 +4427,6 @@ export function renderEndLeg(anim = true) {
   const lastBi = D.B.length - 1;
   const lastBase = D.B[lastBi];
   const cc = ctB(lastBi);
-  const dk = '8.02';
 
   lyrRoute.clearLayers();
   lyrSights.clearLayers();
@@ -4542,7 +4584,9 @@ export function renderEndLeg(anim = true) {
       retrimRoutes(true);
     }
   });
-  if (prevHl && prevHl.key === dk) {
+  if (prevSch) {
+    highlightScheduleTargets(dk, { ...prevSch, pan: false });
+  } else if (prevHl && prevHl.key === dk) {
     highlightTimelineRange(prevHl.key, prevHl.range, { wave: !!prevHl.wave });
   }
   if (prevScrub && prevScrub.key === dk) {
