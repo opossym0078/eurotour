@@ -4257,17 +4257,13 @@ html[data-theme=dark] .ck-sync-error {
   align-items: start;
   padding: 9px 10px;
   border-top: 1px solid var(--line);
-  cursor: pointer;
+  cursor: default;
   font-size: 12.5px;
   line-height: 1.4;
-  transition: background-color .14s ease;
 }
 .ck-grp > .ckr:first-child,
 .bk-tbl > .ckr:first-child {
   border-top: 0;
-}
-.ckr.bk-ckr {
-  cursor: default;
 }
 .ckr.bk-ckr.has-dt {
   grid-template-columns: 20px 38px minmax(0, 1fr);
@@ -4300,16 +4296,6 @@ html[data-theme=dark] .ck-sync-error {
   overflow: hidden;
   transition: height .22s cubic-bezier(.22, 1, .36, 1), margin-top .22s cubic-bezier(.22, 1, .36, 1), margin-bottom .22s cubic-bezier(.22, 1, .36, 1), border-width .22s cubic-bezier(.22, 1, .36, 1);
 }
-.ckr:hover {
-  background: rgba(46, 32, 26, .04);
-}
-html[data-theme=dark] .ckr:hover {
-  background: rgba(255, 255, 255, .045);
-}
-.ckr.bk-ckr:hover,
-html[data-theme=dark] .ckr.bk-ckr:hover {
-  background: transparent;
-}
 .ckb-btn {
   position: relative;
   width: 20px;
@@ -4325,7 +4311,7 @@ html[data-theme=dark] .ckr.bk-ckr:hover {
   overflow: visible;
   -webkit-tap-highlight-color: transparent;
 }
-.ckr.bk-ckr.ck-wait .ckb-btn::before {
+.ckr.ck-wait .ckb-btn::before {
   content: '';
   position: absolute;
   inset: -4px;
@@ -4351,8 +4337,11 @@ html[data-theme=dark] .ckr.bk-ckr:hover {
   margin-top: 0;
   transition: background-color .15s ease, border-color .15s ease, transform .12s cubic-bezier(.2, 0, 0, 1);
 }
-.ckr.bk-ckr:not(.ck-dn) .ckb-btn:hover .ckb {
+.ckr:not(.ck-dn) .ckb-btn:hover .ckb {
   background: var(--lg-tint);
+}
+.ckr.ck-dn .ckb-btn:hover .ckb {
+  filter: brightness(1.08);
 }
 .ckb-btn:active .ckb {
   transform: scale(.92);
@@ -4372,11 +4361,6 @@ html[data-theme=dark] .ckr.bk-ckr:hover {
   border-top-width: 0;
   min-height: 0;
   transition: height .22s cubic-bezier(.22, 1, .36, 1), padding-top .22s cubic-bezier(.22, 1, .36, 1), padding-bottom .22s cubic-bezier(.22, 1, .36, 1), border-top-width .22s cubic-bezier(.22, 1, .36, 1);
-}
-.ckr input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
 }
 .ckt {
   min-width: 0;
@@ -4916,7 +4900,7 @@ html[data-theme=dark] #schBack .schb-lbl {
   .sd-dtab.is-new,
   .sd-dtab.is-new-dock,
   .sbody > .an { animation: none; }
-  .ckr.bk-ckr.ck-wait .ckb-btn::before {
+  .ckr.ck-wait .ckb-btn::before {
     animation: none;
     --ck-p: 100%;
   }

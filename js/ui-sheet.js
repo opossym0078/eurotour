@@ -117,6 +117,8 @@ let _ckDoneOpen = false;
 const _ckAnimTimers = new Set();
 const _ckPending = new Set();
 const _bkCountdown = new Map();
+const _ckCountdown = new Map();
+let _ckNeedsRerender = false;
 let _sheetFoldAnim = null;
 let _sheetFoldPillTimer = null;
 let _sheetFoldDoneTimer = null;
@@ -1035,16 +1037,27 @@ function cancelChecklistAnims() {
   for (const id of _ckAnimTimers) clearTimeout(id);
   _ckAnimTimers.clear();
   _ckPending.clear();
+  _ckNeedsRerender = false;
 }
 
 function flushPendingBkCountdowns() {
-  if (!_bkCountdown.size) return;
-  const entries = [..._bkCountdown.values()];
-  _bkCountdown.clear();
-  for (let i = 0; i < entries.length; i++) {
-    const entry = entries[i];
-    clearTimeout(entry.timerId);
-    setChk(entry.id, true, entry.defaultDone, entry.tripId);
+  if (_bkCountdown.size) {
+    const entries = [..._bkCountdown.values()];
+    _bkCountdown.clear();
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      clearTimeout(entry.timerId);
+      setChk(entry.id, true, entry.defaultDone, entry.tripId);
+    }
+  }
+  if (_ckCountdown.size) {
+    const entries = [..._ckCountdown.values()];
+    _ckCountdown.clear();
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      clearTimeout(entry.timerId);
+      setChk(entry.id, entry.targetOn, entry.defaultDone, entry.tripId);
+    }
   }
 }
 
@@ -1135,6 +1148,80 @@ function commitBkRow(id) {
   }, 400, id);
 }
 
+function updateChecklistHeaderCounts(card) {
+  if (!card || !card.isConnected) return;
+  const stNow = chkState();
+  const list = D.CHECKLIST || [];
+  let doneCnt = 0;
+  for (let i = 0; i < list.length; i++) {
+    if (isChkDone(list[i], stNow)) doneCnt++;
+  }
+  const todoCnt = list.length - doneCnt;
+  const pct = list.length ? Math.round((doneCnt / list.length) * 100) : 0;
+  const subEl = card.querySelector('.ck-sub');
+  if (subEl) subEl.textContent = `Осталось ${todoCnt} · выполнено ${doneCnt} из ${list.length}`;
+  const barFill = card.querySelector('.ck-pbar > i');
+  if (barFill) barFill.style.width = `${pct}%`;
+  const accLbl = card.querySelector('.ck-acc-lbl');
+  if (accLbl) accLbl.textContent = `Выполнено · ${doneCnt}`;
+}
+
+function rerenderChecklistCard(sbd) {
+  _ckNeedsRerender = false;
+  const sh = $('#sheet');
+  if (!sh || !sh.classList.contains('on') || !S.SGUIDE || S.GTAB !== 'chk' || !sbd) return;
+  cancelPendingSheetFlush();
+  const curCard = sbd.querySelector('.ck-card');
+  const prevScroll = sbd.scrollTop;
+  if (curCard) curCard.innerHTML = renderChecklistInnerHtml();
+  else sbd.innerHTML = renderChecklistHtml();
+  sbd.scrollTop = prevScroll;
+}
+
+function commitChkRow(id) {
+  const entry = _ckCountdown.get(id);
+  if (!entry) return;
+  _ckCountdown.delete(id);
+  setChk(entry.id, entry.targetOn, entry.defaultDone, entry.tripId);
+  const curTripId = (S.TRIP && S.TRIP.id) || 'eurotour';
+  if (entry.tripId !== curTripId) return;
+  const sbd = $('#sbody');
+  const { rowEl } = entry;
+  const card = (rowEl && rowEl.isConnected && rowEl.closest('.ck-card')) || (sbd && sbd.querySelector('.ck-card'));
+  updateChecklistHeaderCounts(card);
+  if (!rowEl || !rowEl.isConnected) return;
+  if (RM()) {
+    if (_ckCountdown.size === 0 && _ckPending.size === 0) {
+      rerenderChecklistCard(sbd);
+    } else {
+      _ckNeedsRerender = true;
+      rowEl.remove();
+    }
+    return;
+  }
+  _ckPending.add(id);
+  rowEl.style.pointerEvents = 'none';
+  rowEl.classList.remove('ck-wait');
+  const h = rowEl.offsetHeight;
+  rowEl.style.height = `${h}px`;
+  rowEl.style.overflow = 'hidden';
+  rowEl.classList.add('ck-out');
+  schedCkTimer(() => {
+    if (!rowEl.isConnected) return;
+    rowEl.classList.add('ck-collapse');
+    rowEl.style.height = '0px';
+  }, 180, id);
+  schedCkTimer(() => {
+    _ckPending.delete(id);
+    if (_ckPending.size > 0 || _ckCountdown.size > 0) {
+      _ckNeedsRerender = true;
+      if (rowEl.isConnected) rowEl.remove();
+      return;
+    }
+    rerenderChecklistCard(sbd);
+  }, 400, id);
+}
+
 function clearScheduleRowClasses() {
   if (_schPinnedEl) {
     _schPinnedEl.classList.remove('sr-pin', 'sr-act');
@@ -1195,6 +1282,7 @@ function collapseSheetToSchedulePill(ctx) {
   }
   if (_sheetFoldAnim) return;
   cancelSheetFoldAnim();
+  flushPendingBkCountdowns();
   cancelChecklistAnims();
   const topEl = $('#top');
   const topRect = topEl ? topEl.getBoundingClientRect() : null;
@@ -3760,7 +3848,7 @@ export function refreshChecklistView() {
   const sh = $('#sheet');
   const sbd = $('#sbody');
   if (!sh || !sbd || !sh.classList.contains('on')) return;
-  if (_ckPending.size > 0) {
+  if (_ckPending.size > 0 || _ckCountdown.size > 0 || _bkCountdown.size > 0) {
     if (S.SGUIDE && S.GTAB === 'chk') updateChecklistSyncPill();
     return;
   }
@@ -3800,7 +3888,8 @@ export function refreshChecklistView() {
 }
 
 function chkRowHtml(x, isDone) {
-  return `<label class="ckr${isDone ? ' ck-dn' : ''}" data-ck="${escAttr(x[0])}"><input type="checkbox"${isDone ? ' checked' : ''}><span class="ckb">${svgI('ok', '')}</span><span class="ckt"><span class="ckp">${escH(x[1])}</span><span class="ck-tx">${lnk(x[2])}</span></span></label>`;
+  const lbl = isDone ? 'Вернуть пункт в список дел' : 'Отметить пункт выполненным';
+  return `<div class="ckr${isDone ? ' ck-dn' : ''}" data-ck="${escAttr(x[0])}"><button type="button" class="ckb-btn" data-ck-toggle aria-label="${lbl}" aria-pressed="${isDone ? 'true' : 'false'}"><span class="ckb">${svgI('ok', '')}</span></button><span class="ckt"><span class="ckp">${escH(x[1])}</span><span class="ck-tx">${lnk(x[2])}</span></span></div>`;
 }
 
 function renderChecklistDoneRowsHtml() {
@@ -5500,70 +5589,42 @@ export function initSheetEvents() {
         if (accBody) accBody.classList.toggle('on', _ckDoneOpen);
         return;
       }
-      const ck = e.target.closest('[data-ck]');
-      if (ck) {
-        if (e.target.closest('a')) return;
+      const ckToggle = e.target.closest('[data-ck] [data-ck-toggle]');
+      if (ckToggle) {
+        const ck = ckToggle.closest('[data-ck]');
+        if (!ck) return;
         e.preventDefault();
+        e.stopPropagation();
         if (WIDE() && S.POPLL) hidePop();
         const id = ck.dataset.ck;
-        if (_ckPending.has(id)) return;
-        const row = (D.CHECKLIST || []).find(x => x[0] === id);
-        const defaultDone = Boolean(row && row[3]);
-        const on = !ck.classList.contains('ck-dn');
-        setChk(id, on, defaultDone);
-        const card = ck.closest('.ck-card');
-        if (RM()) {
-          cancelPendingSheetFlush();
-          const prevScroll = sbd.scrollTop;
-          if (card) card.innerHTML = renderChecklistInnerHtml();
-          else sbd.innerHTML = renderChecklistHtml();
-          sbd.scrollTop = prevScroll;
+        if (!id || _ckPending.has(id)) return;
+        if (_ckCountdown.has(id)) {
+          const entry = _ckCountdown.get(id);
+          clearTimeout(entry.timerId);
+          _ckCountdown.delete(id);
+          ck.classList.toggle('ck-dn', entry.prevDone);
+          ck.classList.remove('ck-pop', 'ck-wait');
+          ckToggle.setAttribute('aria-pressed', entry.prevDone ? 'true' : 'false');
+          ckToggle.setAttribute(
+            'aria-label',
+            entry.prevDone ? 'Вернуть пункт в список дел' : 'Отметить пункт выполненным'
+          );
+          if (_ckNeedsRerender && _ckCountdown.size === 0 && _ckPending.size === 0) {
+            rerenderChecklistCard(sbd);
+          }
           return;
         }
-        _ckPending.add(id);
-        ck.style.pointerEvents = 'none';
-        ck.classList.toggle('ck-dn', on);
-        ck.classList.add('ck-pop');
-        const inp = ck.querySelector('input');
-        if (inp) inp.checked = on;
-        const stNow = chkState();
-        const list = D.CHECKLIST || [];
-        let doneCnt = 0;
-        for (const r of list) if (isChkDone(r, stNow)) doneCnt++;
-        const todoCnt = list.length - doneCnt;
-        const pct = list.length ? Math.round((doneCnt / list.length) * 100) : 0;
-        if (card) {
-          const subEl = card.querySelector('.ck-sub');
-          if (subEl) subEl.textContent = `Осталось ${todoCnt} · выполнено ${doneCnt} из ${list.length}`;
-          const barFill = card.querySelector('.ck-pbar > i');
-          if (barFill) barFill.style.width = `${pct}%`;
-          const accLbl = card.querySelector('.ck-acc-lbl');
-          if (accLbl) accLbl.textContent = `Выполнено · ${doneCnt}`;
-        }
-        schedCkTimer(() => {
-          if (!ck.isConnected) return;
-          const h = ck.offsetHeight;
-          ck.style.height = `${h}px`;
-          ck.style.overflow = 'hidden';
-          ck.classList.add('ck-out');
-        }, 280, id);
-        schedCkTimer(() => {
-          if (!ck.isConnected) return;
-          ck.classList.add('ck-collapse');
-          ck.style.height = '0px';
-        }, 460, id);
-        schedCkTimer(() => {
-          _ckPending.delete(id);
-          if (_ckPending.size > 0) return;
-          const sh = $('#sheet');
-          if (!sh || !sh.classList.contains('on') || !S.SGUIDE || S.GTAB !== 'chk') return;
-          cancelPendingSheetFlush();
-          const curCard = sbd.querySelector('.ck-card');
-          const prevScroll = sbd.scrollTop;
-          if (curCard) curCard.innerHTML = renderChecklistInnerHtml();
-          else sbd.innerHTML = renderChecklistHtml();
-          sbd.scrollTop = prevScroll;
-        }, 680, id);
+        const row = (D.CHECKLIST || []).find(x => x[0] === id);
+        const defaultDone = Boolean(row && row[3]);
+        const prevDone = ck.classList.contains('ck-dn');
+        const targetOn = !prevDone;
+        const tripId = (S.TRIP && S.TRIP.id) || 'eurotour';
+        ck.classList.toggle('ck-dn', targetOn);
+        ck.classList.add('ck-pop', 'ck-wait');
+        ckToggle.setAttribute('aria-pressed', targetOn ? 'true' : 'false');
+        ckToggle.setAttribute('aria-label', targetOn ? 'Отменить отметку' : 'Отменить возврат');
+        const timerId = setTimeout(() => commitChkRow(id), 2000);
+        _ckCountdown.set(id, { id, prevDone, targetOn, defaultDone, tripId, rowEl: ck, timerId });
         return;
       }
       const bkToggle = e.target.closest('[data-bk-ck] [data-bk-toggle]');
