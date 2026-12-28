@@ -2750,22 +2750,35 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                 )
 
             cn_ti_covered: set[int] = set()
+            cn_slot_counts: dict[int, int] = {}
             raw_cn = dy.get("cn")
             if raw_cn is not None:
                 if v.check(isinstance(raw_cn, list), f"D[Conn][{trip_id}]: {dk} cn must be a list"):
                     for ci_c, cn_row in enumerate(raw_cn):
                         if not v.check(
-                            isinstance(cn_row, list) and len(cn_row) == 5,
-                            f"D[Conn][{trip_id}]: {dk} cn[{ci_c}] must be a 5-element tuple [afterRowIdx, [a,b], mode, label, places]",
+                            isinstance(cn_row, list) and len(cn_row) in (5, 6),
+                            f"D[Conn][{trip_id}]: {dk} cn[{ci_c}] must be a 5- or 6-element tuple [afterRowIdx, [a,b], mode, label, places(, 1)]",
                         ):
                             continue
-                        after_idx, cn_ti, cn_mode, cn_label, cn_places = cn_row
+                        after_idx, cn_ti, cn_mode, cn_label, cn_places = cn_row[:5]
+                        is_inline = len(cn_row) == 6
+                        if is_inline:
+                            v.check(
+                                cn_row[5] == 1 and not isinstance(cn_row[5], bool),
+                                f"D[Conn][{trip_id}]: {dk} cn[{ci_c}] 6th inline flag must be 1, got {cn_row[5]!r}",
+                            )
                         v.check(
                             isinstance(after_idx, int)
                             and not isinstance(after_idx, bool)
-                            and -1 <= after_idx < len(rows),
-                            f"D[Conn][{trip_id}]: {dk} cn[{ci_c}] invalid afterRowIdx={after_idx!r} (expected -1..{len(rows) - 1})",
+                            and 0 <= after_idx < len(rows),
+                            f"D[Conn][{trip_id}]: {dk} cn[{ci_c}] invalid afterRowIdx={after_idx!r} (expected 0..{len(rows) - 1}; pre-row-0 connectors are forbidden)",
                         )
+                        if not is_inline and isinstance(after_idx, int):
+                            cn_slot_counts[after_idx] = cn_slot_counts.get(after_idx, 0) + 1
+                            v.check(
+                                cn_slot_counts[after_idx] <= 1,
+                                f"D[Conn][{trip_id}]: {dk} has multiple stacked between-row cn connectors at slot {after_idx}",
+                            )
                         ok_cn_ti = (
                             isinstance(cn_ti, list)
                             and len(cn_ti) == 2

@@ -3494,6 +3494,66 @@ html[data-theme=dark] .sr-leg {
   flex: 0 0 12px;
   display: block;
 }
+/* Inline same-row clickable walk pill beside drive/transit badge (e.g. Braies, Five Fingers, Ramsau) */
+.sr-leg-sub {
+  margin: 0;
+  padding: 1.5px 7px;
+  border: 1px dashed rgba(46, 32, 26, .24);
+  background: rgba(255, 255, 255, .56);
+  color: var(--color-neutral-700);
+  font-family: var(--font-body);
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  touch-action: manipulation;
+  transition: background-color .16s, border-color .16s, color .16s;
+}
+html[data-theme=dark] .sr-leg-sub {
+  border-color: rgba(255, 255, 255, .20);
+  background: rgba(255, 255, 255, .055);
+  color: var(--color-neutral-700);
+}
+.sr-leg-sub svg {
+  color: var(--color-accent-600);
+  opacity: .88;
+}
+html[data-theme=dark] .sr-leg-sub svg {
+  color: var(--btn-txt-dark);
+}
+.sr-leg-sub:hover {
+  background: color-mix(in srgb, var(--color-accent-500) 11%, transparent);
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--color-accent-500) 40%, transparent);
+  color: var(--color-accent-700);
+}
+html[data-theme=dark] .sr-leg-sub:hover {
+  background: color-mix(in srgb, var(--color-accent-500) 18%, transparent);
+  border-color: color-mix(in srgb, var(--color-accent-500) 46%, transparent);
+  color: var(--btn-txt-dark);
+}
+.sr-leg-sub.sr-act,
+.sr-leg-sub.sr-pin {
+  background: color-mix(in srgb, var(--color-accent-500) 15%, transparent);
+  border-style: solid;
+  border-color: var(--color-accent-500);
+  color: var(--color-accent-700);
+}
+html[data-theme=dark] .sr-leg-sub.sr-act,
+html[data-theme=dark] .sr-leg-sub.sr-pin {
+  background: color-mix(in srgb, var(--color-accent-500) 24%, transparent);
+  border-color: var(--color-accent-500);
+  color: var(--btn-txt-dark);
+}
+.sr-leg-sub.sr-act svg,
+.sr-leg-sub.sr-pin svg {
+  color: var(--color-accent-700);
+  opacity: 1;
+}
+html[data-theme=dark] .sr-leg-sub.sr-act svg,
+html[data-theme=dark] .sr-leg-sub.sr-pin svg {
+  color: var(--btn-txt-dark);
+  opacity: 1;
+}
 
 /* Compact timeline route-connector pills (.sr-conn / .sr-cpill) */
 .sr-conn {
@@ -4653,7 +4713,7 @@ html[data-theme=dark] #schBack .schb-x:hover {
   .sd-dtab.is-new,
   .sd-dtab.is-new-dock,
   .sbody > .an { animation: none; }
-  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .dtc, .act-dk, .elv-back, .elv-modes, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .shd .num.num-stay, .tabs-ind, .pl-flt-ind, .pl-fchip, .pl, .pl-dk, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-cpill, .sr-cpill svg, .sr-t .pc, .chk[data-sp], #schBack .schb-go, #schBack .schb-x, .ck-sync, .ck-pbar > i, .ckr, .ckr.ck-out, .ckr.ck-collapse, .ckb, .ckb svg, .ckt, .ck-acc-btn, .ck-acc-btn .ck-chv, .ck-acc-body, .sd-ext-dock-in, .sd-dtab { transition: none; }
+  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .dtc, .act-dk, .elv-back, .elv-modes, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, .shd .num.num-stay, .tabs-ind, .pl-flt-ind, .pl-fchip, .pl, .pl-dk, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-leg-sub, .sr-cpill, .sr-cpill svg, .sr-t .pc, .chk[data-sp], #schBack .schb-go, #schBack .schb-x, .ck-sync, .ck-pbar > i, .ckr, .ckr.ck-out, .ckr.ck-collapse, .ckb, .ckb svg, .ckt, .ck-acc-btn, .ck-acc-btn .ck-chv, .ck-acc-body, .sd-ext-dock-in, .sd-dtab { transition: none; }
 }
 
 @media (prefers-reduced-transparency: reduce) {

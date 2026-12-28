@@ -2070,7 +2070,10 @@ function walkDurTagForTi(dayKey, ti) {
   return `${minStr} · ${distStr}`;
 }
 
-function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0, dayCtx = null) {
+const STANDALONE_WALK_RE = /(?:^|[\s·(])(?:прогулк|экскурс|троп|снегоступ|рассвет)/i;
+const INLINE_SHORT_RE = /^(\d+\s*(?:ч\s*\d+\s*мин|мин)\s*·\s*\d+(?:[.,]\d+)?\s*(?:км|м))/i;
+
+function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0, dayCtx = null, rowOpts = null) {
   const raw = String(r[1] || '');
   const lines = raw
     .split('\n')
@@ -2197,12 +2200,19 @@ function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0, dayCtx = null) {
   const shAttr = headPlain ? ` data-sh="${escAttr(headPlain)}"` : '';
   const isInter = placeSet.size > 0 || Boolean(legText) || Boolean(explicitTi);
   const nowPill = isNow ? '<i class="nwb">сейчас</i>' : '';
-  const walkTag = !durTag && !r[2] && explicitTi ? walkDurTagForTi(dayKey, explicitTi) : '';
+  const hasPostConn = Boolean(rowOpts && rowOpts.hasPostConn);
+  const inlineCns = rowOpts && Array.isArray(rowOpts.inlineCns) ? rowOpts.inlineCns : null;
+  const walkTag =
+    !durTag && !r[2] && explicitTi && !hasPostConn && STANDALONE_WALK_RE.test(headPlain)
+      ? walkDurTagForTi(dayKey, explicitTi)
+      : '';
   const effDurTag = durTag || walkTag;
   const effModeIco = durTag ? modeIco : walkTag ? 'wlk' : modeIco;
-  const metaHtml = effDurTag
-    ? `<div class="sr-meta"><span class="sr-leg">${svgI(effModeIco, '')}${escH(effDurTag)}</span>${nowPill}</div>`
-    : '';
+  const inlineHtml = inlineCns && inlineCns.length ? inlineCns.map(sInlineConn).join('') : '';
+  const metaHtml =
+    effDurTag || inlineHtml
+      ? `<div class="sr-meta">${effDurTag ? `<span class="sr-leg">${svgI(effModeIco, '')}${escH(effDurTag)}</span>` : ''}${inlineHtml}${nowPill}</div>`
+      : '';
   const headIco = r[2] && !durTag ? `<i class="cr">${svgI(modeIco, '')}</i>` : '';
   const subHtml = noteCh.html ? `<div class="sr-sub">${noteCh.html}</div>` : '';
   let vtChipsHtml = '';
@@ -2231,6 +2241,31 @@ const CONN_ICO = {
   car: 'car',
   snow: 'snow'
 };
+
+function sInlineConn(cn) {
+  if (!Array.isArray(cn) || cn.length < 4) return '';
+  const ti =
+    Array.isArray(cn[1]) &&
+    cn[1].length === 2 &&
+    Number.isFinite(Number(cn[1][0])) &&
+    Number.isFinite(Number(cn[1][1]))
+      ? [Math.trunc(Number(cn[1][0])), Math.trunc(Number(cn[1][1]))]
+      : null;
+  if (!ti) return '';
+  const mode = String(cn[2] || 'walk').trim() || 'walk';
+  const ico = CONN_ICO[mode] || 'wlk';
+  const fullLabel = String(cn[3] || '').trim();
+  if (!fullLabel) return '';
+  const mShort = INLINE_SHORT_RE.exec(fullLabel);
+  const shortLabel = mShort ? mShort[1].trim() : fullLabel;
+  const places = Array.isArray(cn[4]) ? cn[4].map(x => String(x || '').trim()).filter(Boolean) : [];
+  const spAttr = places.length ? ` data-sp="${escAttr(places.join('|'))}"` : '';
+  const smAttr = ` data-sm="${escAttr(mode)}"`;
+  const tiAttr = ` data-ti="${ti[0]},${ti[1]}"`;
+  const shAttr = ` data-sh="${escAttr(fullLabel)}"`;
+  const titleAttr = shortLabel !== fullLabel ? ` title="${escAttr(fullLabel)}"` : '';
+  return `<button type="button" class="sr-leg sr-leg-sub sr-i"${spAttr}${smAttr}${tiAttr}${shAttr}${titleAttr}>${svgI(ico, '')}<span>${escH(shortLabel)}</span></button>`;
+}
 
 function sConn(cn) {
   if (!Array.isArray(cn) || cn.length < 4) return '';
@@ -2392,13 +2427,15 @@ function buildDayShellMeta(bi, d, { hideHead = false } = {}) {
   }
 
   const cnBySlot = new Map();
+  const inlineCnBySlot = new Map();
   if (Array.isArray(d.cn)) {
     for (const cn of d.cn) {
       if (!Array.isArray(cn) || cn.length < 4) continue;
       const slot = Math.trunc(Number(cn[0]));
       if (!Number.isFinite(slot)) continue;
-      if (!cnBySlot.has(slot)) cnBySlot.set(slot, []);
-      cnBySlot.get(slot).push(cn);
+      const targetMap = cn[5] === 1 ? inlineCnBySlot : cnBySlot;
+      if (!targetMap.has(slot)) targetMap.set(slot, []);
+      targetMap.get(slot).push(cn);
     }
   }
   const amHtml = am.length
@@ -2410,7 +2447,7 @@ function buildDayShellMeta(bi, d, { hideHead = false } = {}) {
     ? `<div class="sd sd-no-hd${d.d === TODAY ? ' today' : ''}" data-d="${d.d}"><div class="sd-bd">${infoHtml}<div class="stl">`
     : `<div class="sd${d.d === TODAY ? ' today' : ''}" data-d="${d.d}">${hdHtml}<div class="sd-bd">${infoHtml}<div class="stl">`;
   const tailHtml = `${d.n ? `<div class="sn"><b>Важно</b><span>${lnk(d.n)}</span></div>` : ''}${D.MVD.has(d.d) ? chkIn(b, bi) : ''}${d.tm ? `<div class="tmr">${svgI('moon', '')}<div><b>На завтра</b>${d.tm.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>` : ''}`;
-  return { cacheKey, cached: null, bi, d, nowIdx, cnBySlot, openHtml, tailHtml, pinnedHtml };
+  return { cacheKey, cached: null, bi, d, nowIdx, cnBySlot, inlineCnBySlot, openHtml, tailHtml, pinnedHtml };
 }
 
 function getDayParts(bi, d, opts = {}) {
@@ -2421,7 +2458,12 @@ function getDayParts(bi, d, opts = {}) {
   const preCn = meta.cnBySlot.get(-1);
   if (preCn) preCn.forEach(cn => stlParts.push(sConn(cn)));
   d.r.forEach((r, ri) => {
-    stlParts.push(sRow(r, bi, ri === meta.nowIdx, d.d, ri, d.r.length, dayCtx));
+    stlParts.push(
+      sRow(r, bi, ri === meta.nowIdx, d.d, ri, d.r.length, dayCtx, {
+        hasPostConn: meta.cnBySlot.has(ri),
+        inlineCns: meta.inlineCnBySlot.get(ri) || null
+      })
+    );
     const postCn = meta.cnBySlot.get(ri);
     if (postCn) postCn.forEach(cn => stlParts.push(sConn(cn)));
   });
@@ -2501,7 +2543,10 @@ function createDayRowStreamer(bi, d, opts = {}, batchSize = 3) {
       }
       const end = Math.min(rows.length, count);
       for (let ri = 0; ri < end; ri++) {
-        const rh = sRow(rows[ri], bi, ri === meta.nowIdx, d.d, ri, rows.length, dayCtx);
+        const rh = sRow(rows[ri], bi, ri === meta.nowIdx, d.d, ri, rows.length, dayCtx, {
+          hasPostConn: meta.cnBySlot.has(ri),
+          inlineCns: meta.inlineCnBySlot.get(ri) || null
+        });
         chunkParts.push(rh);
         st.builtParts.push(rh);
         const postCn = meta.cnBySlot.get(ri);
@@ -2599,7 +2644,10 @@ function createDayRowStreamer(bi, d, opts = {}, batchSize = 3) {
       }
       const end = allAtOnce ? rows.length : Math.min(rows.length, st.rowIdx + batchSize);
       for (let ri = st.rowIdx; ri < end; ri++) {
-        const rh = sRow(rows[ri], bi, ri === meta.nowIdx, d.d, ri, rows.length, dayCtx);
+        const rh = sRow(rows[ri], bi, ri === meta.nowIdx, d.d, ri, rows.length, dayCtx, {
+          hasPostConn: meta.cnBySlot.has(ri),
+          inlineCns: meta.inlineCnBySlot.get(ri) || null
+        });
         chunkParts.push(rh);
         st.builtParts.push(rh);
         const postCn = meta.cnBySlot.get(ri);
@@ -5250,7 +5298,7 @@ export function initSheetEvents() {
         }, 120);
         return;
       }
-      const srHit = e.target.closest('.sr.sr-i, .sr-cpill, .chk[data-sp]');
+      const srHit = e.target.closest('.sr-leg-sub.sr-i, .sr-cpill, .sr.sr-i, .chk[data-sp]');
       const srEl = srHit && srHit.classList.contains('sr-cpill') ? srHit.closest('.sr-conn.sr-i') : srHit;
       if (srEl && !S.SGUIDE && S.stab === 'days') {
         if (WIDE()) {
@@ -5331,7 +5379,7 @@ export function initSheetEvents() {
         if (!WIDE() || e.pointerType !== 'mouse' || S.SGUIDE || S.stab !== 'days' || !_schRows.length || _schPinnedEl) {
           return;
         }
-        const srHit = e.target && e.target.closest ? e.target.closest('.sr.sr-i, .sr-cpill, .chk[data-sp]') : null;
+        const srHit = e.target && e.target.closest ? e.target.closest('.sr-leg-sub.sr-i, .sr-cpill, .sr.sr-i, .chk[data-sp]') : null;
         const srEl = srHit && srHit.classList.contains('sr-cpill') ? srHit.closest('.sr-conn.sr-i') : srHit;
         if (!srEl) return;
         if (srEl === _schJustUnpinnedEl) return;
