@@ -64,7 +64,7 @@ import {
 import {
   isVaultUnlocked,
   getStayVault,
-  findScheduleItems,
+  resolveDayVaultItems,
   openTicketViewer,
   renderWalletHtml,
   bindWalletEvents,
@@ -2217,17 +2217,14 @@ function sRow(r, bi, isNow, dayKey, rowIdx = -1, rowTotal = 0, dayCtx = null, ro
   const headIco = r[2] && !durTag ? `<i class="cr">${svgI(modeIco, '')}</i>` : '';
   const subHtml = noteCh.html ? `<div class="sr-sub">${noteCh.html}</div>` : '';
   let vtChipsHtml = '';
-  if (isVaultUnlocked() && dayKey) {
-    const tripId = (S.TRIP && S.TRIP.id) || 'eurotour';
-    const matchedItems = findScheduleItems(tripId, dayKey, plain);
-    if (matchedItems.length) {
-      vtChipsHtml = `<div class="vt-chips-row">${matchedItems
-        .map(
-          it =>
-            `<button type="button" class="vt-chip" data-vault-open="${escAttr(it.id)}">${svgI('tkt', '')}${escH(it.chip || it.title)}</button>`
-        )
-        .join('')}</div>`;
-    }
+  const matchedItems = rowOpts && Array.isArray(rowOpts.vaultItems) ? rowOpts.vaultItems : null;
+  if (matchedItems && matchedItems.length) {
+    vtChipsHtml = `<div class="vt-chips-row">${matchedItems
+      .map(
+        it =>
+          `<button type="button" class="vt-chip" data-vault-open="${escAttr(it.id)}">${svgI('tkt', '')}${escH(it.chip || it.title)}</button>`
+      )
+      .join('')}</div>`;
   }
   return `<div class="sr sr-t${r[2] ? ' dr' : ''}${isNow ? ' nw' : ''}${isInter ? ' sr-i' : ''}"${placesAttr}${legAttr}${smAttr}${skmAttr}${tiAttr}${riAttr}${rtAttr}${stAttr}${shAttr}><b class="sr-tm">${r[0]}</b><span class="sr-rail" aria-hidden="true"><i></i></span><div class="sr-body"><div class="sr-h">${headIco}${headCh.html}${!metaHtml ? nowPill : ''}</div>${subHtml}${metaHtml}${vtChipsHtml}</div></div>`;
 }
@@ -2481,7 +2478,21 @@ function buildDayShellMeta(bi, d, { hideHead = false } = {}) {
     ? `<div class="tmr">${svgI('moon', '')}<div class="tmr-in"><b>На завтра</b>${renderCalloutBody(tmItems, 'tmr-list')}</div></div>`
     : '';
   const tailHtml = `${nHtml}${D.MVD.has(d.d) ? chkIn(b, bi) : ''}${tmHtml}`;
-  return { cacheKey, cached: null, bi, d, nowIdx, cnBySlot, inlineCnBySlot, openHtml, tailHtml, pinnedHtml };
+  const tripId = (S.TRIP && S.TRIP.id) || 'eurotour';
+  const dayVaultMap = isVaultUnlocked() && d.d ? resolveDayVaultItems(tripId, d.d, d.r || []) : null;
+  return {
+    cacheKey,
+    cached: null,
+    bi,
+    d,
+    nowIdx,
+    cnBySlot,
+    inlineCnBySlot,
+    dayVaultMap,
+    openHtml,
+    tailHtml,
+    pinnedHtml
+  };
 }
 
 function getDayParts(bi, d, opts = {}) {
@@ -2495,7 +2506,8 @@ function getDayParts(bi, d, opts = {}) {
     stlParts.push(
       sRow(r, bi, ri === meta.nowIdx, d.d, ri, d.r.length, dayCtx, {
         hasPostConn: meta.cnBySlot.has(ri),
-        inlineCns: meta.inlineCnBySlot.get(ri) || null
+        inlineCns: meta.inlineCnBySlot.get(ri) || null,
+        vaultItems: meta.dayVaultMap ? meta.dayVaultMap[ri] : null
       })
     );
     const postCn = meta.cnBySlot.get(ri);
@@ -2579,7 +2591,8 @@ function createDayRowStreamer(bi, d, opts = {}, batchSize = 3) {
       for (let ri = 0; ri < end; ri++) {
         const rh = sRow(rows[ri], bi, ri === meta.nowIdx, d.d, ri, rows.length, dayCtx, {
           hasPostConn: meta.cnBySlot.has(ri),
-          inlineCns: meta.inlineCnBySlot.get(ri) || null
+          inlineCns: meta.inlineCnBySlot.get(ri) || null,
+          vaultItems: meta.dayVaultMap ? meta.dayVaultMap[ri] : null
         });
         chunkParts.push(rh);
         st.builtParts.push(rh);
@@ -2680,7 +2693,8 @@ function createDayRowStreamer(bi, d, opts = {}, batchSize = 3) {
       for (let ri = st.rowIdx; ri < end; ri++) {
         const rh = sRow(rows[ri], bi, ri === meta.nowIdx, d.d, ri, rows.length, dayCtx, {
           hasPostConn: meta.cnBySlot.has(ri),
-          inlineCns: meta.inlineCnBySlot.get(ri) || null
+          inlineCns: meta.inlineCnBySlot.get(ri) || null,
+          vaultItems: meta.dayVaultMap ? meta.dayVaultMap[ri] : null
         });
         chunkParts.push(rh);
         st.builtParts.push(rh);

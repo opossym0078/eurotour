@@ -425,21 +425,116 @@ export function initVault(onUnlock) {
 
 const normDay = k => String(k || '').trim().replace(/^0(\d\.)/, '$1');
 
-function hasWordMatch(hayLow, kwLow) {
-  if (!hayLow || !kwLow) return false;
+const TRANSIT_HEAD_RE =
+  /^(?:переезд|трансфер|дорога|такси|автобус|метро|трамвай|электричка|поезд\s+к(?=$|[^\p{L}\p{N}])|пешком\s+к(?=$|[^\p{L}\p{N}])|выход(?=$|[^\p{L}\p{N}])|выезд(?=$|[^\p{L}\p{N}])|прям(?:ое|ой)\s+(?:метро|автобус|трамвай|поезд)(?=$|[^\p{L}\p{N}]))/iu;
+const FLIGHT_ACTION_RE = /вылет|прил[её]т|рейс/iu;
+const SUB_CLAUSE_REMINDER_RE = /(?:предупред|напомн|не\s+заб|пройти\s+чек-?ин)/iu;
+const SUB_PREFIX_REF_RE =
+  /(?:^|[^\p{L}\p{N}])(?:перед\s+|после\s+|собрать?ся\s+|перееда|о\s+билет|к\s+билет|до\s+начала\s+|к\s+началу\s+|при\s+пунктуальн)/iu;
+
+function findWordMatchIdx(hayLow, kwLow, fromPos = 0) {
+  if (!hayLow || !kwLow) return -1;
   const startsW = WORD_RE.test(kwLow[0]);
   const endsW = WORD_RE.test(kwLow[kwLow.length - 1]);
-  let pos = 0;
+  let pos = fromPos;
   while (pos < hayLow.length) {
     const idx = hayLow.indexOf(kwLow, pos);
-    if (idx < 0) return false;
+    if (idx < 0) return -1;
     const end = idx + kwLow.length;
     const okLeft = !startsW || idx === 0 || !WORD_RE.test(hayLow[idx - 1]);
     const okRight = !endsW || end === hayLow.length || !WORD_RE.test(hayLow[end]);
-    if (okLeft && okRight) return true;
+    if (okLeft && okRight) return idx;
     pos = idx + 1;
   }
+  return -1;
+}
+
+function hasWordMatch(hayLow, kwLow) {
+  return findWordMatchIdx(hayLow, kwLow, 0) >= 0;
+}
+
+function hasCleanSubMatch(subClauses, kwLow) {
+  for (let i = 0; i < subClauses.length; i++) {
+    const clause = subClauses[i];
+    if (SUB_CLAUSE_REMINDER_RE.test(clause)) continue;
+    let pos = 0;
+    while (pos < clause.length) {
+      const idx = findWordMatchIdx(clause, kwLow, pos);
+      if (idx < 0) break;
+      const before = clause.slice(0, idx);
+      if (!SUB_PREFIX_REF_RE.test(before)) return true;
+      pos = idx + 1;
+    }
+  }
   return false;
+}
+
+function parseClockMin(str) {
+  const m = /(\d{1,2}):(\d{2})/.exec(String(str || ''));
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+  return hh * 60 + mm;
+}
+
+function parseClockList(val) {
+  const arr = Array.isArray(val) ? val : val != null ? [val] : [];
+  const out = [];
+  for (let i = 0; i < arr.length; i++) {
+    const mins = parseClockMin(arr[i]);
+    if (mins != null && !out.includes(mins)) out.push(mins);
+  }
+  return out;
+}
+
+function getExplicitRowMins(item, tid, nd) {
+  const rt = item && item.rowTimes;
+  if (rt && typeof rt === 'object' && !Array.isArray(rt)) {
+    for (const [k, v] of Object.entries(rt)) {
+      const colon = k.indexOf(':');
+      if (colon <= 0) continue;
+      if (k.slice(0, colon).trim() === tid && normDay(k.slice(colon + 1)) === nd) {
+        const parsed = parseClockList(v);
+        if (parsed.length) return parsed;
+      }
+    }
+    for (const [k, v] of Object.entries(rt)) {
+      if (k.includes(':')) continue;
+      if (normDay(k) === nd) {
+        const parsed = parseClockList(v);
+        if (parsed.length) return parsed;
+      }
+    }
+  }
+  if (item && item.rowTime != null) {
+    return parseClockList(item.rowTime);
+  }
+  return [];
+}
+
+function parseItemTimeTokens(item) {
+  const raw = String((item && item.time) || '');
+  const primary = [];
+  const secondary = [];
+  const isFlight = Boolean(item && item.cat === 'flight');
+  const re = /(\d{1,2}:\d{2})/g;
+  let m;
+  let idx = 0;
+  while ((m = re.exec(raw)) !== null) {
+    const mins = parseClockMin(m[1]);
+    if (mins == null) continue;
+    const before = raw.slice(0, m.index).trimEnd();
+    const afterArrow = /(?:→|->)$/.test(before);
+    const afterDash = /[–—-]$/.test(before) && !afterArrow;
+    if (idx === 0 || (isFlight && afterArrow)) {
+      if (!primary.includes(mins)) primary.push(mins);
+    } else if (!afterDash) {
+      if (!primary.includes(mins) && !secondary.includes(mins)) secondary.push(mins);
+    }
+    idx++;
+  }
+  return { primary, secondary };
 }
 
 export function getStayVault(tripId, baseIdx) {
@@ -450,36 +545,161 @@ export function getStayVault(tripId, baseIdx) {
   return _data.stays.find(s => s && s.trip === tid && Number(s.baseIdx) === bi) || null;
 }
 
-export function findScheduleItems(tripId, dayKey, rowText) {
-  if (!_unlocked || !_data || !Array.isArray(_data.items)) return [];
+export function resolveDayVaultItems(tripId, dayKey, rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const result = Array.from({ length: list.length }, () => []);
+  if (!_unlocked || !_data || !Array.isArray(_data.items) || !list.length) return result;
   const tid = tripId || (S.TRIP && S.TRIP.id) || 'eurotour';
   const nd = normDay(dayKey);
-  const raw = String(rowText || '').trim();
-  if (!nd || !raw) return [];
-  const low = raw.toLowerCase();
+  if (!nd) return result;
 
-  const out = [];
-  const seen = new Set();
+  const parsedRows = list.map(r => {
+    const timeStr = r && r[0] != null ? String(r[0]).trim() : '';
+    const raw = r && r[1] != null ? String(r[1]) : '';
+    const lines = raw
+      .split('\n')
+      .map(l => l.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+    const head = lines[0] || '';
+    const sub = lines.slice(1).join('\n');
+    const headLow = head.toLowerCase();
+    const subClauses = sub
+      ? sub
+          .split(/(?:[·;\n]+|[.!?]\s+)/)
+          .map(c => c.trim().toLowerCase())
+          .filter(Boolean)
+      : [];
+    const isTransitRow = Boolean(r && Number(r[2]) === 1) || TRANSIT_HEAD_RE.test(head);
+    return {
+      rowMin: parseClockMin(timeStr),
+      headLow,
+      subClauses,
+      isTransitRow,
+      isFlightActionHead: FLIGHT_ACTION_RE.test(headLow)
+    };
+  });
+
+  const usedIds = new Set();
   for (const item of _data.items) {
-    if (!item || !item.id || seen.has(item.id)) continue;
+    if (!item || !item.id || usedIds.has(item.id)) continue;
     if (Array.isArray(item.trips) && item.trips.length && !item.trips.includes(tid)) continue;
     if (Array.isArray(item.days) && item.days.length && !item.days.some(d => normDay(d) === nd)) continue;
-    const kws = Array.isArray(item.match) ? item.match : [];
+
+    const kws = Array.isArray(item.match)
+      ? [...new Set(item.match.map(kw => String(kw || '').trim().toLowerCase()).filter(Boolean))]
+      : [];
     if (!kws.length) continue;
-    let matched = false;
-    for (const kw of kws) {
-      const kwLow = String(kw || '').trim().toLowerCase();
-      if (kwLow && hasWordMatch(low, kwLow)) {
-        matched = true;
-        break;
+
+    const excludes = Array.isArray(item.exclude)
+      ? [...new Set(item.exclude.map(ex => String(ex || '').trim().toLowerCase()).filter(Boolean))]
+      : [];
+    const isEventCat = item.cat === 'ticket' || item.cat === 'tour';
+    const isFlightCat = item.cat === 'flight';
+    const explicitMins = getExplicitRowMins(item, tid, nd);
+    const { primary: primaryMins, secondary: secondaryMins } = parseItemTimeTokens(item);
+
+    const headCands = [];
+    const subCands = [];
+
+    for (let ri = 0; ri < parsedRows.length; ri++) {
+      const row = parsedRows[ri];
+      if (!row.headLow && !row.subClauses.length) continue;
+      if (excludes.length && excludes.some(ex => hasWordMatch(row.headLow, ex))) continue;
+      if (isEventCat && row.isTransitRow) continue;
+
+      let headScore = 0;
+      const headHitKws = new Set();
+      for (let k = 0; k < kws.length; k++) {
+        const kw = kws[k];
+        if (row.headLow && hasWordMatch(row.headLow, kw)) {
+          headScore += 100 + kw.length;
+          headHitKws.add(kw);
+        }
+      }
+
+      let timeBonus = 0;
+      if (row.rowMin != null) {
+        if (explicitMins.length) {
+          let bestDiff = Infinity;
+          for (let m = 0; m < explicitMins.length; m++) {
+            const diff = Math.abs(row.rowMin - explicitMins[m]);
+            if (diff < bestDiff) bestDiff = diff;
+          }
+          if (bestDiff === 0) timeBonus = 250;
+          else if (bestDiff <= 30) timeBonus = 40;
+        } else {
+          if (primaryMins.length) {
+            let bestDiff = Infinity;
+            for (let m = 0; m < primaryMins.length; m++) {
+              const diff = Math.abs(row.rowMin - primaryMins[m]);
+              if (diff < bestDiff) bestDiff = diff;
+            }
+            if (bestDiff === 0) timeBonus = 150;
+            else if (bestDiff <= 30) timeBonus = 40;
+          }
+          if (timeBonus < 110 && secondaryMins.length) {
+            let bestDiff = Infinity;
+            for (let m = 0; m < secondaryMins.length; m++) {
+              const diff = Math.abs(row.rowMin - secondaryMins[m]);
+              if (diff < bestDiff) bestDiff = diff;
+            }
+            if (bestDiff === 0) timeBonus = Math.max(timeBonus, 110);
+            else if (bestDiff <= 30) timeBonus = Math.max(timeBonus, 30);
+          }
+        }
+      }
+
+      const catAdjust = isFlightCat && row.isTransitRow && !row.isFlightActionHead ? -120 : 0;
+
+      if (headScore > 0) {
+        let subBonus = 0;
+        if (row.subClauses.length) {
+          for (let k = 0; k < kws.length; k++) {
+            const kw = kws[k];
+            if (!headHitKws.has(kw) && hasCleanSubMatch(row.subClauses, kw)) {
+              subBonus += 15 + Math.min(10, kw.length);
+            }
+          }
+        }
+        headCands.push({ ri, score: headScore + subBonus + timeBonus + catAdjust });
+      } else if (row.subClauses.length) {
+        let subScore = 0;
+        for (let k = 0; k < kws.length; k++) {
+          const kw = kws[k];
+          if (hasCleanSubMatch(row.subClauses, kw)) {
+            subScore += 40 + kw.length;
+          }
+        }
+        if (subScore > 0) {
+          subCands.push({ ri, score: subScore + timeBonus + catAdjust });
+        }
       }
     }
-    if (matched) {
-      seen.add(item.id);
-      out.push(item);
+
+    const pool = headCands.length ? headCands : subCands;
+    let bestRi = -1;
+    let bestScore = 0;
+    for (let i = 0; i < pool.length; i++) {
+      const c = pool[i];
+      if (c.score > bestScore) {
+        bestScore = c.score;
+        bestRi = c.ri;
+      }
+    }
+
+    if (bestRi >= 0) {
+      usedIds.add(item.id);
+      result[bestRi].push(item);
     }
   }
-  return out;
+
+  return result;
+}
+
+export function findScheduleItems(tripId, dayKey, rowText) {
+  const raw = String(rowText || '').trim();
+  if (!raw) return [];
+  return resolveDayVaultItems(tripId, dayKey, [['', raw, 0]])[0] || [];
 }
 
 // ─── Safe text linkifier (escape first, single-pass linkify) ──────────────────
