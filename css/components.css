@@ -2890,6 +2890,9 @@ html[data-theme=dark] [data-ctry=hu] .sd-dtab.is-today .sd-dt-badge {
   height: 15px;
   display: block;
 }
+.sd-day-tabs.is-flex-fit .sd-dtab {
+  flex: var(--tab-w, 1) 1 0;
+}
 .sd-dt-ttl {
   flex: 1 1 auto;
   min-width: 0;
@@ -2897,7 +2900,7 @@ html[data-theme=dark] [data-ctry=hu] .sd-dtab.is-today .sd-dt-badge {
   color: var(--color-neutral-900);
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
 }
 .sd-day-tabs[data-cnt="3"] .sd-dt-ttl {
   font-size: 12px;
@@ -4595,18 +4598,22 @@ html[data-theme=dark] #schBack .schb-x:hover {
     animation: fltIn .30s cubic-bezier(.22, 1, .36, 1) var(--fd, 0ms) both;
   }
   .sh-stagger {
-    animation: sh-line-in .36s cubic-bezier(.22, 1, .36, 1) both;
+    animation: sh-line-in .34s cubic-bezier(.22, 1, .36, 1) both;
   }
   .sh-stagger-op {
-    animation: sh-op-in .36s cubic-bezier(.22, 1, .36, 1) both;
+    animation: sh-op-in .34s cubic-bezier(.22, 1, .36, 1) both;
+  }
+  #sheet.sheet-prep .sh-stagger,
+  #sheet.sheet-prep .sh-stagger-op {
+    animation-play-state: paused !important;
   }
   @media (max-width: 759px) {
     .sh-stagger {
       animation-name: sh-line-in-mob;
-      animation-duration: .28s;
+      animation-duration: .26s;
     }
     .sh-stagger-op {
-      animation-duration: .28s;
+      animation-duration: .26s;
     }
   }
   .sd-dtab.is-new {

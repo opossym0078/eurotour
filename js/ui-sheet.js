@@ -136,7 +136,9 @@ let _activePlaceCardEl = null;
 let _shStaggerEls = [];
 let _shStaggerRaf = 0;
 let _shStaggerTimer = null;
-const SH_STAGGER_MAX = 24;
+let _shStaggerEndAt = 0;
+const SH_STAGGER_MAX = 48;
+let _dockMeasureCtx = null;
 let _dayDockActive = false;
 let _dayDockMetricsDirty = false;
 let _dayDockTotalDays = 0;
@@ -194,6 +196,7 @@ function clearSheetStagger() {
     clearTimeout(_shStaggerTimer);
     _shStaggerTimer = null;
   }
+  _shStaggerEndAt = 0;
   if (_shStaggerEls.length) {
     for (let i = 0; i < _shStaggerEls.length; i++) {
       const el = _shStaggerEls[i];
@@ -222,7 +225,9 @@ function collectSheetStaggerCandidates(sbd) {
     );
   }
   if (S.stab === 'pl') {
-    return sbd.querySelectorAll(':scope > .grp:not([hidden]), :scope > .kd:not([hidden]), :scope > .pl:not([hidden])');
+    return sbd.querySelectorAll(
+      ':scope > .grp:not([hidden]), :scope > .kd:not([hidden]), :scope > .pl:not([hidden]), :scope > .vw-empty:not([hidden])'
+    );
   }
   if (S.stab === 'days') {
     return sbd.querySelectorAll(
@@ -232,7 +237,7 @@ function collectSheetStaggerCandidates(sbd) {
   return sbd.querySelectorAll('.sdh, .hm-io, .hm-tbl > .hrw, .sd-bd > .sn');
 }
 
-function staggerSheetContent(sbd, { mode = 'tab', scrollTop = null } = {}) {
+function staggerSheetContent(sbd, { mode = 'tab', scrollTop = null, exactRects = false } = {}) {
   const prevEls = _shStaggerEls;
   const prevSet = mode === 'filter' && prevEls.length ? new Set(prevEls) : null;
   clearSheetStagger();
@@ -244,61 +249,56 @@ function staggerSheetContent(sbd, { mode = 'tab', scrollTop = null } = {}) {
   const isOpen = mode === 'open';
   const isFilter = mode === 'filter';
   const isMobOpen = isOpen && !WIDE();
-  if (isMobOpen) return;
   const initScroll = scrollTop != null ? scrollTop : isOpen ? 0 : sbd.scrollTop;
   _shStaggerScroll0 = initScroll;
 
   const targets = [];
-  const maxTargets = isMobOpen ? 5 : SH_STAGGER_MAX;
-  if (isOpen && initScroll <= 0) {
-    // Fast initial-open path: zero getBoundingClientRect() / zero sync layout reflow before Frame 1
-    const maxOpen = isMobOpen
-      ? 5
-      : !S.SGUIDE && S.stab === 'pl'
-        ? 10
-        : !S.SGUIDE && S.stab === 'days'
-          ? 12
-          : 16;
-    for (let i = 0; i < cands.length && targets.length < maxOpen; i++) {
-      const el = cands[i];
-      if (!el || el.hidden) continue;
-      targets.push(el);
-    }
-  } else {
-    // Batch read — capture visible viewport items in exact top-to-bottom order
+  const maxTargets = SH_STAGGER_MAX;
+  const useRects = exactRects || !isOpen || initScroll > 0;
+  if (useRects) {
+    // Single batch read — capture EVERY visible item in #sbody's viewport (0 offscreen waste, 0 static bottom rows)
     const sbdRect = sbd.getBoundingClientRect();
-    const topEdge = sbdRect.top + (_dayDockActive ? _dayDockH : 0);
     const viewH = sbdRect.height || sbd.clientHeight || window.innerHeight || 720;
-    const bottomEdge = sbdRect.top + viewH + 24;
-
-    for (let i = 0; i < cands.length; i++) {
+    if (sbdRect.height > 0 || sbdRect.width > 0) {
+      const topEdge = sbdRect.top + (_dayDockActive ? _dayDockH : 0);
+      const bottomEdge = sbdRect.top + viewH + 36;
+      for (let i = 0; i < cands.length; i++) {
+        const el = cands[i];
+        if (!el || el.hidden) continue;
+        const r = el.getBoundingClientRect();
+        if (r.height <= 0 && r.width <= 0) continue;
+        if (r.bottom <= topEdge) continue;
+        if (r.top >= bottomEdge) {
+          if (targets.length > 0) break;
+          continue;
+        }
+        targets.push(el);
+        if (targets.length >= maxTargets) break;
+      }
+    }
+  }
+  if (!targets.length) {
+    // Zero-reflow Frame-0 open path: viewport-height-aware cap covers 100% of visible items on any screen (720p..4K & phones)
+    // while #sheet.sheet-prep holds animations paused until WAAPI starts in lockstep on Frame 2.
+    const vh = window.innerHeight || 900;
+    const minRowPx =
+      !S.SGUIDE && S.stab === 'pl' ? 62 : !S.SGUIDE && S.stab === 'days' ? 48 : 50;
+    const dynCap = Math.min(maxTargets, Math.max(14, Math.ceil(vh / minRowPx) + 4));
+    for (let i = 0; i < cands.length && targets.length < dynCap; i++) {
       const el = cands[i];
       if (!el || el.hidden) continue;
-      const r = el.getBoundingClientRect();
-      if (r.height <= 0 && r.width <= 0) continue;
-      if (r.bottom <= topEdge) continue;
-      if (r.top >= bottomEdge) {
-        if (targets.length > 0) break;
-        continue;
-      }
       targets.push(el);
-      if (targets.length >= maxTargets) break;
-    }
-
-    if (!targets.length) {
-      for (let i = 0; i < cands.length && targets.length < maxTargets; i++) {
-        if (cands[i] && !cands[i].hidden) targets.push(cands[i]);
-      }
     }
   }
   if (!targets.length) return;
 
-  const baseDelay = isMobOpen ? 45 : isOpen ? 85 : isFilter ? 0 : 20;
-  const rawStep = isMobOpen ? 24 : isOpen ? 28 : isFilter ? 32 : 26;
-  const maxDelay = isMobOpen ? 215 : isOpen ? 520 : isFilter ? 520 : 480;
+  const baseDelay = isMobOpen ? 45 : isOpen ? 70 : isFilter ? 0 : 20;
+  const rawStep = isMobOpen ? 22 : isOpen ? 26 : isFilter ? 30 : 24;
+  const maxDelay = isMobOpen ? 280 : isOpen ? 500 : isFilter ? 480 : 440;
+  const minStep = isMobOpen ? 12 : 16;
   const step =
     targets.length > 1
-      ? Math.min(rawStep, Math.max(14, Math.floor((maxDelay - baseDelay) / (targets.length - 1))))
+      ? Math.min(rawStep, Math.max(minStep, Math.floor((maxDelay - baseDelay) / (targets.length - 1))))
       : rawStep;
 
   const needRafRestart = Boolean(prevSet && targets.some(el => prevSet.has(el)));
@@ -319,7 +319,8 @@ function staggerSheetContent(sbd, { mode = 'tab', scrollTop = null } = {}) {
     }
     _shStaggerEls = applied;
     if (applied.length) {
-      const animDur = isMobOpen ? 280 : 360;
+      const animDur = isMobOpen ? 260 : 340;
+      _shStaggerEndAt = performance.now() + lastDelay + animDur + 40;
       _shStaggerTimer = setTimeout(clearSheetStagger, lastDelay + animDur + 80);
     }
   };
@@ -374,6 +375,170 @@ function mountDayPinDock(sbd, pinnedHtml, { isToday = false } = {}) {
   if (isToday) sbd.classList.add('is-today');
 }
 
+const DOCK_STOP_END = new Set([
+  'и',
+  'в',
+  'во',
+  'на',
+  'с',
+  'со',
+  'к',
+  'по',
+  'о',
+  'об',
+  'у',
+  'за',
+  'до',
+  'из',
+  '+',
+  ','
+]);
+const DOCK_GEN_LEAD = /^(?:Озеро|Остров|Гора|Перевал|Замок|Улица|Площадь)\s+/i;
+const DOCK_KEEP_2WORD =
+  /^(?:Тре|Сан|Сент|Лас|Нью|Сдача|Финал|Старый|Новый|Большой|Малый|Верхний|Нижний)\s+/i;
+
+function buildDockTitleCandidates(rawTitle) {
+  const t = String(rawTitle || '').replace(/\s+/g, ' ').trim();
+  if (!t) return [];
+  const out = [];
+  const add = s => {
+    const cleaned = String(s || '')
+      .trim()
+      .replace(/[\s,+·–—-]+$/, '');
+    const parts = cleaned.split(/\s+/).filter(Boolean);
+    while (parts.length > 1 && DOCK_STOP_END.has(parts[parts.length - 1].toLowerCase().replace(/[.,]+$/, ''))) {
+      parts.pop();
+    }
+    const res = parts.join(' ').trim();
+    if (res && !out.includes(res)) out.push(res);
+  };
+
+  add(t);
+  const noPar = t.replace(/\s*\([^)]*\)/g, '').trim();
+  add(noPar);
+  const noCode = noPar.replace(/\s+[A-Z0-9]{2,}-[A-Z0-9]+$/i, '').trim();
+  add(noCode);
+
+  for (const base of [noPar, noCode]) {
+    const mAnd = /^(.+)\s+и\s+\S.*$/i.exec(base);
+    if (mAnd) add(mAnd[1]);
+  }
+  const snap1 = [...out];
+  for (const base of snap1) {
+    if (DOCK_GEN_LEAD.test(base)) add(base.replace(DOCK_GEN_LEAD, '').trim());
+  }
+  const snap2 = [...out];
+  for (const base of snap2) {
+    const seg = base.split(/\s*[,+·–—]\s*/)[0].trim();
+    if (seg && seg !== base) add(seg);
+  }
+  const snap3 = [...out];
+  for (const base of snap3) {
+    if (DOCK_GEN_LEAD.test(base)) add(base.replace(DOCK_GEN_LEAD, '').trim());
+  }
+
+  const shortest = out[out.length - 1] || t;
+  const words = shortest.split(/\s+/).filter(Boolean);
+  if (words.length >= 3) {
+    add(words.slice(0, 2).join(' '));
+  }
+  const curShortest = out[out.length - 1] || shortest;
+  const curWords = curShortest.split(/\s+/).filter(Boolean);
+  if (curWords.length >= 2 && !DOCK_KEEP_2WORD.test(curShortest) && curWords[0].length >= 3) {
+    add(curWords[0]);
+  }
+  return out;
+}
+
+function measureDockTextWidth(text, fontPx) {
+  if (!text) return 0;
+  if (!_dockMeasureCtx) {
+    try {
+      const c = document.createElement('canvas');
+      _dockMeasureCtx = c.getContext('2d');
+    } catch (e) {}
+  }
+  if (!_dockMeasureCtx) return text.length * fontPx * 0.62;
+  const fam =
+    (typeof getComputedStyle === 'function' &&
+      getComputedStyle(document.documentElement).getPropertyValue('--font-heading').trim()) ||
+    'Onest, system-ui, sans-serif';
+  _dockMeasureCtx.font = `700 ${fontPx}px ${fam}`;
+  return _dockMeasureCtx.measureText(text).width;
+}
+
+function fitDockTabTitles(entries, nextCnt, availW) {
+  const gap = nextCnt >= 4 ? 5 : 6;
+  const fontPx = nextCnt >= 3 ? 12 : 13;
+  const padX = nextCnt === 3 ? 13 : 17;
+  const tabGap = nextCnt === 3 ? 6 : 8;
+  const chromeW = 30 + padX + 2 + tabGap;
+  const totalGaps = gap * Math.max(0, nextCnt - 1);
+  const equalTabW = (availW - totalGaps) / nextCnt;
+  const equalTextW = Math.floor(equalTabW - chromeW - 3);
+
+  const equalLabels = [];
+  let allFitEqual = equalTextW >= 24;
+  if (allFitEqual) {
+    for (let i = 0; i < nextCnt; i++) {
+      const vars = (entries[i] && entries[i].titleVariants) || [];
+      let picked = '';
+      for (let j = 0; j < vars.length; j++) {
+        if (measureDockTextWidth(vars[j], fontPx) <= equalTextW) {
+          picked = vars[j];
+          break;
+        }
+      }
+      if (!picked) {
+        allFitEqual = false;
+        break;
+      }
+      equalLabels.push(picked);
+    }
+  }
+  if (allFitEqual) {
+    return { isCompact: false, flexWeights: null, labels: equalLabels };
+  }
+
+  // Pass 2: Check if proportional flex (borrowing surplus from shorter neighbor tabs) fits all 1-2 word labels cleanly
+  const usableW = availW - totalGaps;
+  const minLabels = [];
+  const needs = [];
+  let minSum = 0;
+  for (let i = 0; i < nextCnt; i++) {
+    const vars = (entries[i] && entries[i].titleVariants) || [];
+    const sh = vars.length ? vars[vars.length - 1] : '';
+    if (!sh) return { isCompact: true, flexWeights: null, labels: new Array(nextCnt).fill('') };
+    const need = Math.ceil(measureDockTextWidth(sh, fontPx) + chromeW + 4);
+    minLabels.push(sh);
+    needs.push(need);
+    minSum += need;
+  }
+  if (minSum <= usableW) {
+    let rem = usableW - minSum;
+    const labels = [...minLabels];
+    // Try upgrading tabs to fuller candidates if surplus width comfortably allows it
+    for (let i = 0; i < nextCnt; i++) {
+      const vars = (entries[i] && entries[i].titleVariants) || [];
+      for (let j = 0; j < vars.length - 1; j++) {
+        const candNeed = Math.ceil(measureDockTextWidth(vars[j], fontPx) + chromeW + 4);
+        const extra = candNeed - needs[i];
+        if (extra <= rem) {
+          labels[i] = vars[j];
+          needs[i] = candNeed;
+          rem -= extra;
+          break;
+        }
+      }
+    }
+    const bonus = Math.floor(rem / nextCnt);
+    const weights = needs.map(n => Math.max(54, n + bonus));
+    return { isCompact: false, flexWeights: weights, labels };
+  }
+
+  return { isCompact: true, flexWeights: null, labels: new Array(nextCnt).fill('') };
+}
+
 function refreshDayDockMetrics(sbd, { syncNow = false } = {}) {
   if (!_dayDockActive || !sbd || !sbd.isConnected) return;
   const sdEls = sbd.querySelectorAll(':scope > .sd[data-d], :scope > .sd[data-dock-sec]');
@@ -408,6 +573,7 @@ function refreshDayDockMetrics(sbd, { syncNow = false } = {}) {
       hdEl,
       badgeHtml,
       title,
+      titleVariants: buildDockTitleCandidates(title),
       fullTitle,
       aria,
       isToday: el.classList.contains('today'),
@@ -478,10 +644,10 @@ function renderDayDock(sbd, nextCnt, { instant = false, forceRender = false } = 
 
   dockIn.classList.remove('is-leaving');
   const animateNew = !instant && !RM();
-  const availW = sbd.clientWidth || 328;
-  const gap = nextCnt >= 4 ? 5 : 6;
-  const tabW = (availW - gap * (nextCnt - 1)) / nextCnt;
-  const isCompact = nextCnt >= 4 || tabW < 96;
+  const availW = dock.clientWidth || sbd.clientWidth || 328;
+  const fit = fitDockTabTitles(_dayDockEntries, nextCnt, availW);
+  const { isCompact, flexWeights, labels } = fit;
+  const isFlexFit = Boolean(flexWeights && !isCompact);
 
   const row = dockIn.querySelector(':scope > .sd-day-tabs');
   const existingTabs = row ? [...row.querySelectorAll(':scope > .sd-dtab')] : [];
@@ -492,27 +658,39 @@ function renderDayDock(sbd, nextCnt, { instant = false, forceRender = false } = 
       (btn, idx) => idx >= nextCnt || (_dayDockEntries[idx] && btn.dataset.jumpDay === _dayDockEntries[idx].key)
     );
 
-  const buildTabHtml = (it, isNew, isFirstOpen) => {
+  const buildTabHtml = (it, idx, isNew, isFirstOpen) => {
     const animCls = isNew ? (isFirstOpen ? ' is-new-dock' : ' is-new') : '';
-    return `<button type="button" class="sd-dtab${it.isToday ? ' is-today' : ''}${animCls}" data-jump-day="${escAttr(it.key)}" title="${escAttr(it.fullTitle)}" aria-label="${escAttr(it.aria)}"><span class="sd-dt-badge">${it.badgeHtml}</span><span class="sd-dt-ttl">${escH(it.title)}</span></button>`;
+    const styleAttr = isFlexFit ? ` style="--tab-w:${flexWeights[idx]}"` : '';
+    const lbl = labels[idx] || '';
+    return `<button type="button" class="sd-dtab${it.isToday ? ' is-today' : ''}${animCls}"${styleAttr} data-jump-day="${escAttr(it.key)}" title="${escAttr(it.fullTitle)}" aria-label="${escAttr(it.aria)}"><span class="sd-dt-badge">${it.badgeHtml}</span><span class="sd-dt-ttl">${escH(lbl)}</span></button>`;
   };
 
   if (!row || !keysMatchPrefix || (forceRender && !existingTabs.length)) {
     let tabsHtml = '';
     for (let i = 0; i < nextCnt; i++) {
-      tabsHtml += buildTabHtml(_dayDockEntries[i], animateNew && !forceRender, true);
+      tabsHtml += buildTabHtml(_dayDockEntries[i], i, animateNew && !forceRender, true);
     }
-    dockIn.innerHTML = `<div class="sd-day-tabs${isCompact ? ' is-compact' : ''}" data-cnt="${nextCnt}">${tabsHtml}</div>`;
+    dockIn.innerHTML = `<div class="sd-day-tabs${isCompact ? ' is-compact' : ''}${isFlexFit ? ' is-flex-fit' : ''}" data-cnt="${nextCnt}">${tabsHtml}</div>`;
   } else {
     row.dataset.cnt = String(nextCnt);
     row.classList.toggle('is-compact', isCompact);
+    row.classList.toggle('is-flex-fit', isFlexFit);
     for (let i = existingTabs.length - 1; i >= nextCnt; i--) {
       existingTabs[i].remove();
+    }
+    const keepCnt = Math.min(existingTabs.length, nextCnt);
+    for (let i = 0; i < keepCnt; i++) {
+      const btn = existingTabs[i];
+      if (isFlexFit) btn.style.setProperty('--tab-w', String(flexWeights[i]));
+      else btn.style.removeProperty('--tab-w');
+      const ttlSpan = btn.querySelector('.sd-dt-ttl');
+      const nextLbl = labels[i] || '';
+      if (ttlSpan && ttlSpan.textContent !== nextLbl) ttlSpan.textContent = nextLbl;
     }
     if (nextCnt > existingTabs.length) {
       let addHtml = '';
       for (let i = existingTabs.length; i < nextCnt; i++) {
-        addHtml += buildTabHtml(_dayDockEntries[i], animateNew, false);
+        addHtml += buildTabHtml(_dayDockEntries[i], i, animateNew, false);
       }
       if (addHtml) row.insertAdjacentHTML('beforeend', addHtml);
     }
@@ -698,8 +876,9 @@ function onSheetOpenLanded(seq, tripSeq, sheet) {
     finishPostLand();
     return;
   }
-  // Delay 90ms after transitionend so slide landing & stagger finish cleanly before offscreen streaming
-  _sheetLandTimer = setTimeout(finishPostLand, 90);
+  // Delay until both slide landing & visible stagger finish cleanly before offscreen streaming
+  const staggerWait = _shStaggerEndAt ? Math.max(0, Math.ceil(_shStaggerEndAt - performance.now())) : 0;
+  _sheetLandTimer = setTimeout(finishPostLand, Math.max(90, staggerWait));
 }
 
 function cancelSheetInstantRafs() {
@@ -3591,7 +3770,7 @@ export function renderGuide(opts = {}) {
   let walletPublicBk = null;
   let wantRefDock = false;
   if (S.GTAB === 'chk') {
-    const initChk = 9;
+    const initChk = 10;
     if (!WIDE() && fromOpen && !RM()) {
       const built = buildChecklistInner({ limitTodo: initChk });
       h = `<div class="sd ck-card">${built.html}</div>`;
@@ -3629,7 +3808,7 @@ export function renderGuide(opts = {}) {
     const refSecHtml = (g, idx, rowsHtml) =>
       `<div class="sd" data-dock-sec="ref-${idx}"><div class="sdh"><div class="sdd">${svgI(g.ic, '')}</div><div class="sdt"><h4>${g.t}</h4></div></div><div class="sd-bd"><div class="ref-tbl">${rowsHtml}</div></div></div>`;
     const totalRefRows = secs.reduce((acc, g) => acc + ((g && g.rows && g.rows.length) || 0), 0);
-    const initRef = 8;
+    const initRef = 11;
     if (!WIDE() && fromOpen && !RM() && totalRefRows > initRef) {
       // Mobile: fill first ~8 rows across sections so the visible viewport is 100% full on Frame 0,
       // then stream only below-the-fold rows/sections after the slide lands.
@@ -3716,7 +3895,7 @@ export function renderGuide(opts = {}) {
       if (!bkList.length) {
         h = '<div class="vw-empty">Все брони и слоты отмечены в чеклисте</div>';
       } else {
-        const initBk = 9;
+        const initBk = 12;
         if (!WIDE() && fromOpen && !RM() && bkList.length > initBk) {
           const headRows = bkList
             .slice(0, initBk)
@@ -3801,7 +3980,7 @@ export function renderGuide(opts = {}) {
   }
   if (!fromOpen) sbd.scrollTop = 0;
   if (!opts.skipStagger) {
-    staggerSheetContent(sbd, { mode: fromOpen ? 'open' : 'tab', scrollTop: 0 });
+    staggerSheetContent(sbd, { mode: fromOpen ? 'open' : 'tab', scrollTop: 0, exactRects: !deferInd });
   }
 }
 
@@ -3966,7 +4145,7 @@ export function renderTab(opts = {}) {
 
   if (S.stab === 'pl') {
     plMeta = buildPlacesEntries(b);
-    const initPlCount = 9;
+    const initPlCount = 10;
     if (canStream && _plFilter === 'all' && plMeta.total > initPlCount) {
       const head = renderEntriesChunk(plMeta.entries, 0, initPlCount);
       h = head.html;
@@ -3998,7 +4177,7 @@ export function renderTab(opts = {}) {
     }
   } else if (S.stab === 'days') {
     const bi = S.sb;
-    const initDayRows = 9;
+    const initDayRows = 10;
     if (S.SDAY) {
       const dd = b.days.find(x => x.d === S.SDAY);
       if (dd) {
@@ -4443,7 +4622,7 @@ export function renderTab(opts = {}) {
     sbd.scrollTop = 0;
   }
   if (!opts.skipStagger) {
-    staggerSheetContent(sbd, { mode: fromOpen ? 'open' : 'tab', scrollTop: initScrollTop });
+    staggerSheetContent(sbd, { mode: fromOpen ? 'open' : 'tab', scrollTop: initScrollTop, exactRects: !deferInd });
   }
   if (!fromOpen || RM()) {
     initScheduleSyncForBody(sbd);
