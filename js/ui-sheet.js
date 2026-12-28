@@ -1708,7 +1708,7 @@ function bkRowsForDays(ds) {
 function bkBlock(ds) {
   const r = bkRowsForDays(ds);
   return r.length
-    ? `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Брони и слоты</h4><small>⏳ забронировать заранее</small></div></div><div class="sd-bd"><div class="ref-tbl">${r.map(x => `<div class="ref-row"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`).join('')}</div></div></div>`
+    ? `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Брони и слоты</h4><small>⏳ осталось забронировать</small></div></div><div class="sd-bd"><div class="ref-tbl">${r.map(x => `<div class="ref-row"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`).join('')}</div></div></div>`
     : '';
 }
 
@@ -1729,7 +1729,7 @@ function createBkRowStreamer(ds, batchSize = 2) {
       if (!tblEl) {
         sbd.insertAdjacentHTML(
           'beforeend',
-          `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Брони и слоты</h4><small>⏳ забронировать заранее</small></div></div><div class="sd-bd"><div class="ref-tbl">${chunk}</div></div></div>`
+          `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Брони и слоты</h4><small>⏳ осталось забронировать</small></div></div><div class="sd-bd"><div class="ref-tbl">${chunk}</div></div></div>`
         );
         const lastSd = sbd.lastElementChild;
         tblEl = lastSd ? lastSd.querySelector('.ref-tbl') : null;
@@ -2333,6 +2333,15 @@ function dayLogisticsMeta(k) {
   return trnTxt ? { ico: 'trn', text: trnTxt } : null;
 }
 
+function renderCalloutBody(items, listCls) {
+  const clean = (Array.isArray(items) ? items : items != null ? [items] : [])
+    .map(x => String(x || '').trim())
+    .filter(Boolean);
+  if (!clean.length) return '';
+  if (clean.length === 1) return `<span>${lnk(clean[0])}</span>`;
+  return `<ul class="${listCls}">${clean.map(t => `<li>${lnk(t)}</li>`).join('')}</ul>`;
+}
+
 function buildDayShellMeta(bi, d, { hideHead = false } = {}) {
   const wxStamp = S.WX ? String(S.WX.t || 1) : '0';
   const nowIdx = nowRow(d.d);
@@ -2364,7 +2373,13 @@ function buildDayShellMeta(bi, d, { hideHead = false } = {}) {
         ]
       : [];
   const br = D.BORDER[d.d];
-  const am = [...(d.am || []), ...(br ? [br] : []), ...ice];
+  const am = [
+    ...(Array.isArray(d.am) ? d.am : d.am ? [d.am] : []),
+    ...(br ? (Array.isArray(br) ? br : [br]) : []),
+    ...ice
+  ]
+    .map(x => String(x || '').trim())
+    .filter(Boolean);
 
   let hdHtml = '';
   let pinnedHtml = '';
@@ -2439,14 +2454,32 @@ function buildDayShellMeta(bi, d, { hideHead = false } = {}) {
     }
   }
   const amHtml = am.length
-    ? `<div class="tmr am">${svgI('srise', '')}<div><b>Утром</b>${am.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>`
+    ? `<div class="tmr am">${svgI('srise', '')}<div class="tmr-in"><b>Утром</b>${renderCalloutBody(am, 'tmr-list')}</div></div>`
     : '';
   const infoInner = hideHead ? amHtml : amHtml + wxNoteHtml;
   const infoHtml = infoInner ? `<div class="sd-info">${infoInner}</div>` : '';
   const openHtml = hideHead
     ? `<div class="sd sd-no-hd${d.d === TODAY ? ' today' : ''}" data-d="${d.d}"><div class="sd-bd">${infoHtml}<div class="stl">`
     : `<div class="sd${d.d === TODAY ? ' today' : ''}" data-d="${d.d}">${hdHtml}<div class="sd-bd">${infoHtml}<div class="stl">`;
-  const tailHtml = `${d.n ? `<div class="sn"><b>Важно</b><span>${lnk(d.n)}</span></div>` : ''}${D.MVD.has(d.d) ? chkIn(b, bi) : ''}${d.tm ? `<div class="tmr">${svgI('moon', '')}<div><b>На завтра</b>${d.tm.map(t => `<span>${lnk(t)}</span>`).join('')}</div></div>` : ''}`;
+  const nItems = (
+    Array.isArray(d.n)
+      ? d.n.flatMap(x => String(x || '').split('\n'))
+      : d.n
+        ? String(d.n).split('\n')
+        : []
+  )
+    .map(x => x.trim())
+    .filter(Boolean);
+  const nHtml = nItems.length
+    ? `<div class="sn${nItems.length > 1 ? ' sn-multi' : ''}"><b>Важно</b>${renderCalloutBody(nItems, 'sn-list')}</div>`
+    : '';
+  const tmItems = (Array.isArray(d.tm) ? d.tm : d.tm ? [d.tm] : [])
+    .map(x => String(x || '').trim())
+    .filter(Boolean);
+  const tmHtml = tmItems.length
+    ? `<div class="tmr">${svgI('moon', '')}<div class="tmr-in"><b>На завтра</b>${renderCalloutBody(tmItems, 'tmr-list')}</div></div>`
+    : '';
+  const tailHtml = `${nHtml}${D.MVD.has(d.d) ? chkIn(b, bi) : ''}${tmHtml}`;
   return { cacheKey, cached: null, bi, d, nowIdx, cnBySlot, inlineCnBySlot, openHtml, tailHtml, pinnedHtml };
 }
 
@@ -3579,8 +3612,7 @@ export function renderGuide(opts = {}) {
       h = secs.map((g, idx) => refSecHtml(g, idx, (g.rows || []).map(refRowHtml).join(''))).join('');
     }
   } else {
-    const isEuro = !S.TRIP || S.TRIP.id === 'eurotour';
-    const bkSub = isEuro ? '⏳ включая рестораны и виньетки' : '⏳ рестораны и билеты';
+    const bkSub = '⏳ осталось забронировать';
     const bkList = D.BK || [];
     if (isVaultUnlocked()) {
       const publicBkHtml = `<div class="sd"><div class="sdh"><div class="sdd">${svgI('lnk', '')}</div><div class="sdt"><h4>Все брони и слоты</h4><small>${bkSub}</small></div></div><div class="sd-bd"><div class="ref-tbl">${bkList.map(x => `<div class="ref-row"><b>${x[0]}</b><span>${lnk(x[1])}</span></div>`).join('')}</div></div></div>`;

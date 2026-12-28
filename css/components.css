@@ -3808,6 +3808,7 @@ html[data-theme=dark] .sn b {
 }
 .sn span {
   min-width: 0;
+  overflow-wrap: break-word;
 }
 .sn q {
   display: block;
@@ -3815,6 +3816,10 @@ html[data-theme=dark] .sn b {
   font-style: italic;
   quotes: none;
   color: var(--color-neutral-900);
+}
+.sn.sn-multi {
+  flex-direction: column;
+  gap: 4px;
 }
 .sn.nt {
   flex-direction: column;
@@ -3895,6 +3900,9 @@ html[data-theme=dark] .chk > svg {
   color: var(--color-neutral-500);
   margin-top: 2px;
 }
+.tmr-in {
+  min-width: 0;
+}
 .tmr b {
   display: block;
   font-size: 11px;
@@ -3902,13 +3910,59 @@ html[data-theme=dark] .chk > svg {
   letter-spacing: .04em;
   color: var(--color-neutral-700);
   font-weight: 700;
-  margin-bottom: 2px;
+  margin-bottom: 3px;
+}
+.tmr strong {
+  color: var(--color-neutral-900);
+  font-weight: 700;
 }
 .tmr span {
   display: block;
+  overflow-wrap: break-word;
 }
 .tmr span + span {
   margin-top: 3px;
+}
+.tmr-list,
+.sn-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.tmr-list li,
+.sn-list li {
+  position: relative;
+  padding-left: 11px;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.tmr-list li::before,
+.sn-list li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 6.5px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--color-neutral-400);
+}
+html[data-theme=dark] .tmr-list li::before {
+  background: var(--color-neutral-500);
+}
+.tmr.am .tmr-list li::before,
+.sn-list li::before {
+  background: var(--color-accent-500);
+  opacity: .82;
+}
+html[data-theme=dark] .tmr.am .tmr-list li::before,
+html[data-theme=dark] .sn-list li::before {
+  background: var(--color-accent-500);
+  opacity: .9;
 }
 
 .hrw {
