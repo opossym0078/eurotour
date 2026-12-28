@@ -268,7 +268,8 @@ function makeCardState() {
     pe: '',
     isTab: false,
     isDocking: false,
-    isTabFirst: false,
+    tabWing: '',
+    tabSh: '',
     isFront: false,
     isCurBase: false,
     isOffscreen: false,
@@ -726,6 +727,10 @@ function startBaseBlend(fromBase, toBase, opts = {}) {
   _dmBaseBlendU = 0;
 
   const tabs = new Array(count);
+  const loSpan = fromBase != null && toBase != null ? Math.min(fromBase, toBase) : -1;
+  const hiSpan = fromBase != null && toBase != null ? Math.max(fromBase, toBase) : -1;
+  const wingFor = (idx, act) => (act == null || idx < act ? 'l' : idx === act ? 'act' : 'r');
+  const slideFor = w => (w === 'l' ? -1 : w === 'r' ? 1 : 0);
   for (let i = 0; i < count; i++) {
     const endSlot = tabSlot(i, count, toBase, railW, isMob, offset, rowScale);
     const tx = insetX + endSlot.x * rowScale;
@@ -734,7 +739,15 @@ function startBaseBlend(fromBase, toBase, opts = {}) {
     const isAct = toBase != null && i === toBase;
     const isPrev = fromBase != null && i === fromBase;
     const dist = toBase != null ? Math.abs(i - toBase) : 0;
+    const distFromOld = fromBase != null ? Math.abs(i - fromBase) : 0;
+    const isBetween = loSpan >= 0 && i > loSpan && i < hiSpan;
     const delayMs = isAct || isPrev ? 0 : Math.min(20, dist * 14);
+    const startWing = prevSpring && prevSpring.tabs[i] ? prevSpring.tabs[i].curWing : wingFor(i, fromBase);
+    const targetWing = wingFor(i, toBase);
+    // Intermediate pages turn sequentially like flipping book pages from one wing to the opposite!
+    const flipAtMs = isAct || isPrev ? 0 : isBetween ? distFromOld * 26 : 0;
+    const startSlide = prevSpring && prevSpring.tabs[i] ? prevSpring.tabs[i].slide : slideFor(startWing);
+    const targetSlide = slideFor(targetWing);
     if (prevSpring && prevSpring.tabs[i]) {
       const old = prevSpring.tabs[i];
       tabs[i] = {
@@ -750,6 +763,12 @@ function startBaseBlend(fromBase, toBase, opts = {}) {
         rot: isAct || isPrev ? 0 : old.rot,
         vrot: isAct || isPrev ? 0 : old.vrot,
         delayMs,
+        flipAtMs,
+        curWing: flipAtMs === 0 ? targetWing : startWing,
+        targetWing,
+        slide: startSlide,
+        startSlide,
+        targetSlide,
         isAct,
         isPrev
       };
@@ -768,6 +787,12 @@ function startBaseBlend(fromBase, toBase, opts = {}) {
         rot: 0,
         vrot: 0,
         delayMs,
+        flipAtMs,
+        curWing: flipAtMs === 0 ? targetWing : startWing,
+        targetWing,
+        slide: startSlide,
+        startSlide,
+        targetSlide,
         isAct,
         isPrev
       };
@@ -802,8 +827,15 @@ function startBaseBlend(fromBase, toBase, opts = {}) {
     let allSettled = true;
     for (let i = 0; i < sp.tabs.length; i++) {
       const tb = sp.tabs[i];
-      if (elapsedMs < tb.delayMs) {
+      if (tb.curWing !== tb.targetWing && elapsedMs >= tb.flipAtMs) {
+        tb.curWing = tb.targetWing;
+      }
+      const flipU = dmSmooth(dmClamp((elapsedMs - tb.flipAtMs) / 160, 0, 1));
+      tb.slide = dmLerp(tb.startSlide, tb.targetSlide, flipU);
+      if (elapsedMs < tb.delayMs || elapsedMs < tb.flipAtMs + 160) {
         allSettled = false;
+      }
+      if (elapsedMs < tb.delayMs) {
         continue;
       }
       const wPos = tb.isAct || tb.isPrev ? SP_W_ACT : SP_W_NEB;
@@ -1133,10 +1165,11 @@ function measureTabFitW(shortName, isWide, isOv = false) {
       if (m && Number.isFinite(m.width) && m.width > 0) textW = m.width;
     }
   } catch (e) {}
-  // Balanced 9px left + 9px right padding + 2px borders + 2px buffer (zero digit badge on active tab!)
+  // Generous 15px desktop / 13px mobile horizontal padding + 2px buffer (borderless G1-A active tab, no digit badge!)
   // Overview tab keeps 14px star + 5px gap = +19px
-  const raw = Math.ceil(textW + (isOv ? 19 : 0) + 22);
-  return isWide ? dmClamp(raw, 60, 168) : dmClamp(raw, 56, 156);
+  const padTotal = isWide ? 32 : 28;
+  const raw = Math.ceil(textW + (isOv ? 19 : 0) + padTotal);
+  return isWide ? dmClamp(raw, 68, 178) : dmClamp(raw, 62, 164);
 }
 
 function tabSlot(i, count, activeCurBaseIdx, railW, isMob = false, cardsOffset = 0, rowScale = DM_TAB_ROW_SCALE) {
@@ -1232,7 +1265,7 @@ function readMobilePopH() {
 
 function clearCardMorphInline(el) {
   if (!el) return;
-  el.classList.remove('dm-card', 'dm-tab', 'dm-docking', 'dm-tab-first', 'dm-front', 'dm-cur-base', 'dm-other-trip', 'dm-offscreen', 'dm-hidden');
+  el.classList.remove('dm-card', 'dm-tab', 'dm-docking', 'dm-wing-l', 'dm-wing-r', 'dm-sh-l', 'dm-sh-r', 'dm-front', 'dm-cur-base', 'dm-other-trip', 'dm-offscreen', 'dm-hidden');
   el.style.transform = '';
   el.style.transformOrigin = '';
   el.style.removeProperty('--dm-dock');
@@ -1761,7 +1794,7 @@ function measureMorphCards(force = false) {
   // Batch writes before reading offsetHeight to prevent interleaved reflows
   for (let i = 0; i < _dmCards.length; i++) {
     const r = _dmCards[i];
-    r.el.classList.remove('dm-tab', 'dm-docking', 'dm-tab-first', 'dm-front', 'dm-cur-base', 'dm-offscreen', 'dm-hidden');
+    r.el.classList.remove('dm-tab', 'dm-docking', 'dm-wing-l', 'dm-wing-r', 'dm-sh-l', 'dm-sh-r', 'dm-front', 'dm-cur-base', 'dm-offscreen', 'dm-hidden');
     r.el.style.transformOrigin = '';
     r.el.style.removeProperty('--dm-dock');
     r.el.style.width = railW + 'px';
@@ -2463,9 +2496,13 @@ function layoutCardMorph(progress) {
           r.el.style.removeProperty('--dm-dock');
         }
         setSt(r.el, 'transformOrigin', '', st, 'tOrg');
-        if (st.isTabFirst) {
-          st.isTabFirst = false;
-          r.el.classList.remove('dm-tab-first');
+        if (st.tabWing !== '') {
+          st.tabWing = '';
+          r.el.classList.remove('dm-wing-l', 'dm-wing-r');
+        }
+        if (st.tabSh !== '') {
+          st.tabSh = '';
+          r.el.classList.remove('dm-sh-l', 'dm-sh-r');
         }
         if (st.isFront) {
           st.isFront = false;
@@ -3070,8 +3107,6 @@ function layoutCardMorph(progress) {
             (_dmClosingTargetIdx == null || _dmClosingTargetIdx <= closingBase)) ||
           (isMob && !isDay && isPopOpen && activePopBase != null && localIdx === activePopBase))
     );
-    const isTabFirst = Boolean(isTab && localIdx === 0);
-
     let drawX;
     let drawW;
     let tabLift = activeTabIdx == null ? 1 : isCurBase ? 1 : 0;
@@ -3097,6 +3132,30 @@ function layoutCardMorph(progress) {
       drawW = w * cardScale;
     }
 
+    const hasActiveTab = activeTabIdx != null && activeTabIdx >= 0 && activeTabIdx < foldedCnt;
+    const tabWing = !isTab
+      ? ''
+      : springEntry
+        ? springEntry.curWing === 'act'
+          ? ''
+          : springEntry.curWing
+        : isCurBase
+          ? ''
+          : !hasActiveTab || localIdx < activeTabIdx
+            ? 'l'
+            : 'r';
+    const tabSh = !isTab || isCurBase
+      ? ''
+      : tabWing === 'l'
+        ? localIdx > 0
+          ? 'l'
+          : ''
+        : tabWing === 'r'
+          ? localIdx < foldedCnt - 1
+            ? 'r'
+            : ''
+          : '';
+
     if (foldAmt > 0.002) {
       const dropAmt = (1 - tabLift) * tabInactiveDrop * foldAmt;
       if (isWide) {
@@ -3109,7 +3168,19 @@ function layoutCardMorph(progress) {
       }
     }
     if (isTab) {
-      z = isCurBase ? 25 : 2 + localIdx;
+      if (!hasActiveTab) {
+        z = 2 + localIdx;
+      } else if (isCurBase) {
+        z = 28;
+      } else if (springEntry && springEntry.isPrev && performance.now() - _dmTabSpring.startTs < 85) {
+        z = 26;
+      } else if (tabWing === 'l') {
+        z = 24 - Math.max(1, activeTabIdx - localIdx);
+      } else if (tabWing === 'r') {
+        z = 24 - Math.max(1, localIdx - activeTabIdx);
+      } else {
+        z = 2 + localIdx;
+      }
     }
     const isOffscreen = isWide && !isTab && (y > railH + 80 || op <= 0.01);
 
@@ -3160,9 +3231,15 @@ function layoutCardMorph(progress) {
       if (wantDockVar) r.el.style.setProperty('--dm-dock', wantDockVar);
       else r.el.style.removeProperty('--dm-dock');
     }
-    if (st.isTabFirst !== isTabFirst) {
-      st.isTabFirst = isTabFirst;
-      r.el.classList.toggle('dm-tab-first', isTabFirst);
+    if (st.tabWing !== tabWing) {
+      st.tabWing = tabWing;
+      r.el.classList.toggle('dm-wing-l', tabWing === 'l');
+      r.el.classList.toggle('dm-wing-r', tabWing === 'r');
+    }
+    if (st.tabSh !== tabSh) {
+      st.tabSh = tabSh;
+      r.el.classList.toggle('dm-sh-l', tabSh === 'l');
+      r.el.classList.toggle('dm-sh-r', tabSh === 'r');
     }
     if (st.isFront !== isFront) {
       st.isFront = isFront;
@@ -3304,15 +3381,22 @@ function layoutCardMorph(progress) {
     const targetIconOnly = targetTabW != null && !isCurBase && targetTabW <= loNameW;
     const hideNumBadge = !r.isOv && !isIconOnly && !targetIconOnly;
     const ovPx = isMob ? DM_TAB_OVERLAP_MOB : DM_TAB_OVERLAP_DESK;
-    const ovLeft = !isCurBase && activeTabIdx != null && localIdx === activeTabIdx + 1 ? ovPx : 0;
     const isWalletSlice = (isWalletDesk && !(unified && inIst && i >= split)) || isWalletMob;
-    const ovRight = isCurBase
-      ? 0
-      : isWalletSlice && localIdx === k - 1
-        ? dmLerp(0, ovPx, uWalletPrev)
-        : localIdx < foldedCnt - 1
-          ? ovPx
-          : 0;
+    let ovLeft = 0;
+    let ovRight = 0;
+    if (springEntry) {
+      // Smoothly glide optical center during page-turn flip (slide: -1 left-wing -> 0 active -> +1 right-wing)
+      ovLeft = Math.max(0, springEntry.slide) * ovPx;
+      ovRight = Math.max(0, -springEntry.slide) * ovPx;
+    } else if (!isCurBase) {
+      if (tabWing === 'r') {
+        ovLeft = ovPx;
+      } else if (isWalletSlice && localIdx === k - 1) {
+        ovRight = dmLerp(0, ovPx, uWalletPrev);
+      } else if (localIdx < foldedCnt - 1) {
+        ovRight = ovPx;
+      }
+    }
 
     if (r.nts) {
       const ntsOp = isFullyFolded ? 0 : Math.min(subOp, titleKeep);
@@ -3344,8 +3428,7 @@ function layoutCardMorph(progress) {
       }
     }
 
-    const stripeH = isCurBase ? 3 : 2.5;
-    const padTop = dmLerp(10, stripeH, foldAmt);
+    const padTop = dmLerp(10, 0, foldAmt);
     const padBot = dmLerp(9, tabTuck, foldAmt);
     const hdBaseH = r.fullHdH || h;
     const hdH = Math.min(h, dmLerp(hdBaseH, h, foldAmt));
@@ -3364,7 +3447,7 @@ function layoutCardMorph(progress) {
         );
         setSt(r.hd, 'gap', '0px', st, 'hdGap');
       } else {
-        const sidePad = 9;
+        const sidePad = isCurBase ? (isWide ? 15 : 13) : isWide ? 11 : 9;
         const padL = dmLerp(13, sidePad + ovLeft, foldAmt);
         const padR = dmLerp(13, sidePad + ovRight, foldAmt);
         const gapVal = hideNumBadge ? dmLerp(10, 0, numOut) : dmLerp(10, 5, foldAmt);
