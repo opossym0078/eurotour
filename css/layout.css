@@ -97,7 +97,7 @@ html[data-theme=dark] #map {
   top: calc(max(env(safe-area-inset-top, 0px), var(--sat, 0px)) + 10px);
   padding: 9px 10px 9px 14px;
   border-radius: 20px;
-  overflow: hidden;
+  overflow: visible;
   background-image: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-500) 26%, transparent) 0%, color-mix(in srgb, var(--color-accent-500) 12%, transparent) 48%, transparent 82%);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -190,6 +190,8 @@ html[data-theme=dark] .trip-bar-inline .ib-h1 > span:not(.ht) {
 #top .btn-icon,
 #topGhost .btn-icon,
 .trip-bar-inline .btn-icon {
+  position: relative;
+  overflow: visible;
   width: 28px;
   height: 28px;
   border: 0;
@@ -198,6 +200,15 @@ html[data-theme=dark] .trip-bar-inline .ib-h1 > span:not(.ht) {
   color: var(--color-neutral-700);
   box-shadow: none;
   transition: transform .14s cubic-bezier(.2, 0, 0, 1);
+}
+#top .btn-icon::after,
+.trip-bar-inline .btn-icon::after {
+  content: '';
+  position: absolute;
+  top: -12px;
+  bottom: -4px;
+  left: -0.75px;
+  right: -0.75px;
 }
 #topGhost .btn-icon {
   transition: none;
@@ -278,6 +289,8 @@ html[data-theme=dark] #topGhost .tg-theme .th-m {
 }
 #todayBtn,
 #topGhost .tg-today {
+  position: relative;
+  overflow: visible;
   height: 28px;
   padding: 0 10px;
   margin-left: 2px;
@@ -289,6 +302,14 @@ html[data-theme=dark] #topGhost .tg-theme .th-m {
   box-shadow: none;
   cursor: pointer;
   white-space: nowrap;
+}
+#todayBtn::after {
+  content: '';
+  position: absolute;
+  top: -12px;
+  bottom: -4px;
+  left: -1.5px;
+  right: -2px;
 }
 #todayBtn:hover {
   filter: brightness(1.06);
@@ -372,6 +393,7 @@ html[data-theme=dark] .ib-strip::before {
   font-variant-numeric: tabular-nums;
   color: var(--color-neutral-900);
   font-weight: 400;
+  pointer-events: none;
 }
 #strip .sg.on small,
 #strip .sg.sel small,
@@ -391,7 +413,17 @@ html[data-theme=dark] .ib-strip::before {
   background: none;
   cursor: pointer;
   position: relative;
+  overflow: visible;
   min-width: 0;
+}
+#strip .dy::after,
+.ib-strip .dy::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -2px;
+  bottom: -24px;
 }
 #strip .dy::before,
 .ib-strip .dy::before {
@@ -1360,7 +1392,7 @@ html[data-theme=dark] #a2hs button:not(.x) {
     width: var(--sw);
     padding: 9px 10px 9px 14px;
     border-radius: 20px;
-    overflow: hidden;
+    overflow: visible;
     background: var(--lg-card);
     background-image: linear-gradient(125deg, color-mix(in srgb, var(--color-accent-500) 26%, transparent) 0%, color-mix(in srgb, var(--color-accent-500) 12%, transparent) 48%, transparent 82%);
     -webkit-backdrop-filter: var(--lg-blur);

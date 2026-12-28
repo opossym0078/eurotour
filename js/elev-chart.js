@@ -15,7 +15,9 @@ import { onRouteAnimProgress, getRouteAnimState, drawModeBadge } from './route-a
 const MIN_Y_SPAN = 40;
 const MIN_SEG_SPAN = 0.065;
 const MORPH_MS = 340;
-const HEAD_FADE_MS = 240;
+const HEAD_FADE_MS = 420;
+const SPRING_OMEGA = 6.2;
+const SPRING_ZETA = 0.9;
 const TAP_SLOP_PX = 8;
 const BADGE_R = 9;
 const PAD_X = 12;
@@ -74,6 +76,12 @@ function clamp(v, lo, hi) {
 
 function lerp(a, b, t) {
   return a + (b - a) * t;
+}
+
+function stepSpring(val, vel, target, h) {
+  const acc = SPRING_OMEGA * SPRING_OMEGA * (target - val) - 2 * SPRING_ZETA * SPRING_OMEGA * vel;
+  const nv = vel + acc * h;
+  return [val + nv * h, nv];
 }
 
 function cubicBezier(x1, y1, x2, y2) {
@@ -991,7 +999,7 @@ class ElevChart {
     }
     const { lo: seenMin, hi: seenMax } = this.prefixElevRange(u);
     const seenSpan = seenMax - seenMin;
-    const seedSpan = clamp(daySpan * 0.045, 10, MIN_Y_SPAN);
+    const seedSpan = clamp(daySpan * 0.11, 22, 68);
     let effMin;
     let effMax;
     if (seenSpan < seedSpan) {
@@ -1007,8 +1015,12 @@ class ElevChart {
       effMax = seenMax;
     }
     const effSpan = Math.max(1e-4, effMax - effMin);
-    let lo = effMin - effSpan * 0.08;
-    let hi = effMax + effSpan * 0.14;
+    const endBlend = clamp((u - 0.72) / 0.28, 0, 1);
+    const sEnd = endBlend * endBlend * (3 - 2 * endBlend);
+    const padLo = lerp(0.11, 0.08, sEnd);
+    const padHi = lerp(0.18, 0.14, sEnd);
+    let lo = effMin - effSpan * padLo;
+    let hi = effMax + effSpan * padHi;
     let peak = effMax;
     if (daySpan < MIN_Y_SPAN) {
       const b = clamp((u - 0.55) / 0.45, 0, 1);
@@ -1027,7 +1039,15 @@ class ElevChart {
       return;
     }
     const t = this.computeRevealTargetY(u);
-    this.animY = { lo: t.lo, hi: t.hi, peak: t.peak, ts: performance.now() };
+    this.animY = {
+      lo: t.lo,
+      vLo: 0,
+      hi: t.hi,
+      vHi: 0,
+      peak: t.peak,
+      vPeak: 0,
+      ts: performance.now()
+    };
     this.animYEndFrom = null;
   }
 
@@ -1043,16 +1063,33 @@ class ElevChart {
     }
     const t = this.computeRevealTargetY(u);
     const now = performance.now();
-    const dt = clamp(now - this.animY.ts, 1, 50);
-    const k = 1 - Math.exp(-dt / 72);
-    let lo = lerp(this.animY.lo, t.lo, k);
-    let hi = lerp(this.animY.hi, t.hi, k);
-    let peak = lerp(this.animY.peak, t.peak, k);
+    const dtSec = clamp((now - this.animY.ts) / 1000, 0.001, 0.036);
+    const h = dtSec * 0.5;
+    let { lo, vLo, hi, vHi, peak, vPeak } = this.animY;
+
+    for (let s = 0; s < 2; s++) {
+      [lo, vLo] = stepSpring(lo, vLo, t.lo, h);
+      [hi, vHi] = stepSpring(hi, vHi, t.hi, h);
+      [peak, vPeak] = stepSpring(peak, vPeak, t.peak, h);
+    }
+
     const span = Math.max(1e-4, hi - lo);
-    if (t.seenMin < lo + span * 0.02) lo = Math.min(lo, t.seenMin - span * 0.04);
-    if (t.seenMax > hi - span * 0.04) hi = Math.max(hi, t.seenMax + span * 0.06);
-    if (t.seenMax > peak) peak = Math.max(peak, t.seenMax);
-    this.animY = { lo, hi, peak, ts: now };
+    if (t.seenMax > hi - span * 0.015) {
+      const goalHi = t.seenMax + span * 0.06;
+      const nextHi = lerp(hi, goalHi, 0.25);
+      vHi = Math.max(vHi, ((nextHi - hi) / dtSec) * 0.65);
+      hi = nextHi;
+    }
+    if (t.seenMin < lo + span * 0.015) {
+      const goalLo = t.seenMin - span * 0.06;
+      const nextLo = lerp(lo, goalLo, 0.25);
+      vLo = Math.min(vLo, ((nextLo - lo) / dtSec) * 0.65);
+      lo = nextLo;
+    }
+    if (t.seenMax > peak) {
+      peak = lerp(peak, t.seenMax, 0.25);
+    }
+    this.animY = { lo, vLo, hi, vHi, peak, vPeak, ts: now };
   }
 
   syncInitialAnimState() {

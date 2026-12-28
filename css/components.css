@@ -219,9 +219,16 @@ html[data-theme=dark] .num.numc {
   border-radius: 9px;
 }
 .shd .num.num-stay {
+  position: relative;
+  overflow: visible;
   padding: 0;
   cursor: pointer;
   transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .15s, border-color .15s, color .15s;
+}
+.shd .num.num-stay::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
 }
 .shd .num.num-stay:hover {
   background: var(--lg-tint);
@@ -318,7 +325,7 @@ html[data-theme=dark] .nts {
 }
 .offb-ov {
   position: relative;
-  overflow: hidden;
+  overflow: visible;
   width: 30px;
   height: 30px;
   margin-top: 0;
@@ -328,6 +335,11 @@ html[data-theme=dark] .nts {
   color: var(--color-neutral-800);
   box-shadow: none;
   flex: 0 0 30px;
+}
+.offb-ov::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
 }
 html[data-theme=dark] .offb-ov {
   background: rgba(28, 25, 24, .58);
@@ -824,6 +836,8 @@ html[data-theme=dark] .flt > div + div {
   flex-wrap: nowrap;
 }
 .dtc {
+  position: relative;
+  overflow: visible;
   flex: 1 1 0;
   min-width: 0;
   justify-content: flex-start;
@@ -842,6 +856,14 @@ html[data-theme=dark] .flt > div + div {
   font: 700 clamp(14px, 3.8vw, 15px)/1 var(--font-heading);
   font-variant-numeric: tabular-nums;
   transition: background-color .15s, border-color .15s;
+}
+.dtc::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  left: -2px;
+  right: -2px;
 }
 html[data-theme=dark] .dtc {
   background: var(--lg-chip);
@@ -959,6 +981,8 @@ html[data-theme=dark] .acts a.btn-secondary:hover {
   background: var(--lg-ico);
 }
 .act-dk {
+  position: relative;
+  overflow: visible;
   flex: 1 1 0;
   min-width: 0;
   width: auto;
@@ -971,6 +995,14 @@ html[data-theme=dark] .acts a.btn-secondary:hover {
   place-items: center;
   cursor: pointer;
   transition: background-color .14s ease, color .14s ease, transform .12s ease;
+}
+.act-dk::after {
+  content: '';
+  position: absolute;
+  top: -5px;
+  bottom: -6px;
+  left: -1px;
+  right: -1px;
 }
 html[data-theme=dark] .act-dk {
   color: rgba(243, 239, 236, .74);
@@ -1068,7 +1100,7 @@ html[data-theme=dark] .lgb em {
 /* Elevation interactive Canvas card */
 .elv {
   height: 92px;
-  overflow: hidden;
+  overflow: visible;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--lg-chip);
@@ -1087,6 +1119,7 @@ html[data-theme=dark] .elv {
 }
 .elv-hd {
   position: relative;
+  z-index: 2;
   height: 18px;
   flex: 0 0 18px;
   display: flex;
@@ -1141,6 +1174,8 @@ html[data-theme=dark] .elv {
   display: none;
 }
 .elv-back {
+  position: relative;
+  overflow: visible;
   flex: 0 0 auto;
   height: 18px;
   padding: 0 8px 0 6px;
@@ -1152,6 +1187,14 @@ html[data-theme=dark] .elv {
   cursor: pointer;
   white-space: nowrap;
   transition: background-color .15s, transform .12s cubic-bezier(.2, 0, 0, 1);
+}
+.elv-back::after {
+  content: '';
+  position: absolute;
+  top: -10px;
+  bottom: -12px;
+  left: -8px;
+  right: -8px;
 }
 html[data-theme=dark] .elv-back {
   color: var(--btn-txt-dark);
@@ -1596,10 +1639,12 @@ html[data-theme=dark] #pop .pop-desc a {
   border-top: 0;
 }
 #pop .pop-more-btn {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
+  min-height: 40px;
   padding: 8px 11px;
   border: 0;
   background: transparent;
@@ -1715,6 +1760,8 @@ html[data-theme=dark] #pop .pop-more-ch {
 }
 #pop .pop-btn,
 #pop a.pop-btn {
+  position: relative;
+  overflow: visible;
   width: 28px;
   height: 28px;
   flex: 0 0 28px;
@@ -1728,6 +1775,15 @@ html[data-theme=dark] #pop .pop-more-ch {
   text-decoration: none;
   cursor: pointer;
   transition: background-color .14s ease, color .14s ease, opacity .14s ease, transform .12s ease;
+}
+#pop .pop-btn::after,
+#pop a.pop-btn::after {
+  content: '';
+  position: absolute;
+  top: -6px;
+  bottom: -8px;
+  left: -1px;
+  right: -1px;
 }
 html[data-theme=dark] #pop .pop-btn,
 html[data-theme=dark] #pop a.pop-btn {
@@ -1900,12 +1956,12 @@ html[data-theme=dark] .pl a:not(.btn):not(.pl-dk) {
 /* Editorial underline category filter bar between #tabs and #sbody (.pl-flt / .pl-fchip) */
 .pl-flt {
   position: relative;
-  height: 29px;
-  min-height: 29px;
-  margin: 9px 16px 0;
+  height: 41px;
+  min-height: 41px;
+  margin: 0 16px 0;
   padding: 0;
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: flex-start;
   gap: 16px;
   border-bottom: 1px solid var(--line);
@@ -1942,10 +1998,11 @@ html[data-theme=dark] .pl a:not(.btn):not(.pl-dk) {
 }
 .pl-fchip {
   position: relative;
+  height: 100%;
   border: 0;
   border-radius: 0;
   background: none;
-  padding: 6px 2px 9px;
+  padding: 15px 2px 11px;
   font: 600 12px/1 var(--font-heading);
   color: var(--color-neutral-600);
   display: inline-flex;
@@ -1957,6 +2014,14 @@ html[data-theme=dark] .pl a:not(.btn):not(.pl-dk) {
   appearance: none;
   -webkit-tap-highlight-color: transparent;
   transition: color .22s ease;
+}
+.pl-fchip::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+  right: -5px;
 }
 .pl-fchip:hover {
   color: var(--color-neutral-900);
@@ -2219,6 +2284,8 @@ html[data-theme=dark] .pl-pks.is-free {
 }
 .pl-dk,
 a.pl-dk {
+  position: relative;
+  overflow: visible;
   width: 24px;
   height: 24px;
   flex: 0 0 24px;
@@ -2228,6 +2295,15 @@ a.pl-dk {
   color: var(--color-neutral-600);
   text-decoration: none;
   transition: background-color .14s ease, color .14s ease, transform .12s ease;
+}
+.pl-dk::after,
+a.pl-dk::after {
+  content: '';
+  position: absolute;
+  top: -9px;
+  bottom: -9px;
+  left: -1px;
+  right: -1px;
 }
 html[data-theme=dark] .pl-dk,
 html[data-theme=dark] a.pl-dk {
@@ -2919,6 +2995,11 @@ html[data-theme=dark] .hm-pill.is-ok {
   height: 28px;
   flex: 0 0 28px;
 }
+.hm-dock .pl-dk::after,
+.hm-dock a.pl-dk::after {
+  top: -7px;
+  bottom: -7px;
+}
 .hm-dock .pl-dk svg,
 .hm-dock .pl-dk .ic {
   width: 14px;
@@ -3437,6 +3518,7 @@ html[data-theme=dark] .sr-leg {
 }
 /* Inline same-row clickable walk pill beside drive/transit badge (e.g. Braies, Five Fingers, Ramsau) */
 .sr-leg-sub {
+  position: relative;
   margin: 0;
   padding: 1.5px 7px;
   border: 1px dashed rgba(46, 32, 26, .24);
@@ -3448,6 +3530,14 @@ html[data-theme=dark] .sr-leg {
   -webkit-appearance: none;
   touch-action: manipulation;
   transition: background-color .16s, border-color .16s, color .16s;
+}
+.sr-leg-sub::after {
+  content: '';
+  position: absolute;
+  top: -12px;
+  bottom: -12px;
+  left: -3px;
+  right: -3px;
 }
 html[data-theme=dark] .sr-leg-sub {
   border-color: rgba(255, 255, 255, .20);
@@ -3532,6 +3622,7 @@ html[data-theme=dark] .sr-leg-sub.sr-pin svg {
   transition: background-color .16s, opacity .16s;
 }
 .sr-cpill {
+  position: relative;
   grid-column: 3;
   justify-self: start;
   display: inline-flex;
@@ -3555,6 +3646,14 @@ html[data-theme=dark] .sr-leg-sub.sr-pin svg {
   appearance: none;
   -webkit-tap-highlight-color: transparent;
   transition: background-color .16s, border-color .16s, color .16s, opacity .16s;
+}
+.sr-cpill::after {
+  content: '';
+  position: absolute;
+  top: -8px;
+  bottom: -8px;
+  left: -3px;
+  right: -3px;
 }
 html[data-theme=dark] .sr-cpill {
   border-color: rgba(255, 255, 255, .18);
@@ -3985,10 +4084,16 @@ html[data-theme=dark] .hm-tbl .hrw.is-free > svg {
 }
 
 .cpy {
+  position: relative;
   border-radius: 999px;
   font: 600 11px/1 var(--font-body);
   padding: 7px 12px;
   cursor: pointer;
+}
+.cpy::after {
+  content: '';
+  position: absolute;
+  inset: -8px -4px;
 }
 
 /* Official forecast & webcams footer */
@@ -4087,6 +4192,7 @@ html[data-theme=dark] .wa svg {
   display: none;
 }
 .ck-sync {
+  position: relative;
   appearance: none;
   border: 1px solid var(--line);
   background: var(--lg-chip);
@@ -4097,6 +4203,14 @@ html[data-theme=dark] .wa svg {
   cursor: pointer;
   white-space: nowrap;
   transition: background-color .15s, color .15s, border-color .15s;
+}
+.ck-sync::after {
+  content: '';
+  position: absolute;
+  top: -11px;
+  bottom: -11px;
+  left: -4px;
+  right: -4px;
 }
 .ck-sync:hover {
   background: var(--lg-tint);
@@ -4223,12 +4337,15 @@ html[data-theme=dark] .ckr.bk-ckr:hover {
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
   pointer-events: none;
-  animation: ckb-countdown 3000ms linear forwards;
+  animation: ckb-countdown 2000ms linear forwards;
 }
 .ckb-btn::after {
   content: '';
   position: absolute;
-  inset: -6px;
+  top: -9px;
+  bottom: -9px;
+  left: -10px;
+  right: -6px;
 }
 .ckb-btn > .ckb {
   margin-top: 0;

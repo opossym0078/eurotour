@@ -4,14 +4,17 @@ import { S, DARK, CAS, CC, RM } from './state.js';
 import { trimEnds, sliceTrim } from './geo.js';
 import { D } from './data.js';
 
-const MIN_TOTAL_MS = 900;
-const MAX_TOTAL_MS = 2200;
+const MIN_TOTAL_MS = 1350;
+const MAX_TOTAL_MS = 3300;
 const DOT_FADE_MS = 120;
-const MIN_FWD_STEP_MS = 45;
-const MIN_RET_STEP_MS = 30;
+const MIN_FWD_STEP_MS = 68;
+const MIN_RET_STEP_MS = 45;
 const MIN_WEIGHT_PX = 14;
 const RETURN_WEIGHT_SCALE = 0.5;
 const WEIGHT_EXP = 0.72;
+const WAVE_SPEED_PX_S = 105;
+const WAVE_PAUSE_PX = 56;
+const WAVE_TRAIN_GAP_PX = 480;
 
 // 24x24 Lucide-aligned Path2D vector icon definitions for transport-mode badges
 // (shared by map route playback, live map scrub beacon, and elevation chart cursor)
@@ -704,7 +707,7 @@ function computeSchedule(projSteps) {
 
   const targetDur = Math.max(
     MIN_TOTAL_MS,
-    Math.min(MAX_TOTAL_MS, Math.round(700 + totalW * 3.6 + visibleCount * 38))
+    Math.min(MAX_TOTAL_MS, Math.round(1050 + totalW * 5.4 + visibleCount * 57))
   );
 
   const durs = new Float64Array(n);
@@ -1677,12 +1680,22 @@ function drawShortBreathingHalo(ctx, steps, stepStarts, totalPx, env, isDark) {
   ctx.restore();
 }
 
-function drawSilkPulse(ctx, steps, stepStarts, totalPx, rawPhase, span, isDark) {
+function drawSilkPulse(ctx, steps, stepStarts, totalPx, center, span, isDark) {
   if (totalPx <= 1e-4 || span <= 1e-4) return;
-  const raw = ((rawPhase % 1) + 1) % 1;
-  const eased = raw < 0.5 ? 2 * raw * raw : 1 - Math.pow(-2 * raw + 2, 2) / 2;
-  const env = 0.35 + 0.65 * Math.sin(raw * Math.PI);
-  const center = eased * (totalPx + span);
+  const travelPx = totalPx + span;
+  if (center < 0 || center > travelPx) return;
+  const fadePx = Math.min(span * 0.35, totalPx * 0.35);
+  let env = 1;
+  if (fadePx > 1e-4) {
+    if (center < fadePx) {
+      const u = Math.max(0, Math.min(1, center / fadePx));
+      env = u * u * (3 - 2 * u);
+    } else if (travelPx - center < fadePx) {
+      const u = Math.max(0, Math.min(1, (travelPx - center) / fadePx));
+      env = u * u * (3 - 2 * u);
+    }
+  }
+  if (env <= 0.008) return;
   const slices = Math.max(24, Math.min(32, Math.round(span / 4.5)));
   const bloomScale = isDark ? 0.48 : 0.38;
   const sheenScale = isDark ? 0.88 : 0.80;
@@ -1833,21 +1846,27 @@ function drawWaveFrame(st, elapsedMs) {
   const safeElapsed = Number.isFinite(elapsedMs) && elapsedMs >= 0 ? elapsedMs : 0;
 
   if (totalPx < 14) {
-    const raw = (safeElapsed % 2400) / 2400;
+    const raw = (safeElapsed % 3200) / 3200;
     const breath = 0.5 - 0.5 * Math.cos(raw * Math.PI * 2);
     drawShortBreathingHalo(ctx, projSteps, stepStarts, totalPx, 0.25 + 0.75 * breath, dark);
     return;
   }
 
-  const cycleMs = Math.round(Math.max(2200, Math.min(3000, 2200 + Math.sqrt(totalPx) * 28)));
-  const rawSpan = Math.max(48, Math.min(220, totalPx * 0.36));
+  const rawSpan = Math.max(48, Math.min(180, totalPx * 0.36));
   const span = totalPx < 56 ? Math.min(rawSpan, Math.max(12, totalPx * 0.85)) : rawSpan;
-  const basePhase = (safeElapsed % cycleMs) / cycleMs;
-  const pulseCount = totalPx > 420 ? 2 : 1;
+  const travelPx = totalPx + span;
+  const spacingPx =
+    totalPx > 420
+      ? Math.min(travelPx + WAVE_PAUSE_PX, WAVE_TRAIN_GAP_PX)
+      : travelPx + WAVE_PAUSE_PX;
+  const headDistTotal = (safeElapsed / 1000) * WAVE_SPEED_PX_S;
+  const kMax = Math.floor(headDistTotal / spacingPx);
+  const kMin = Math.max(0, Math.ceil((headDistTotal - travelPx) / spacingPx));
 
-  for (let p = 0; p < pulseCount; p++) {
-    const phase = (basePhase + p * 0.5) % 1;
-    drawSilkPulse(ctx, projSteps, stepStarts, totalPx, phase, span, dark);
+  for (let k = kMin; k <= kMax; k++) {
+    const center = headDistTotal - k * spacingPx;
+    if (center < 0 || center > travelPx) continue;
+    drawSilkPulse(ctx, projSteps, stepStarts, totalPx, center, span, dark);
   }
 }
 

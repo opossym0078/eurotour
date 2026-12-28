@@ -5592,7 +5592,7 @@ export function initSheetEvents() {
         bkCk.classList.add('ck-dn', 'ck-pop', 'ck-wait');
         bkToggle.setAttribute('aria-pressed', 'true');
         bkToggle.setAttribute('aria-label', 'Отменить отметку брони');
-        const timerId = setTimeout(() => commitBkRow(id), 3000);
+        const timerId = setTimeout(() => commitBkRow(id), 2000);
         _bkCountdown.set(id, { id, defaultDone, tripId, rowEl: bkCk, bkCard, inWallet, timerId });
         return;
       }
