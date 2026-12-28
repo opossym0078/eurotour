@@ -4271,7 +4271,7 @@ export function render(anim = true, opts = null) {
           radius: 4.5,
           color: CAS(),
           weight: 1.5,
-          fillColor: S.GREY,
+          fillColor: !act ? CC(ctB(i)) : S.GREY,
           fillOpacity: 1
         }).addTo(lyrSights);
         m.on('click', e => {
