@@ -5542,7 +5542,7 @@ export function initSheetEvents() {
         const toastLabel = shortChkToastLabel((txEl && txEl.textContent) || (row && row[2]) || '');
         setChk(id, on, defaultDone);
         if (on) {
-          showToast(`Отмечено: ${toastLabel}`, 6000, () => undoCheckItem(id, false, defaultDone, toastLabel), 'Отменить');
+          showToast(`Отмечено: ${toastLabel}`, 3000, () => undoCheckItem(id, false, defaultDone, toastLabel), 'Отменить');
         }
         const card = ck.closest('.ck-card');
         if (RM()) {
@@ -5617,7 +5617,7 @@ export function initSheetEvents() {
         setChk(id, true, defaultDone);
         showToast(
           `Отмечено: ${toastLabel}`,
-          6000,
+          3000,
           () => undoCheckItem(id, false, defaultDone, toastLabel, { fromWalletPending: inWallet }),
           'Отменить'
         );

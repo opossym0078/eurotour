@@ -83,14 +83,6 @@ html[data-theme=dark] #map {
   border-top: 1px solid var(--lg-border);
   box-shadow: var(--lg-sh);
 }
-body.map-moving #top,
-body.map-moving #topGhost,
-body.map-moving #gps,
-body.map-moving #sheet {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  background-color: var(--lg-moving);
-}
 #pop.pop-anim > .pop-in {
   will-change: scale, opacity;
   contain: layout paint;

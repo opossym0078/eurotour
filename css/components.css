@@ -4449,11 +4449,6 @@ html[data-theme=dark] .ck-acc-btn > svg:first-child {
 body.sheet-open #schBack {
   display: none;
 }
-body.map-moving #schBack {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  background: var(--lg-moving);
-}
 #schBack .schb-go {
   flex: 1 1 auto;
   min-width: 0;

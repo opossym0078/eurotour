@@ -3659,14 +3659,18 @@ def validate_section_e(v: Validator) -> None:
             f"E[Perf]: css/layout.css must not apply live backdrop-filter to .trip-peek* tabs (found in {peek_blur_rules}; see AGENTS.md)",
         )
 
-        has_moving_no_blur = any(
-            "body.map-moving" in sel
-            and re.search(r"(?:^|[;\s])backdrop-filter\s*:\s*none\b", body, re.I)
+        moving_blur_blink_rules = [
+            sel
             for sel, body in layout_rules
-        )
+            if "body.map-moving" in sel
+            and (
+                re.search(r"(?:^|[;\s])(?:-webkit-)?backdrop-filter\s*:\s*none\b", body, re.I)
+                or "--lg-moving" in body
+            )
+        ]
         v.check(
-            has_moving_no_blur,
-            "E[Perf]: css/layout.css must disable backdrop-filter: none under body.map-moving (see AGENTS.md)",
+            not moving_blur_blink_rules,
+            f"E[Perf]: css/layout.css must not disable backdrop-filter or swap to --lg-moving under body.map-moving (causes window opacity blink; found in {moving_blur_blink_rules}; see AGENTS.md)",
         )
 
         v.check(
@@ -3728,6 +3732,20 @@ def validate_section_e(v: Validator) -> None:
         v.check(
             not comp_peek_blur,
             f"E[Perf]: css/components.css must not apply live backdrop-filter to .trip-peek* (found in {comp_peek_blur}; see AGENTS.md)",
+        )
+
+        comp_moving_blur_blink = [
+            sel
+            for sel, body in comp_rules
+            if "body.map-moving" in sel
+            and (
+                re.search(r"(?:^|[;\s])(?:-webkit-)?backdrop-filter\s*:\s*none\b", body, re.I)
+                or "--lg-moving" in body
+            )
+        ]
+        v.check(
+            not comp_moving_blur_blink,
+            f"E[Perf]: css/components.css must not disable backdrop-filter or swap to --lg-moving under body.map-moving (causes window opacity blink; found in {comp_moving_blur_blink}; see AGENTS.md)",
         )
 
         v.check(
