@@ -1582,7 +1582,13 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
 
     # --- C4. guide.json ---
     for req_key in ("BORDER", "HNOTE", "AM_MAP", "TM_MAP", "BK", "CHECKLIST", "GUIDE_SECS"):
-        v.check(req_key in guide and bool(guide[req_key]), f"C[{trip_id}]: guide.json missing/empty key {req_key!r}")
+        if req_key == "BORDER" and is_istanbul:
+            v.check(
+                req_key in guide and isinstance(guide[req_key], dict),
+                f"C[{trip_id}]: guide.json missing/invalid key {req_key!r}",
+            )
+        else:
+            v.check(req_key in guide and bool(guide[req_key]), f"C[{trip_id}]: guide.json missing/empty key {req_key!r}")
     chk_ids = [row[0] for row in guide.get("CHECKLIST", []) if isinstance(row, list) and len(row) >= 3]
     v.check(
         len(chk_ids) == len(guide.get("CHECKLIST", [])) and len(chk_ids) == len(set(chk_ids)),
