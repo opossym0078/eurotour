@@ -18,7 +18,7 @@ body.vault-open #gtoast {
   border-radius: 999px;
   background: var(--lg-tint);
   color: var(--color-accent-700);
-  font: 600 11.5px/1.2 var(--font-body);
+  font: 600 var(--fs-xs)/1.2 var(--font-body);
   cursor: pointer;
   white-space: nowrap;
   vertical-align: middle;
@@ -150,12 +150,12 @@ html[data-theme=dark] .vm-ico {
 }
 .vm-hdt h3 {
   margin: 0;
-  font: 700 16px/1.2 var(--font-heading);
+  font: 700 var(--fs-lg)/1.2 var(--font-heading);
   color: var(--color-neutral-900);
 }
 .vm-hdt p {
   margin: 2px 0 0;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   line-height: 1.3;
   color: var(--color-neutral-600);
 }
@@ -188,13 +188,13 @@ html[data-theme=dark] .vm-ico {
   border: 0;
   background: transparent;
   color: var(--color-neutral-900);
-  font: 600 13.5px/1.3 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font: 600 var(--fs-md)/1.3 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   padding: 7px 0;
 }
 .vm-input::placeholder {
   font-family: var(--font-body);
   font-weight: 400;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   color: var(--color-neutral-500);
 }
 .vm-paste {
@@ -209,7 +209,7 @@ html[data-theme=dark] .vm-ico {
   border-radius: 8px;
   background: var(--lg-tint);
   color: var(--color-accent-700);
-  font: 600 12px/1 var(--font-body);
+  font: 600 var(--fs-xs)/1 var(--font-body);
   cursor: pointer;
   white-space: nowrap;
   transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .15s;
@@ -238,7 +238,7 @@ html[data-theme=dark] .vm-paste {
   display: none;
   padding: 7px 10px;
   border-radius: 10px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   line-height: 1.35;
   background: rgba(192, 57, 59, .12);
@@ -257,7 +257,7 @@ html[data-theme=dark] .vm-err {
   height: 44px;
   border-radius: 12px;
   padding: 0 18px;
-  font-size: 14px;
+  font-size: var(--fs-md);
   font-weight: 700;
 }
 .vm-submit svg {
@@ -267,7 +267,7 @@ html[data-theme=dark] .vm-err {
 .vm-foot {
   margin-top: 10px;
   text-align: center;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   line-height: 1.35;
   color: var(--color-neutral-600);
 }
@@ -305,7 +305,7 @@ html[data-theme=dark] .vm-err {
   padding: 7px 12px;
   background: var(--lg-chip);
   color: var(--color-neutral-700);
-  font: 600 12px/1.1 var(--font-body);
+  font: 600 var(--fs-xs)/1.1 var(--font-body);
   cursor: pointer;
   white-space: nowrap;
   transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .15s, color .15s;
@@ -333,7 +333,7 @@ html[data-theme=dark] .vm-err {
 }
 
 .vw-sec-hd {
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   letter-spacing: .08em;
   text-transform: uppercase;
@@ -434,14 +434,14 @@ html[data-theme=dark] .vw-ico {
 }
 .vw-htxt h4 {
   margin: 0;
-  font: 700 14.5px/1.22 var(--font-heading);
+  font: 700 var(--fs-lg)/1.22 var(--font-heading);
   color: var(--color-neutral-900);
   overflow-wrap: break-word;
 }
 .vw-htxt small {
   display: block;
   margin-top: 2px;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
   color: var(--color-neutral-600);
@@ -449,7 +449,7 @@ html[data-theme=dark] .vw-ico {
 }
 
 .vw-next-eyebrow {
-  font-size: 10px;
+  font-size: var(--fs-micro);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: .06em;
@@ -466,7 +466,7 @@ html[data-theme=dark] .vw-next-eyebrow {
   white-space: nowrap;
   padding: 3px 8px;
   border-radius: 999px;
-  font: 700 11px/1.25 var(--font-heading);
+  font: 700 var(--fs-2xs)/1.25 var(--font-heading);
   font-variant-numeric: tabular-nums;
   background: var(--lg-tint);
   color: var(--color-accent-700);
@@ -493,7 +493,7 @@ html[data-theme=dark] .vw-dt-pill {
   white-space: nowrap;
   padding: 3px 9px;
   border-radius: 999px;
-  font: 700 11px/1.25 var(--font-body);
+  font: 700 var(--fs-2xs)/1.25 var(--font-body);
   font-variant-numeric: tabular-nums;
   background: color-mix(in srgb, var(--color-accent-500) 13%, transparent);
   color: var(--color-accent-700);
@@ -567,7 +567,7 @@ html[data-theme=dark] .vw-pill-st.is-ok {
   height: 36px;
   border-radius: 11px;
   padding: 0 14px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 700;
   margin-left: auto;
 }
@@ -577,7 +577,7 @@ html[data-theme=dark] .vw-pill-st.is-ok {
 }
 
 .vw-sub {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.38;
   color: color-mix(in srgb, var(--color-neutral-900) 76%, var(--color-accent-800));
 }
@@ -589,7 +589,7 @@ html[data-theme=dark] .vw-sub {
 .vw-warn {
   padding: 7px 10px;
   border-radius: 11px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   line-height: 1.38;
 }
@@ -626,7 +626,7 @@ html[data-theme=dark] .vw-warn.tone-ok {
   border-radius: 9px;
   background: rgba(255, 255, 255, .72);
   color: var(--color-neutral-900);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.2;
   cursor: pointer;
   transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .15s;
@@ -644,12 +644,12 @@ html[data-theme=dark] .vw-code:hover {
   transform: scale(.96);
 }
 .vw-code small {
-  font-size: 10.5px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   color: var(--color-neutral-600);
 }
 .vw-code code {
-  font: 700 12px/1.2 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font: 700 var(--fs-xs)/1.2 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   color: var(--color-neutral-900);
   overflow-wrap: anywhere;
 }
@@ -692,7 +692,7 @@ html[data-theme=dark] .vw-cp-ok {
   gap: 8px;
   align-items: start;
   padding: 7.5px 10px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.4;
 }
 .vw-tbl-row + .vw-tbl-row {
@@ -701,7 +701,7 @@ html[data-theme=dark] .vw-cp-ok {
 .vw-tbl-lbl {
   color: var(--color-neutral-600);
   font-weight: 600;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   padding-top: 1px;
 }
 .vw-tbl-val {
@@ -743,7 +743,7 @@ html[data-theme=dark] .vw-cp-ok {
   background: var(--lg-chip);
   border: 1px solid var(--line);
   border-left: 3px solid var(--color-accent-500);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   line-height: 1.42;
   color: var(--color-neutral-800);
 }
@@ -808,7 +808,7 @@ html[data-theme=dark] .vw-pass-field:hover {
   background: var(--lg-tint);
 }
 .vw-pf-lbl {
-  font-size: 10.5px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   color: var(--color-neutral-600);
 }
@@ -820,14 +820,14 @@ html[data-theme=dark] .vw-pass-field:hover {
   gap: 6px;
 }
 .vw-pf-val code {
-  font: 700 12.5px/1.25 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font: 700 var(--fs-sm)/1.25 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   color: var(--color-neutral-900);
   overflow-wrap: anywhere;
 }
 .vw-empty {
   padding: 20px 12px;
   text-align: center;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--color-neutral-600);
 }
 
@@ -962,7 +962,7 @@ html[data-theme=dark] .vv-hd {
 }
 .vv-hdt h3 {
   margin: 0;
-  font: 700 15.5px/1.2 var(--font-heading);
+  font: 700 var(--fs-lg)/1.2 var(--font-heading);
   color: var(--color-neutral-900);
   white-space: nowrap;
   overflow: hidden;
@@ -970,7 +970,7 @@ html[data-theme=dark] .vv-hd {
 }
 .vv-sub {
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   color: color-mix(in srgb, var(--color-neutral-900) 76%, var(--color-accent-800));
   white-space: nowrap;
@@ -1004,7 +1004,7 @@ html[data-theme=dark] .vv-sub {
   padding: 11px 2px 10px;
   background: none;
   color: var(--color-neutral-600);
-  font: 600 12.5px/1.1 var(--font-heading);
+  font: 600 var(--fs-sm)/1.1 var(--font-heading);
   cursor: pointer;
   white-space: nowrap;
   transition: color .16s ease;
@@ -1096,7 +1096,7 @@ html[data-theme=dark] .vv-tab.on:hover {
   padding: 8px 12px;
   background: var(--lg-chip);
   color: var(--color-neutral-800);
-  font: 600 12px/1.15 var(--font-body);
+  font: 600 var(--fs-xs)/1.15 var(--font-body);
   cursor: pointer;
   transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .15s, color .15s;
 }
@@ -1133,7 +1133,7 @@ html[data-theme=dark] .vv-qr-card {
 }
 .vv-qr-label,
 html[data-theme=dark] .vv-qr-label {
-  font: 700 13.5px/1.25 var(--font-heading);
+  font: 700 var(--fs-md)/1.25 var(--font-heading);
   color: #141210;
   text-align: center;
 }
@@ -1175,13 +1175,13 @@ html[data-theme=dark] .vv-qr-code {
 }
 .vv-qr-clbl,
 html[data-theme=dark] .vv-qr-clbl {
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   color: #605d5d;
 }
 .vv-qr-code code,
 html[data-theme=dark] .vv-qr-code code {
-  font: 800 15px/1.2 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font: 800 var(--fs-lg)/1.2 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   letter-spacing: .04em;
   color: #141210;
   overflow-wrap: anywhere;
@@ -1200,7 +1200,7 @@ html[data-theme=dark] .vv-qr-code .vw-cp-ok {
   gap: 6px;
 }
 .vv-sec-t {
-  font-size: 10.5px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: .07em;
@@ -1219,14 +1219,14 @@ html[data-theme=dark] .vv-qr-code .vw-cp-ok {
   grid-template-columns: 92px minmax(0, 1fr);
   gap: 8px;
   padding: 8px 10px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
 }
 .vv-det-row + .vv-det-row {
   border-top: 1px solid var(--line);
 }
 .vv-det-row > span {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--color-neutral-600);
 }
@@ -1240,7 +1240,7 @@ html[data-theme=dark] .vv-qr-code .vw-cp-ok {
   width: 100%;
   height: 40px;
   border-radius: 12px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 700;
 }
 .vv-jump-pdf svg,
@@ -1315,7 +1315,7 @@ html[data-theme=dark] .vv-qr-code .vw-cp-ok {
   height: 16px;
 }
 .vv-pg-cnt {
-  font: 700 12.5px/1 var(--font-heading);
+  font: 700 var(--fs-sm)/1 var(--font-heading);
   font-variant-numeric: tabular-nums;
   color: var(--color-neutral-800);
   white-space: nowrap;
@@ -1336,7 +1336,7 @@ html[data-theme=dark] .vv-qr-code .vw-cp-ok {
   padding: 5px 9px;
   background: transparent;
   color: var(--color-neutral-700);
-  font: 700 11.5px/1 var(--font-heading);
+  font: 700 var(--fs-xs)/1 var(--font-heading);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition: background-color .15s, color .15s;
@@ -1420,7 +1420,7 @@ html[data-theme=dark] .vv-overlay.vv-fs .vv-fs-btn {
   border-radius: 8px;
   background: var(--lg-chip);
   color: var(--color-neutral-700);
-  font: 700 11.5px/1 var(--font-heading);
+  font: 700 var(--fs-xs)/1 var(--font-heading);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition: background-color .15s, color .15s, border-color .15s;
@@ -1503,7 +1503,7 @@ html[data-theme=dark] .vv-pg-pill.on {
   gap: 10px;
   padding: 24px 16px;
   text-align: center;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--color-neutral-700);
 }
 html[data-theme=dark] .vv-qr-card .vv-err-box,

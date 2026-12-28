@@ -59,6 +59,13 @@
   --font-heading: 'Onest', system-ui, sans-serif;
   --font-heading-weight: 800;
   --font-body: 'Onest', system-ui, sans-serif;
+  --fs-micro: 10px;
+  --fs-2xs: 11px;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 18px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -77,6 +84,10 @@
   --sh2: 0 10px 36px rgba(46, 32, 26, .14), 0 1px 2px rgba(46, 32, 26, .06);
   --line: rgba(46, 32, 26, .1);
   --cas-c: #fff;
+  --halo: #fff;
+  --food-bg: rgba(252, 250, 249, .92);
+  --food-bd: rgba(46, 32, 26, .22);
+  --food-ink: #574c47;
 
   /* Material 3 flat translucent surfaces (light) */
   --lg: rgba(252, 250, 249, .92);
@@ -147,6 +158,10 @@ html[data-theme=dark] {
   --sh2: 0 10px 36px rgba(0, 0, 0, .45), 0 1px 2px rgba(0, 0, 0, .3);
   --line: rgba(255, 255, 255, .1);
   --cas-c: #1c1917;
+  --halo: #141210;
+  --food-bg: rgba(28, 25, 24, .9);
+  --food-bd: rgba(255, 255, 255, .22);
+  --food-ink: #cfc7c2;
 
   /* Material 3 flat translucent surfaces (dark) */
   --lg: rgba(28, 25, 24, .92);
@@ -309,7 +324,7 @@ html, body {
   background: #efebe8;
   color: var(--color-neutral-900);
   font-family: var(--font-body);
-  font-size: 14px;
+  font-size: var(--fs-md);
   line-height: 1.55;
   font-weight: 400;
   -webkit-tap-highlight-color: transparent;

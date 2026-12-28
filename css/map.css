@@ -51,13 +51,13 @@ html[data-theme=dark] .leaflet-container .leaflet-control-attribution a {
   background: var(--cc, var(--route));
   color: var(--on-cc);
   border: 2px solid #fff;
-  font: 700 11px/1 var(--font-heading);
+  font: 700 var(--fs-2xs)/1 var(--font-heading);
   box-shadow: 0 3px 10px color-mix(in srgb, var(--cc, var(--route)) 40%, transparent);
   cursor: pointer;
 }
 .bm.on {
   background: color-mix(in srgb, var(--cc, var(--route)) 80%, #000);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 .bm.dim {
   opacity: .38;
@@ -102,47 +102,12 @@ html[data-theme=dark] .bm.bm-stay {
   box-shadow: 0 0 0 1.5px rgba(20, 18, 16, .88), 0 3px 10px rgba(0, 0, 0, .55);
 }
 
-/* Sight icon markers in base/leg view (.sm) */
-.sm {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--cc, var(--route)) 14%, #fff);
-  color: color-mix(in srgb, var(--cc, var(--route)) 72%, #000);
-  display: grid;
-  place-items: center;
-  box-shadow: inset 0 0 0 2px var(--cc, var(--route)), 0 2px 6px rgba(46, 32, 26, .2);
-  cursor: pointer;
-  transform: translate(var(--ox, 0px), var(--oy, 0px));
-}
-.sm svg {
-  width: 15px;
-  height: 15px;
-}
-html[data-theme=dark] .sm {
-  background: color-mix(in srgb, var(--cc, var(--route)) 24%, #1c1917);
-  color: color-mix(in srgb, var(--cc, var(--route)) 80%, #fff);
-  box-shadow: inset 0 0 0 2px var(--cc, var(--route)), 0 2px 8px rgba(0, 0, 0, .5);
-}
-.sm.sel {
-  background: var(--cc, var(--route));
-  color: #fff;
-  scale: 1.18;
-  box-shadow: 0 0 0 2.5px rgba(255, 255, 255, .95), 0 3px 10px rgba(30, 20, 15, .32);
-}
-html[data-theme=dark] .sm.sel {
-  background: var(--cc, var(--route));
-  color: #141210;
-  box-shadow: 0 0 0 2.5px rgba(20, 18, 16, .95), 0 3px 12px rgba(0, 0, 0, .65);
-}
-
-/* Day stop outlined halo icons (20x20 at all zooms, 26x26 at zoom >= 12 or selected) */
+/* Option C Hybrid Map Markers: haloed hero/standard sights (.sm / .dn), no circles */
+.sm,
 .dn {
   position: relative;
-  left: -2px;
-  top: -2px;
-  width: 20px;
-  height: 20px;
+  left: 0;
+  top: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -150,51 +115,85 @@ html[data-theme=dark] .sm.sel {
   cursor: pointer;
   transform: translate(var(--ox, 0px), var(--oy, 0px));
 }
+.sm::after,
+.dn::after,
+.vp::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+.sm,
+.sm.mk-std {
+  width: 24px;
+  height: 24px;
+}
+.sm.mk-hero {
+  width: 28px;
+  height: 28px;
+}
+.dn,
+.dn.mk-std {
+  width: 20px;
+  height: 20px;
+}
+.dn.mk-hero {
+  width: 22px;
+  height: 22px;
+}
+.sm svg,
 .dn svg {
   display: block;
   position: absolute;
   inset: 0;
-  width: 20px;
-  height: 20px;
+  width: 100%;
+  height: 100%;
 }
 .zi .dn,
+.zi .dn.mk-std,
 .dn.sel,
-html[data-theme=dark] .zi .dn,
-html[data-theme=dark] .dn.sel {
-  position: relative;
-  left: -5px;
-  top: -5px;
-  width: 26px;
-  height: 26px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
+.dn.mk-std.sel {
+  left: -2px;
+  top: -2px;
+  width: 24px;
+  height: 24px;
 }
-.zi .dn svg,
-.dn.sel svg {
-  display: block;
-  position: absolute;
-  inset: 0;
-  width: 26px;
-  height: 26px;
+.zi .dn.mk-hero,
+.dn.mk-hero.sel {
+  left: -3px;
+  top: -3px;
+  width: 28px;
+  height: 28px;
 }
+.sm .dnh,
 .dn .dnh {
-  stroke: #fff;
+  stroke: var(--halo);
   stroke-width: 5.2;
-  opacity: .92;
+  opacity: .94;
 }
-html[data-theme=dark] .dn .dnh {
-  stroke: #141210;
-  opacity: .95;
-}
+.sm .dni,
 .dn .dni {
   stroke: var(--cc, var(--route));
   stroke-width: 2;
 }
+.sm.mk-hero .dni,
+.dn.mk-hero .dni {
+  stroke-width: 2.15;
+}
+.sm.sel,
+.sm.sel:hover,
+.dn.sel,
+.dn.sel:hover {
+  scale: 1.24;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--cc, var(--route)) 75%, transparent));
+}
+.sm.sel .dnh,
+.dn.sel .dnh {
+  stroke-width: 6;
+  opacity: 1;
+}
+.sm.sel .dni,
 .dn.sel .dni {
-  stroke: var(--cc, var(--route));
-  stroke-width: 2.4;
+  stroke-width: 2.45;
 }
 
 /* Parking markers (.pk, visible at zoom >= 12) */
@@ -222,13 +221,9 @@ html[data-theme=dark] .dn .dnh {
   height: 24px;
 }
 .pk .dnh {
-  stroke: #fff;
+  stroke: var(--halo);
   stroke-width: 5.2;
-  opacity: .92;
-}
-html[data-theme=dark] .pk .dnh {
-  stroke: #141210;
-  opacity: .95;
+  opacity: .94;
 }
 .pk .dni {
   stroke: var(--cc, var(--route));
@@ -336,99 +331,187 @@ html[data-theme=dark] .mid-dot {
   box-shadow: 0 0 0 1.5px rgba(20, 18, 16, .9), 0 1px 4px rgba(0, 0, 0, .55);
 }
 
-/* Viewpoints & photo-spot markers (v10-vp) */
-.vp {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
+/* Option C Photo / Viewfinder markers (.vp & cam sights — 4-corner brackets [ ], no circle) */
+.vp,
+.sm.mk-vf,
+.dn.mk-vf {
+  position: relative;
+  left: 0;
+  top: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   cursor: pointer;
-  background: rgba(255, 255, 255, .94);
-  color: var(--cc, var(--route));
-  border: 2px solid var(--cc, var(--route));
-  box-shadow: 0 2px 7px rgba(30, 20, 15, .22);
-  transition: transform .14s cubic-bezier(.2, 0, 0, 1);
+  transform: translate(var(--ox, 0px), var(--oy, 0px));
+  transition: scale .14s cubic-bezier(.2, 0, 0, 1);
 }
-.vp svg {
+.vp,
+.sm.mk-vf {
+  width: 26px;
+  height: 26px;
+}
+.vp.mini,
+.dn.mk-vf {
+  width: 22px;
+  height: 22px;
+}
+.zi .dn.mk-vf,
+.dn.mk-vf.sel {
+  left: -2px;
+  top: -2px;
+  width: 26px;
+  height: 26px;
+}
+.mk-vf svg.vfh,
+.mk-vf svg.vfi {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.mk-vf svg.dnh,
+.mk-vf svg.dni {
+  position: absolute;
+  inset: auto;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+.vp.mini svg.dnh,
+.vp.mini svg.dni,
+.dn.mk-vf svg.dnh,
+.dn.mk-vf svg.dni {
   width: 13px;
   height: 13px;
-  stroke-width: 2.2;
+}
+.zi .dn.mk-vf svg.dnh,
+.zi .dn.mk-vf svg.dni,
+.dn.mk-vf.sel svg.dnh,
+.dn.mk-vf.sel svg.dni {
+  width: 15px;
+  height: 15px;
+}
+.mk-vf .vfh {
+  stroke: var(--halo);
+  stroke-width: 4.8;
+  opacity: .94;
+}
+.mk-vf .vfi {
+  stroke: var(--cc, var(--route));
+  stroke-width: 2.1;
+}
+.mk-vf .dnh {
+  stroke: var(--halo);
+  stroke-width: 4.8;
+  opacity: .94;
+}
+.mk-vf .dni {
+  stroke: var(--cc, var(--route));
+  stroke-width: 2;
 }
 .vp.opt {
-  border-style: dashed;
-  border-width: 1.8px;
-  opacity: .86;
+  opacity: .8;
+}
+.vp.opt .vfi {
+  stroke-width: 1.7;
+  stroke-dasharray: 4 2.5;
+}
+.vp.opt .vfh {
+  stroke-dasharray: 4 2.5;
 }
 .vp:hover {
-  transform: scale(1.16);
+  scale: 1.16;
 }
-.vp.sel {
-  background: var(--cc, var(--route));
-  color: #fff;
-  border-style: solid;
+.vp.sel,
+.vp.sel:hover,
+.sm.mk-vf.sel,
+.sm.mk-vf.sel:hover,
+.dn.mk-vf.sel,
+.dn.mk-vf.sel:hover {
   opacity: 1;
-  transform: scale(1.22);
-  box-shadow: 0 0 0 2.5px rgba(255, 255, 255, .95), 0 3px 10px rgba(30, 20, 15, .32);
+  scale: 1.24;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--cc, var(--route)) 75%, transparent));
 }
-html[data-theme=dark] .vp {
-  background: rgba(28, 25, 23, .94);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, .55);
+.vp.sel .vfh,
+.sm.mk-vf.sel .vfh,
+.dn.mk-vf.sel .vfh {
+  stroke-width: 5.6;
+  stroke-dasharray: none;
+  opacity: 1;
 }
-html[data-theme=dark] .vp.sel {
-  background: var(--cc, var(--route));
-  color: #141210;
-  box-shadow: 0 0 0 2.5px rgba(20, 18, 16, .95), 0 3px 12px rgba(0, 0, 0, .65);
+.vp.sel .vfi,
+.sm.mk-vf.sel .vfi,
+.dn.mk-vf.sel .vfi {
+  stroke-width: 2.4;
+  stroke-dasharray: none;
+}
+.vp.sel .dnh,
+.sm.mk-vf.sel .dnh,
+.dn.mk-vf.sel .dnh {
+  stroke-width: 5.6;
+  opacity: 1;
+}
+.vp.sel .dni,
+.sm.mk-vf.sel .dni,
+.dn.mk-vf.sel .dni {
+  stroke-width: 2.35;
 }
 
-.vp.mini {
-  width: 18px;
-  height: 18px;
-  border-width: 1.6px;
-  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .92), 0 1px 4px rgba(30, 20, 15, .24);
+/* Option C Food & Coffee compact frosted rounded-square mini-tiles (21x21, r=7px) */
+.sm.mk-food,
+.dn.mk-food,
+.zi .dn.mk-food {
+  position: relative;
+  left: 0;
+  top: 0;
+  width: 21px;
+  height: 21px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  background: var(--food-bg);
+  border: 1.4px solid var(--food-bd);
+  color: var(--food-ink);
+  box-shadow: 0 1px 4px rgba(32, 24, 20, .16);
+  cursor: pointer;
+  transform: translate(var(--ox, 0px), var(--oy, 0px));
 }
-.vp.mini svg {
-  width: 10px;
-  height: 10px;
-  stroke-width: 2.3;
+html[data-theme=dark] .sm.mk-food,
+html[data-theme=dark] .dn.mk-food,
+html[data-theme=dark] .zi .dn.mk-food {
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .48);
 }
-.vp.mini.quick {
+.sm.mk-food svg,
+.dn.mk-food svg,
+.zi .dn.mk-food svg {
+  position: static;
+  width: 12px;
+  height: 12px;
+  stroke: currentColor;
+  stroke-width: 2.15;
+  display: block;
+}
+.sm.mk-food.sel,
+.sm.mk-food.sel:hover,
+.dn.mk-food.sel,
+.dn.mk-food.sel:hover,
+.zi .dn.mk-food.sel,
+.zi .dn.mk-food.sel:hover,
+.leaflet-marker-icon.mk-sch-hi > .mk-food {
+  left: 0;
+  top: 0;
+  width: 21px;
+  height: 21px;
   background: var(--cc, var(--route));
-  color: #fff;
-  border-color: #fff;
-}
-.vp.mini.opt {
-  background: rgba(255, 255, 255, .94);
-  color: var(--cc, var(--route));
-  border-style: dashed;
-  border-color: var(--cc, var(--route));
-}
-.vp.mini:hover {
-  transform: scale(1.25);
-}
-.vp.mini.sel {
-  transform: scale(1.32);
-  background: var(--cc, var(--route));
-  color: #fff;
-  border-style: solid;
-  border-color: #fff;
-  box-shadow: 0 0 0 2.5px var(--cc, var(--route)), 0 2px 8px rgba(0, 0, 0, .35);
-}
-html[data-theme=dark] .vp.mini {
-  box-shadow: 0 0 0 1.5px rgba(20, 18, 16, .95), 0 1px 5px rgba(0, 0, 0, .55);
-}
-html[data-theme=dark] .vp.mini.quick {
-  color: #141210;
-  border-color: #1c1917;
-}
-html[data-theme=dark] .vp.mini.opt {
-  background: #1c1917;
-  color: var(--cc, var(--route));
-}
-html[data-theme=dark] .vp.mini.sel {
-  background: var(--cc, var(--route));
-  color: #141210;
-  border-color: #1c1917;
+  color: var(--on-cc);
+  border-color: var(--halo);
+  scale: 1.22;
+  filter: drop-shadow(0 2px 6px color-mix(in srgb, var(--cc, var(--route)) 55%, transparent));
 }
 
 /* Map labels & transport/walk/lift pills */
@@ -438,7 +521,7 @@ html[data-theme=dark] .vp.mini.sel {
   box-shadow: none;
   padding: 0;
   margin: 0;
-  font: 600 11px/1.1 var(--font-body);
+  font: 600 var(--fs-2xs)/1.1 var(--font-body);
   color: var(--color-neutral-900);
   text-shadow: none;
   -webkit-text-stroke: 3px #fff;
@@ -455,10 +538,10 @@ html[data-theme=dark] .leaflet-tooltip.lb {
 }
 .leaflet-tooltip.lbase {
   font-weight: 700;
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 .leaflet-tooltip.lbase.on {
-  font-size: 14px;
+  font-size: var(--fs-md);
 }
 .leaflet-tooltip.lbase.dim {
   opacity: .38;
@@ -471,7 +554,7 @@ html[data-theme=dark] .leaflet-tooltip.lb {
   text-shadow: none;
   -webkit-text-stroke: 0;
   font-weight: 700;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   box-shadow: 0 2px 6px rgba(30, 20, 15, .14);
   z-index: 10;
 }
@@ -491,7 +574,7 @@ html[data-theme=dark] .leaflet-tooltip.lb.sel {
 
 .leaflet-tooltip.lb.mid-lb {
   display: none;
-  font-size: 10px;
+  font-size: var(--fs-micro);
   font-weight: 600;
   color: var(--color-neutral-700);
 }
@@ -535,7 +618,7 @@ html[data-theme=dark] .leaflet-tooltip.lb.mid-lb {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font: 700 11px/1.1 var(--font-body);
+  font: 700 var(--fs-2xs)/1.1 var(--font-body);
   white-space: nowrap;
   color: var(--cc);
   background: rgba(252, 250, 249, .94);
@@ -556,7 +639,7 @@ html[data-theme=dark] .leaflet-tooltip.lb.mid-lb {
   border-style: dashed;
 }
 .mpill.xfer {
-  font-size: 10px;
+  font-size: var(--fs-micro);
   font-weight: 600;
   padding: 2px 7px;
   border-style: dashed;
@@ -682,6 +765,9 @@ html[data-theme=dark] .mpill {
 .leaflet-marker-icon.mk-sch-hi > .pk {
   filter: drop-shadow(0 0 6px color-mix(in srgb, var(--cc, var(--route)) 65%, transparent));
 }
+.leaflet-marker-icon.mk-sch-hi > .vp.opt {
+  opacity: 1;
+}
 @keyframes schpulse {
   0%, 100% { scale: 1.26; }
   50% { scale: 1.36; }
@@ -716,7 +802,7 @@ html[data-theme=dark] .mpill {
 
 @media (prefers-reduced-motion: reduce) {
   .me b { animation: none; }
-  .mpill { transition: none; }
+  .mpill, .vp, .sm.mk-vf, .dn.mk-vf { transition: none; }
   .leaflet-marker-icon.mk-pop,
   .leaflet-tooltip.lb.mk-pop,
   .leaflet-marker-icon.mk-pop > *,

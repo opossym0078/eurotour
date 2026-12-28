@@ -26,7 +26,7 @@ const XF_PUSH_RADII = [28, 32, 36, 40];
 const XF_HALO_PAD = 4;
 const VP_HALO_PAD = 2;
 const ICON_MIN_DIST = 20;
-const ICON_MAX_DIST = 27;
+const ICON_MAX_DIST = 28;
 const MAX_ICON_DISP = 42;
 const BASE_GAP_X = 6;
 const BASE_GAP_Y = 4;
@@ -513,9 +513,27 @@ export function declutter() {
       const r = unshiftRect(rawR, ox, oy);
       const isPk = el.classList.contains('pk');
       const isSm = el.classList.contains('sm');
+      const isHero = el.classList.contains('mk-hero');
+      const isFood = el.classList.contains('mk-food');
+      const isVf = el.classList.contains('mk-vf');
       const ic = el.dataset.ic || '';
-      const isSec = isPk || ic === 'cof' || ic === 'fod' || ic === 'shp';
+      const isSec = isPk || isFood || ic === 'cof' || ic === 'fod' || ic === 'shp';
       const par = markerPar(el);
+      const sz = isPk
+        ? 24
+        : isFood
+          ? 21
+          : isVf
+            ? isSm || isZi
+              ? 26
+              : 22
+            : isHero
+              ? isSm || isZi
+                ? 28
+                : 22
+              : isSm || isZi
+                ? 24
+                : 20;
       return {
         el,
         ...readZhMeta(el, par),
@@ -523,8 +541,8 @@ export function declutter() {
         ox,
         oy,
         r,
-        sz: isSm ? 28 : isPk ? 24 : isZi ? 26 : 20,
-        rank: isPk ? 1 : isSec ? 2 : 3,
+        sz,
+        rank: isPk ? 1 : isSec ? 2 : isHero ? 4 : 3,
         cx: (r.left + r.right) / 2,
         cy: (r.top + r.bottom) / 2
       };

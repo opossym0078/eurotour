@@ -132,7 +132,7 @@ html[data-theme=dark] #topGhost {
   white-space: nowrap;
   font-family: var(--font-heading);
   font-weight: 700;
-  font-size: clamp(16.5px, 4.5vw, 18px);
+  font-size: var(--fs-xl);
   letter-spacing: -.012em;
   line-height: 1.1;
   container-type: inline-size;
@@ -152,7 +152,7 @@ html[data-theme=dark] #topGhost {
 #topGhost .tg-h1 > span:not(.ht) {
   flex: none;
   white-space: nowrap;
-  font-size: clamp(13.5px, 3.6vw, 15px);
+  font-size: var(--fs-md);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--color-neutral-900);
@@ -296,7 +296,7 @@ html[data-theme=dark] #topGhost .tg-theme .th-m {
   margin-left: 2px;
   border: 0;
   border-radius: 7.5px;
-  font: 600 11.5px/1 var(--font-body);
+  font: 600 var(--fs-2xs)/1 var(--font-body);
   background: var(--color-accent-500);
   color: var(--on-accent);
   box-shadow: none;
@@ -336,7 +336,7 @@ html[data-theme=dark] #topGhost .tg-theme .th-m {
 #topGhost.has-today .tg-today {
   height: 27px;
   padding: 0 9px;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
 }
 
 /* 20-day timeline strip (#strip & inline rail banner .ib-strip — recessed groove + pill slider) */
@@ -388,7 +388,7 @@ html[data-theme=dark] .ib-strip::before {
   position: absolute;
   left: 0;
   bottom: 0;
-  font-size: 9px;
+  font-size: var(--fs-micro);
   line-height: 1;
   font-variant-numeric: tabular-nums;
   color: var(--color-neutral-900);
@@ -563,7 +563,7 @@ html[data-theme=dark] .ib-strip .sg.has-sel .dy.now.sel::before {
   white-space: nowrap;
   font-family: var(--font-heading);
   font-weight: 700;
-  font-size: clamp(16.5px, 4.5vw, 18px);
+  font-size: var(--fs-xl);
   letter-spacing: -.012em;
   line-height: 1.1;
   container-type: inline-size;
@@ -580,7 +580,7 @@ html[data-theme=dark] .ib-strip .sg.has-sel .dy.now.sel::before {
 .trip-bar-inline .ib-h1 > span:not(.ht) {
   flex: none;
   white-space: nowrap;
-  font-size: clamp(13.5px, 3.6vw, 15px);
+  font-size: var(--fs-md);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--color-neutral-900);
@@ -953,7 +953,7 @@ html[data-theme=dark] #cards > .card2.dm-day-front {
   color: var(--color-text);
   border: 1px solid var(--lg-border);
   box-shadow: var(--sh2);
-  font: 600 12.5px/1.3 var(--font-body);
+  font: 600 var(--fs-xs)/1.3 var(--font-body);
   padding: 10px 14px;
   border-radius: 18px;
   max-width: calc(100% - 32px);
@@ -989,7 +989,7 @@ html[data-theme=dark] #cards > .card2.dm-day-front {
   display: block;
 }
 #gtoast .gt-t {
-  font: 600 12.5px/1.25 var(--font-body);
+  font: 600 var(--fs-xs)/1.25 var(--font-body);
   color: var(--color-text);
   min-width: 0;
 }
@@ -1004,7 +1004,7 @@ html[data-theme=dark] #cards > .card2.dm-day-front {
   border-radius: 999px;
   background: var(--color-accent-500);
   color: var(--on-accent);
-  font: 700 12px/1 var(--font-body);
+  font: 700 var(--fs-xs)/1 var(--font-body);
   white-space: nowrap;
 }
 #gtoast .gt-x {
@@ -1059,7 +1059,7 @@ html[data-theme=dark] #cards > .card2.dm-day-front {
   background: var(--lg-solid);
   color: var(--color-text);
   border: 1px solid var(--lg-border);
-  font: 500 12px/1.35 var(--font-body);
+  font: 500 var(--fs-xs)/1.35 var(--font-body);
   box-shadow: var(--sh2);
   max-width: 460px;
 }
@@ -1077,7 +1077,7 @@ html[data-theme=dark] #cards > .card2.dm-day-front {
   color: var(--color-accent-700);
   border-radius: 999px;
   padding: 8px 12px;
-  font: 600 11px/1 var(--font-body);
+  font: 600 var(--fs-2xs)/1 var(--font-body);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -1208,12 +1208,12 @@ html[data-theme=dark] #a2hs button:not(.x) {
   }
   #top h1,
   #topGhost .tg-h1 {
-    font-size: 16.5px;
+    font-size: var(--fs-xl);
     gap: 6px;
   }
   #top h1 > span:not(.ht),
   #topGhost .tg-h1 > span:not(.ht) {
-    font-size: 13.5px;
+    font-size: var(--fs-sm);
   }
   #top .tb,
   #topGhost .tb {
@@ -1238,19 +1238,19 @@ html[data-theme=dark] #a2hs button:not(.x) {
   #topGhost .tg-today {
     height: 27px;
     padding: 0 9px;
-    font-size: 11px;
+    font-size: var(--fs-2xs);
   }
 }
 
 @media (max-width: 360px) {
   #top h1,
   #topGhost .tg-h1 {
-    font-size: 15.5px;
+    font-size: var(--fs-lg);
     gap: 5px;
   }
   #top h1 > span:not(.ht),
   #topGhost .tg-h1 > span:not(.ht) {
-    font-size: 12.5px;
+    font-size: var(--fs-xs);
   }
   #top .btn-icon,
   #topGhost .btn-icon {
@@ -1268,7 +1268,7 @@ html[data-theme=dark] #a2hs button:not(.x) {
   #topGhost.has-today .tg-today {
     height: 26px;
     padding: 0 8px;
-    font-size: 10.5px;
+    font-size: var(--fs-2xs);
   }
 }
 
@@ -1466,12 +1466,11 @@ html[data-theme=dark] #a2hs button:not(.x) {
   }
   #top h1,
   .trip-bar-inline .ib-h1 {
-    font-size: 16px;
     gap: 6px;
   }
   #top h1 > span:not(.ht),
   .trip-bar-inline .ib-h1 > span:not(.ht) {
-    font-size: 13.5px;
+    font-size: var(--fs-sm);
   }
   #top .tb,
   .trip-bar-inline .tb {
@@ -1486,7 +1485,7 @@ html[data-theme=dark] #a2hs button:not(.x) {
   #top.has-today #todayBtn {
     height: 27px;
     padding: 0 8px;
-    font-size: 11px;
+    font-size: var(--fs-2xs);
   }
 }
 

@@ -2852,7 +2852,7 @@ function layoutCardMorph(progress) {
         setSt(
           r.badge,
           'fontSize',
-          badgeSz < 25 ? `${Math.max(9.5, badgeSz * 0.49).toFixed(1)}px` : '',
+          badgeSz < 25 ? `${Math.max(10, badgeSz * 0.49).toFixed(1)}px` : '',
           st,
           'badgeFs'
         );

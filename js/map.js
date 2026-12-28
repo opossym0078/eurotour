@@ -49,6 +49,53 @@ const BASE_GAP_X = 6;
 const BASE_GAP_Y = 4;
 const ANIM_DUR = 0.36;
 const HUB_ICONS = new Set(['trn', 'car', 'bus', 'pln', 'cbl', 'boat', 'shp']);
+const HERO_ICONS = new Set([
+  'eiffel',
+  'louvre',
+  'arc',
+  'notre',
+  'mosque',
+  'galata',
+  'cistern',
+  'stephan',
+  'basilica',
+  'parl',
+  'palace',
+  'bridge',
+  'trecime',
+  'spa',
+  'skate',
+  'wfall',
+  'cas'
+]);
+const FOOD_ICONS = new Set(['fod', 'cof']);
+
+function buildSightMarkerIcon(baseCls, ic, cc, dataIdx = null) {
+  const isFood = FOOD_ICONS.has(ic);
+  const isVf = ic === 'cam';
+  const isHero = !isFood && !isVf && HERO_ICONS.has(ic);
+  const tierCls = isFood ? 'mk-food' : isVf ? 'mk-vf' : isHero ? 'mk-hero' : 'mk-std';
+  const isSm = baseCls === 'sm';
+  const sz = isFood ? 21 : isVf ? (isSm ? 26 : 22) : isHero ? (isSm ? 28 : 22) : isSm ? 24 : 20;
+  const idxAttr = dataIdx != null ? ` data-i="${dataIdx}"` : '';
+  const inner = isFood
+    ? svgI(ic, 'mkf')
+    : isVf
+      ? `${svgI('vf', 'vfh')}${svgI('vf', 'vfi')}${svgI('cam', 'dnh')}${svgI('cam', 'dni')}`
+      : `${svgI(ic, 'dnh')}${svgI(ic, 'dni')}`;
+  return {
+    icon: L.divIcon({
+      className: '',
+      html: `<div class="${baseCls} ${tierCls}"${idxAttr} data-ic="${ic}" style="--cc:var(--c-${cc})">${inner}</div>`,
+      iconSize: [sz, sz],
+      iconAnchor: [sz / 2, sz / 2]
+    }),
+    isFood,
+    isHero,
+    isVf,
+    tipOffset: isFood ? [9, 0] : isHero ? [12, 0] : isVf ? [11, 0] : [10, 0]
+  };
+}
 
 function classifyXferText(txt) {
   if (!txt) return '';
@@ -3477,9 +3524,9 @@ export function renderViewpoints() {
             ? ctB(D.DAYPLAN[d].b)
             : (S.TRIP && S.TRIP.cc) || 'it');
     if (filterCtry && cc !== filterCtry) return;
-    const cls = 'vp ' + (v.t === 'quick' ? 'quick' : 'opt') + (isMini ? ' mini' : '');
-    const sz = isMini ? 18 : 24;
-    const html = `<div class="${cls}" data-vp="${ids.join(',')}" style="--cc:var(--c-${cc})" title="${esc(v.n)}">${svgI('cam', '')}</div>`;
+    const cls = 'vp mk-vf ' + (v.t === 'quick' ? 'quick' : 'opt') + (isMini ? ' mini' : '');
+    const sz = isMini ? 22 : 26;
+    const html = `<div class="${cls}" data-vp="${ids.join(',')}" style="--cc:var(--c-${cc})" title="${esc(v.n)}">${svgI('vf', 'vfh')}${svgI('vf', 'vfi')}${svgI('cam', 'dnh')}${svgI('cam', 'dni')}</div>`;
     const m = L.marker(v.ll, {
       icon: L.divIcon({ className: '', html, iconSize: [sz, sz], iconAnchor: [sz / 2, sz / 2] }),
       zIndexOffset: isMini ? 350 : v.t === 'quick' ? 480 : 440
@@ -4224,17 +4271,13 @@ export function render(anim = true, opts = null) {
       if (ovCtry) {
         if (scc === ovCtry && !ovCtryHasBase) {
           const ic = s[3] || 'pin';
+          const mk = buildSightMarkerIcon('sm', ic, ovCtry, `${i}_${j}`);
           const m = L.marker(ll, {
-            icon: L.divIcon({
-              className: '',
-              html: `<div class="sm" data-i="${i}_${j}" data-ic="${ic}" style="--cc:var(--c-${ovCtry})">${svgI(ic, '')}</div>`,
-              iconSize: [28, 28],
-              iconAnchor: [14, 14]
-            }),
-            zIndexOffset: ic === 'cof' || ic === 'fod' || ic === 'shp' ? 480 : 520
+            icon: mk.icon,
+            zIndexOffset: mk.isHero ? 560 : mk.isFood || ic === 'shp' ? 460 : 520
           }).addTo(lyrSights);
           tagMarkerNames(m, [s[0], nm(s[0])]);
-          m.bindTooltip(nm(s[0]), { permanent: true, direction: 'right', offset: [12, 0], className: 'lb ls' });
+          m.bindTooltip(nm(s[0]), { permanent: true, direction: 'right', offset: mk.tipOffset, className: 'lb ls' });
           m.on('click', e => {
             L.DomEvent.stop(e);
             showPop(i, j);
@@ -4291,17 +4334,13 @@ export function render(anim = true, opts = null) {
           }).addTo(lyrSights);
         }
         const ic = s[3] || 'pin';
+        const mk = buildSightMarkerIcon('sm', ic, scc, `${i}_${j}`);
         const m = L.marker(ll, {
-          icon: L.divIcon({
-            className: '',
-            html: `<div class="sm" data-i="${i}_${j}" data-ic="${ic}" style="--cc:var(--c-${scc})">${svgI(ic, '')}</div>`,
-            iconSize: [28, 28],
-            iconAnchor: [14, 14]
-          }),
-          zIndexOffset: ic === 'cof' || ic === 'fod' || ic === 'shp' ? 480 : 520
+          icon: mk.icon,
+          zIndexOffset: mk.isHero ? 560 : mk.isFood || ic === 'shp' ? 460 : 520
         }).addTo(lyrSights);
         tagMarkerNames(m, [s[0], nm(s[0])]);
-        m.bindTooltip(nm(s[0]), { permanent: true, direction: 'right', offset: [12, 0], className: 'lb ls' });
+        m.bindTooltip(nm(s[0]), { permanent: true, direction: 'right', offset: mk.tipOffset, className: 'lb ls' });
         m.on('click', e => {
           L.DomEvent.stop(e);
           showPop(i, j);
@@ -4489,20 +4528,16 @@ export function renderEndLeg(anim = true) {
   // Airport BUD destination marker
   const budIdx = D.IDX['Аэропорт Будапешт (BUD)'];
   const budLl = budIdx ? [budIdx.s[1], budIdx.s[2]] : D.AIR_OUT;
+  const budMk = buildSightMarkerIcon('sm', 'pln', cc);
   const mAir = L.marker(budLl, {
-    icon: L.divIcon({
-      className: '',
-      html: `<div class="sm" data-ic="pln" style="--cc:var(--c-${cc})">${svgI('pln', '')}</div>`,
-      iconSize: [28, 28],
-      iconAnchor: [14, 14]
-    }),
+    icon: budMk.icon,
     zIndexOffset: 600
   }).addTo(lyrSights);
   tagMarkerNames(mAir, ['Аэропорт BUD', 'Аэропорт Будапешт (BUD)']);
   mAir.bindTooltip('Аэропорт BUD', {
     permanent: true,
     direction: 'right',
-    offset: [12, 0],
+    offset: budMk.tipOffset,
     className: 'lb ls'
   });
   if (budIdx) {
@@ -4857,18 +4892,14 @@ export function renderDay(anim = true, opts = null) {
     n++;
     const cc = ctOfPlace(s.n, baseCc);
     const ic = s.s[3] || 'pin';
-    const isSec = ic === 'cof' || ic === 'fod' || ic === 'shp';
+    const mk = buildSightMarkerIcon('dn', ic, cc, `${s.bi}_${s.si}`);
+    const isSec = mk.isFood || ic === 'shp';
     const m = L.marker(s.ll, {
-      icon: L.divIcon({
-        className: '',
-        html: `<div class="dn" data-i="${s.bi}_${s.si}" data-ic="${ic}" style="--cc:var(--c-${cc})">${svgI(ic, 'dnh')}${svgI(ic, 'dni')}</div>`,
-        iconSize: [16, 16],
-        iconAnchor: [8, 8]
-      }),
-      zIndexOffset: (isSec ? 960 : 1000) - n
+      icon: mk.icon,
+      zIndexOffset: (mk.isHero ? 1040 : isSec ? 940 : 1000) - n
     }).addTo(lyrSights);
     tagMarkerNames(m, [s.n, nm(s.n)]);
-    m.bindTooltip(nm(s.n), { permanent: true, direction: 'right', offset: [10, 0], className: 'lb ls' });
+    m.bindTooltip(nm(s.n), { permanent: true, direction: 'right', offset: mk.tipOffset, className: 'lb ls' });
     m.on('click', e => {
       L.DomEvent.stop(e);
       showPop(s.bi, s.si);

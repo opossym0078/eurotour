@@ -10,7 +10,7 @@
   text-decoration: none;
   font-family: var(--font-heading);
   font-weight: var(--font-heading-weight);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.2;
   color: var(--color-text);
   background: transparent;
@@ -184,7 +184,7 @@ html[data-theme=dark] .card2 > .ov-hd {
 .num {
   font-family: var(--font-heading);
   font-weight: 800;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1;
   width: 30px;
   height: 30px;
@@ -252,7 +252,7 @@ html[data-theme=dark] .shd .num.num-stay:hover {
 .nm {
   font-family: var(--font-heading);
   font-weight: 700;
-  font-size: 19px;
+  font-size: var(--fs-xl);
   line-height: 1.18;
   letter-spacing: -.01em;
   white-space: nowrap;
@@ -260,13 +260,13 @@ html[data-theme=dark] .shd .num.num-stay:hover {
   text-overflow: ellipsis;
 }
 .card2 .nm {
-  font-size: clamp(16.5px, 4.4vw, 18.5px);
+  font-size: var(--fs-xl);
 }
 .nm.one {
-  font-size: clamp(16px, 5.2vw, 20px);
+  font-size: var(--fs-xl);
 }
 .sub {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--color-neutral-600);
   margin-top: 2px;
 }
@@ -289,7 +289,7 @@ html[data-theme=dark] .shd .num.num-stay:hover {
   gap: 3px;
   white-space: nowrap;
   font-family: var(--font-heading);
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   line-height: 1.2;
   padding: 2.5px 8px;
@@ -413,7 +413,7 @@ html[data-theme=dark] .offb-ov.paused {
   display: block;
   position: relative;
   z-index: 1;
-  font: 700 9.5px/1 var(--font-heading);
+  font: 700 var(--fs-micro)/1 var(--font-heading);
   letter-spacing: -.03em;
   font-variant-numeric: tabular-nums;
 }
@@ -454,7 +454,7 @@ button.ov-cseg:focus-visible {
   border-radius: 99px;
 }
 .ov-clbl {
-  font-size: 10px;
+  font-size: var(--fs-micro);
   font-weight: 700;
   line-height: 1;
   letter-spacing: .04em;
@@ -487,13 +487,13 @@ button.ov-cseg:focus-visible {
   padding: 0 11px;
   gap: 5px;
   border-radius: 11px;
-  font-size: clamp(14px, 3.8vw, 15px);
+  font-size: var(--fs-md);
 }
 .card2.base-card .dts.dts-5 .dtc {
   height: 36px;
   padding: 0 6px;
   gap: 3px;
-  font-size: 13.5px;
+  font-size: var(--fs-sm);
 }
 .ov-stats {
   display: grid;
@@ -521,7 +521,7 @@ button.ov-cseg:focus-visible {
 .ov-sv {
   display: block;
   max-width: 100%;
-  font: 700 13.5px/1.2 var(--font-heading);
+  font: 700 var(--fs-md)/1.2 var(--font-heading);
   font-variant-numeric: tabular-nums;
   color: var(--color-neutral-900);
   white-space: nowrap;
@@ -571,7 +571,7 @@ html[data-theme=dark] .ov-io .ic {
 }
 .ov-io .v {
   display: block;
-  font: 700 clamp(13px, 3.5vw, 15px)/1.2 var(--font-heading);
+  font: 700 var(--fs-md)/1.2 var(--font-heading);
   margin: 0;
   color: var(--color-neutral-900);
   white-space: nowrap;
@@ -580,7 +580,7 @@ html[data-theme=dark] .ov-io .ic {
 }
 .ov-io small {
   display: block;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
   color: var(--color-neutral-600);
@@ -599,7 +599,7 @@ html[data-theme=dark] .ov-io .ic {
   justify-content: center;
   padding: 0 8px;
   border-radius: 10px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   text-align: center;
 }
@@ -642,7 +642,7 @@ html[data-theme=dark] .ov-io .ic {
   flex-wrap: wrap;
   gap: 3px 8px;
   line-height: 1.35;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--color-neutral-600);
   padding: 0 2px;
   margin-top: -2px;
@@ -665,7 +665,7 @@ html[data-theme=dark] .ov-io .ic {
   gap: 5px;
   align-items: center;
   margin-top: 5px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--color-neutral-600);
   min-width: 0;
 }
@@ -691,7 +691,7 @@ html[data-theme=dark] .wxl .ic {
   margin-right: 6px;
 }
 .wxl small {
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 /* Metric rows inside day/leg cards */
@@ -707,7 +707,7 @@ html[data-theme=dark] .wxl .ic {
   border: 0;
   border-radius: 14px;
   padding: 10px 12px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.3;
   display: flex;
   gap: 6px;
@@ -722,7 +722,7 @@ html[data-theme=dark] .row .ic {
 .row small {
   display: block;
   color: var(--color-neutral-600);
-  font-size: 11px;
+  font-size: var(--fs-2xs);
 }
 .row.dr2 {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -754,7 +754,7 @@ html[data-theme=dark] .row .ic {
 .row.dr2 .v,
 .row.dr2 b {
   display: block;
-  font: 700 clamp(13px, 3.5vw, 15px)/1.2 var(--font-heading);
+  font: 700 var(--fs-md)/1.2 var(--font-heading);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -762,7 +762,7 @@ html[data-theme=dark] .row .ic {
 }
 .row.dr2 small {
   display: block;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   line-height: 1.2;
   white-space: nowrap;
   overflow: hidden;
@@ -810,7 +810,7 @@ html[data-theme=dark] .flt > div + div {
   border-left-color: rgba(255, 255, 255, .1);
 }
 .flt b {
-  font: 700 12px/1.3 var(--font-body);
+  font: 700 var(--fs-xs)/1.3 var(--font-body);
   margin: 0;
   color: var(--color-neutral-900);
   white-space: nowrap;
@@ -818,11 +818,11 @@ html[data-theme=dark] .flt > div + div {
   text-overflow: ellipsis;
 }
 .flt b small {
-  font: 500 11px/1 var(--font-body);
+  font: 500 var(--fs-2xs)/1 var(--font-body);
   color: var(--color-neutral-600);
 }
 .flt > div > small {
-  font: 500 10px/1.3 var(--font-body);
+  font: 500 var(--fs-micro)/1.3 var(--font-body);
   color: var(--color-neutral-600);
   white-space: normal;
   overflow: visible;
@@ -853,7 +853,7 @@ html[data-theme=dark] .flt > div + div {
   background: var(--lg-chip);
   box-shadow: none;
   color: var(--color-neutral-900);
-  font: 700 clamp(14px, 3.8vw, 15px)/1 var(--font-heading);
+  font: 700 var(--fs-md)/1 var(--font-heading);
   font-variant-numeric: tabular-nums;
   transition: background-color .15s, border-color .15s;
 }
@@ -872,7 +872,7 @@ html[data-theme=dark] .dtc {
 .dtc small {
   display: inline-flex;
   align-items: center;
-  font: 600 9.5px/1 var(--font-body);
+  font: 600 var(--fs-micro)/1 var(--font-body);
   text-transform: uppercase;
   letter-spacing: .04em;
   color: var(--color-neutral-600);
@@ -915,7 +915,7 @@ html[data-theme=dark] .dtc:hover {
   border-radius: 11px;
   justify-content: flex-start;
   padding: 0 13px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -1061,7 +1061,7 @@ html[data-theme=dark] .cpy {
   background: #2d2624;
   box-shadow: none;
   color: #fff;
-  font: 600 13px/1.2 var(--font-body);
+  font: 600 var(--fs-sm)/1.2 var(--font-body);
   text-align: left;
 }
 html[data-theme=dark] .lgb {
@@ -1137,7 +1137,7 @@ html[data-theme=dark] .elv {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   line-height: 18px;
   color: var(--color-neutral-700);
   white-space: nowrap;
@@ -1183,7 +1183,7 @@ html[data-theme=dark] .elv {
   border-radius: 999px;
   background: var(--lg-btn);
   color: var(--color-accent-700);
-  font: 700 10.5px/18px var(--font-body);
+  font: 700 var(--fs-2xs)/18px var(--font-body);
   cursor: pointer;
   white-space: nowrap;
   transition: background-color .15s, transform .12s cubic-bezier(.2, 0, 0, 1);
@@ -1239,7 +1239,7 @@ html[data-theme=dark] .elv-back {
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   line-height: 18px;
   color: var(--color-neutral-700);
   white-space: nowrap;
@@ -1273,7 +1273,7 @@ html[data-theme=dark] .elv-back {
   flex-wrap: nowrap;
   overflow: hidden;
   gap: 0 8px;
-  font-size: 10.5px;
+  font-size: var(--fs-2xs);
   line-height: 14px;
   color: var(--color-neutral-600);
   font-variant-numeric: tabular-nums;
@@ -1287,7 +1287,7 @@ html[data-theme=dark] .elv-back {
 
 /* Live "now" status pill on today's day card */
 .nowl {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
@@ -1406,7 +1406,7 @@ html[data-theme=dark] #pop .pop-hero .pic {
   white-space: nowrap;
   padding: 3.5px 10px;
   border-radius: 999px;
-  font: 700 11px/1.25 var(--font-body);
+  font: 700 var(--fs-2xs)/1.25 var(--font-body);
   font-variant-numeric: tabular-nums;
   background: color-mix(in srgb, var(--color-accent-500) 13%, transparent);
   color: var(--color-accent-700);
@@ -1473,7 +1473,7 @@ html[data-theme=dark] #pop .pop-pill.is-ok {
 #pop h3 {
   margin: 0;
   font-family: var(--font-heading);
-  font-size: 15px;
+  font-size: var(--fs-lg);
   font-weight: 800;
   line-height: 1.22;
   letter-spacing: -.015em;
@@ -1485,7 +1485,7 @@ html[data-theme=dark] #pop .pop-pill.is-ok {
 }
 #pop .pop-sub {
   margin-top: 2px;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   line-height: 1.35;
   color: color-mix(in srgb, var(--color-neutral-900) 76%, var(--color-accent-800));
   overflow-wrap: anywhere;
@@ -1506,7 +1506,7 @@ html[data-theme=dark] #pop .pop-sub {
 }
 #pop .pop-desc {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.48;
   color: var(--color-neutral-900);
   text-wrap: pretty;
@@ -1578,7 +1578,7 @@ html[data-theme=dark] #pop .pop-ri {
   min-width: 0;
 }
 #pop .pop-rl {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   line-height: 1.35;
   color: var(--color-neutral-700);
@@ -1592,7 +1592,7 @@ html[data-theme=dark] #pop .pop-rl {
   flex: 0 0 auto;
   max-width: 62%;
   font-family: var(--font-heading);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
@@ -1607,7 +1607,7 @@ html[data-theme=dark] #pop .pop-rv.is-ok {
   color: #6ee7b7;
 }
 #pop .pop-rn {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   line-height: 1.42;
   color: var(--color-neutral-700);
   overflow-wrap: anywhere;
@@ -1650,7 +1650,7 @@ html[data-theme=dark] #pop .pop-desc a {
   background: transparent;
   color: var(--color-neutral-700);
   font-family: var(--font-body);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   line-height: 1.3;
   text-align: left;
@@ -1680,7 +1680,7 @@ html[data-theme=dark] #pop .pop-more-btn:hover {
   margin-left: auto;
   text-align: right;
   font-family: var(--font-heading);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--color-neutral-900);
@@ -1903,7 +1903,7 @@ html[data-theme=dark] .tabs-ind {
   background: none;
   margin: 0;
   padding: 8px 0;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   text-align: center;
   cursor: pointer;
@@ -2003,7 +2003,7 @@ html[data-theme=dark] .pl a:not(.btn):not(.pl-dk) {
   border-radius: 0;
   background: none;
   padding: 15px 2px 11px;
-  font: 600 12px/1 var(--font-heading);
+  font: 600 var(--fs-xs)/1 var(--font-heading);
   color: var(--color-neutral-600);
   display: inline-flex;
   align-items: center;
@@ -2063,7 +2063,7 @@ html[data-theme=dark] .pl-fchip.on:hover {
 }
 .pl-fcnt {
   font-style: normal;
-  font-size: 10.5px;
+  font-size: var(--fs-2xs);
   opacity: .64;
   font-variant-numeric: tabular-nums;
 }
@@ -2093,7 +2093,7 @@ html[data-theme=dark] .pl-fchip.on:hover {
 
 /* Sheet place & viewpoint list cards (Variant 1 · Compact Translucent + Icon Dock) */
 .grp {
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   letter-spacing: .08em;
   text-transform: uppercase;
@@ -2110,7 +2110,7 @@ html[data-theme=dark] .pl-fchip.on:hover {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   color: var(--color-accent-700);
   padding: 10px 0 7px;
@@ -2220,7 +2220,7 @@ html[data-theme=dark] .pl-top .pic {
 .pl h4 {
   margin: 0;
   font-family: var(--font-heading);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 700;
   line-height: 1.22;
   letter-spacing: -.01em;
@@ -2235,7 +2235,7 @@ html[data-theme=dark] .pl-top .pic {
   gap: 4px;
   min-width: 0;
   margin-top: 1px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.28;
   color: var(--color-neutral-600);
   white-space: nowrap;
@@ -2385,7 +2385,7 @@ html[data-theme=dark] a.pl-dk.is-pri:hover {
   white-space: nowrap;
   padding: 2px 7.5px;
   border-radius: 999px;
-  font: 700 10.5px/1.3 var(--font-body);
+  font: 700 var(--fs-2xs)/1.3 var(--font-body);
   font-variant-numeric: tabular-nums;
   background: color-mix(in srgb, var(--color-accent-500) 11%, transparent);
   color: var(--color-accent-700);
@@ -2435,7 +2435,7 @@ html[data-theme=dark] .pl-tkt.pl-tkt-pass {
 }
 .pl-desc {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.38;
   flex: 1 1 auto;
   min-width: 0;
@@ -2450,7 +2450,7 @@ html[data-theme=dark] .pl-desc {
 }
 .vp-det {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   line-height: 1.35;
   font-weight: 500;
   color: var(--color-neutral-600);
@@ -2532,11 +2532,11 @@ html[data-theme=dark] .sdd {
   color: var(--btn-txt-dark);
 }
 .sdd b {
-  font: 800 14px/1 var(--font-heading);
+  font: 800 var(--fs-md)/1 var(--font-heading);
   font-variant-numeric: tabular-nums;
 }
 .sdd small {
-  font-size: 9px;
+  font-size: var(--fs-micro);
   font-weight: 700;
   text-transform: uppercase;
   margin-top: 1px;
@@ -2550,7 +2550,7 @@ html[data-theme=dark] .sdd {
 }
 .sdt h4 {
   margin: 0;
-  font: 700 15px/1.25 var(--font-heading);
+  font: 700 var(--fs-lg)/1.25 var(--font-heading);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2559,7 +2559,7 @@ html[data-theme=dark] .sdd {
 .sdt small {
   display: block;
   margin-top: 2px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: color-mix(in srgb, var(--color-neutral-900) 76%, var(--color-accent-800));
 }
 html[data-theme=dark] .sdt small {
@@ -2568,7 +2568,7 @@ html[data-theme=dark] .sdt small {
 .tdy {
   margin-left: auto;
   align-self: start;
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: .06em;
@@ -2585,7 +2585,7 @@ html[data-theme=dark] .sdt small {
   white-space: nowrap;
   padding: 2.5px 8px;
   border-radius: 999px;
-  font: 700 11px/1.25 var(--font-heading);
+  font: 700 var(--fs-2xs)/1.25 var(--font-heading);
   font-variant-numeric: tabular-nums;
   background: var(--lg-tint);
   color: var(--color-accent-700);
@@ -2702,13 +2702,13 @@ html[data-theme=dark] .sd-wxbar > svg {
   gap: 1px;
 }
 .sd-wxbar-t b {
-  font: 700 13px/1.2 var(--font-heading);
+  font: 700 var(--fs-sm)/1.2 var(--font-heading);
   font-variant-numeric: tabular-nums;
   color: var(--color-neutral-900);
   white-space: nowrap;
 }
 .sd-wxbar-t small {
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   line-height: 1.28;
   color: color-mix(in srgb, var(--color-neutral-900) 76%, var(--color-accent-800));
   overflow: hidden;
@@ -2737,7 +2737,7 @@ html[data-theme=dark] .sd-wxbar-t small {
   white-space: nowrap;
   padding: 3.5px 9px 3.5px 7.5px;
   border-radius: 999px;
-  font: 700 11px/1.25 var(--font-heading);
+  font: 700 var(--fs-2xs)/1.25 var(--font-heading);
   font-variant-numeric: tabular-nums;
   background: rgba(255, 255, 255, .74);
   color: var(--color-accent-700);
@@ -2890,11 +2890,11 @@ html[data-theme=dark] .sd-dt-badge {
   color: var(--on-accent);
 }
 .sd-dt-badge b {
-  font: 800 13px/1 var(--font-heading);
+  font: 800 var(--fs-sm)/1 var(--font-heading);
   font-variant-numeric: tabular-nums;
 }
 .sd-dt-badge small {
-  font-size: 8.5px;
+  font-size: var(--fs-micro);
   font-weight: 700;
   text-transform: uppercase;
   margin-top: 1px;
@@ -2910,14 +2910,14 @@ html[data-theme=dark] .sd-dt-badge {
 .sd-dt-ttl {
   flex: 1 1 auto;
   min-width: 0;
-  font: 700 13px/1.2 var(--font-heading);
+  font: 700 var(--fs-sm)/1.2 var(--font-heading);
   color: var(--color-neutral-900);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: clip;
 }
 .sd-day-tabs[data-cnt="3"] .sd-dt-ttl {
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 .sd-day-tabs.is-compact .sd-dt-ttl {
   display: none;
@@ -2965,7 +2965,7 @@ html[data-theme=dark] .sd-dt-badge {
   white-space: nowrap;
   padding: 3.5px 10px;
   border-radius: 999px;
-  font: 700 11px/1.25 var(--font-body);
+  font: 700 var(--fs-2xs)/1.25 var(--font-body);
   font-variant-numeric: tabular-nums;
   background: color-mix(in srgb, var(--color-accent-500) 13%, transparent);
   color: var(--color-accent-700);
@@ -3040,7 +3040,7 @@ html[data-theme=dark] .hm-io > div > svg {
   gap: 1px;
 }
 .hm-iol {
-  font-size: 10.5px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   line-height: 1.25;
   color: var(--color-neutral-600);
@@ -3051,19 +3051,19 @@ html[data-theme=dark] .hm-io > div > svg {
   align-items: baseline;
   gap: 1px 5px;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
 }
 .hm-iov b {
   font-family: var(--font-heading);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 700;
   color: var(--color-neutral-900);
   white-space: nowrap;
 }
 .hm-iov span {
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--color-neutral-700);
   overflow-wrap: anywhere;
 }
@@ -3087,7 +3087,7 @@ html[data-theme=dark] .hm-io > div > svg {
   gap: 8px;
   align-items: start;
   padding: 8px 10px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.42;
 }
 .ref-row + .ref-row {
@@ -3096,7 +3096,7 @@ html[data-theme=dark] .hm-io > div > svg {
 .ref-row > b {
   color: var(--color-neutral-600);
   font-weight: 600;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   overflow-wrap: break-word;
 }
@@ -3147,7 +3147,7 @@ html[data-theme=dark] .sd-info .sd-wxnote > svg {
   display: flex;
   align-items: flex-start;
   gap: 7px;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   line-height: 1.38;
   color: var(--color-neutral-700);
 }
@@ -3161,7 +3161,7 @@ html[data-theme=dark] .sd-info .sd-wxnote > svg {
   color: var(--color-neutral-600);
 }
 .sd-info .tmr.am b {
-  font-size: 10px;
+  font-size: var(--fs-micro);
   letter-spacing: .06em;
 }
 
@@ -3173,7 +3173,7 @@ html[data-theme=dark] .sd-info .sd-wxnote > svg {
   margin-top: 6px;
   padding: 4px 9px;
   border-radius: 11px;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   line-height: 1.3;
   background: var(--lg-tint);
@@ -3191,7 +3191,7 @@ html[data-theme=dark] .curb {
   border-radius: 12px;
   background: rgba(46, 32, 26, .045);
   padding: 8px 10px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.35;
   color: var(--color-neutral-800);
   margin-bottom: 6px;
@@ -3212,7 +3212,7 @@ html[data-theme=dark] .sdw {
 
 /* Schedule & guide rows (.sr), vertical timeline (.stl / .sr-t) & place links (.pc) */
 .sr {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.44;
   color: var(--color-neutral-900);
 }
@@ -3238,7 +3238,7 @@ html[data-theme=dark] .sdw {
 .sr:not(.sr-t) > b {
   display: inline-block;
   max-width: 100%;
-  font-size: 10.5px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   line-height: 1.3;
   text-transform: uppercase;
@@ -3305,7 +3305,7 @@ html[data-theme=dark] .sr .cr {
   padding: 0;
   margin-top: 1px;
   font-family: var(--font-body);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
@@ -3472,14 +3472,14 @@ html[data-theme=dark] .sr.sr-t.sr-i:active {
   gap: 2px;
 }
 .sr-h {
-  font-size: 13.5px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   line-height: 1.35;
   color: var(--color-neutral-900);
   overflow-wrap: break-word;
 }
 .sr-sub {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 400;
   line-height: 1.42;
   color: var(--color-neutral-600);
@@ -3499,7 +3499,7 @@ html[data-theme=dark] .sr.sr-t.sr-i:active {
   gap: 4px;
   padding: 2px 7px;
   border-radius: 7px;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   font-weight: 600;
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
@@ -3637,7 +3637,7 @@ html[data-theme=dark] .sr-leg-sub.sr-pin svg {
   background: rgba(255, 255, 255, .58);
   color: var(--color-neutral-700);
   font-family: var(--font-body);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
@@ -3762,7 +3762,7 @@ html[data-theme=dark] .sr-conn.sr-pin .sr-cpill svg {
 }
 .nwb {
   font-style: normal;
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: .05em;
@@ -3834,7 +3834,7 @@ html[data-theme=dark] .sr-t .pc {
   background: var(--lg-chip);
   border: 1px solid var(--line);
   border-left: 3px solid var(--color-accent-500);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.42;
   color: var(--color-neutral-800);
 }
@@ -3879,7 +3879,7 @@ html[data-theme=dark] .sn b {
   border-radius: 12px;
   background: var(--lg-chip);
   border: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.35;
   color: var(--color-neutral-900);
 }
@@ -3904,12 +3904,12 @@ html[data-theme=dark] .chk > svg {
 }
 .chk small {
   display: block;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   color: var(--color-neutral-600);
 }
 .chk .btn {
   padding: 7px 10px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   white-space: nowrap;
   text-decoration: none;
   gap: 4px;
@@ -3930,7 +3930,7 @@ html[data-theme=dark] .chk > svg {
   border-radius: 12px;
   background: var(--lg-chip);
   border: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.42;
   color: var(--color-neutral-700);
 }
@@ -3945,7 +3945,7 @@ html[data-theme=dark] .chk > svg {
 }
 .tmr b {
   display: block;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   text-transform: uppercase;
   letter-spacing: .04em;
   color: var(--color-neutral-700);
@@ -4011,7 +4011,7 @@ html[data-theme=dark] .sn-list li::before {
   gap: 10px;
   align-items: start;
   padding: 8px 0;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
 }
 .hrw > div {
@@ -4030,7 +4030,7 @@ html[data-theme=dark] .sn-list li::before {
 .hrw > span {
   padding-top: 1px;
   color: var(--color-neutral-600);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 .hrw b {
   font-weight: 700;
@@ -4040,7 +4040,7 @@ html[data-theme=dark] .sn-list li::before {
   grid-template-columns: 16px 76px minmax(0, 1fr);
   gap: 8px;
   padding: 8px 10px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
 }
 .hm-tbl .hrw + .hrw {
@@ -4071,7 +4071,7 @@ html[data-theme=dark] .hm-tbl .hrw.is-free > svg {
   height: 40px;
   padding: 0 10px;
   justify-content: center;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   gap: 6px;
   white-space: nowrap;
@@ -4086,7 +4086,7 @@ html[data-theme=dark] .hm-tbl .hrw.is-free > svg {
 .cpy {
   position: relative;
   border-radius: 999px;
-  font: 600 11px/1 var(--font-body);
+  font: 600 var(--fs-2xs)/1 var(--font-body);
   padding: 7px 12px;
   cursor: pointer;
 }
@@ -4107,7 +4107,7 @@ html[data-theme=dark] .hm-tbl .hrw.is-free > svg {
   background: rgba(255, 255, 255, .60);
   border: 1px solid var(--line);
   box-shadow: none;
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 html[data-theme=dark] .src {
   background: rgba(255, 255, 255, .055);
@@ -4163,7 +4163,7 @@ html[data-theme=dark] .wa svg {
   min-width: 0;
 }
 .ck-htop .sdt h4 {
-  font-size: 14.5px;
+  font-size: var(--fs-lg);
   line-height: 1.22;
 }
 .ck-htop .sdt small {
@@ -4199,7 +4199,7 @@ html[data-theme=dark] .wa svg {
   color: var(--color-neutral-600);
   border-radius: 999px;
   padding: 2.5px 8px;
-  font: 700 11px/1.3 var(--font-body);
+  font: 700 var(--fs-2xs)/1.3 var(--font-body);
   cursor: pointer;
   white-space: nowrap;
   transition: background-color .15s, color .15s, border-color .15s;
@@ -4258,7 +4258,7 @@ html[data-theme=dark] .ck-sync-error {
   padding: 9px 10px;
   border-top: 1px solid var(--line);
   cursor: default;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
 }
 .ck-grp > .ckr:first-child,
@@ -4272,7 +4272,7 @@ html[data-theme=dark] .ck-sync-error {
 .ckr.bk-ckr .bk-dt {
   color: var(--color-neutral-600);
   font-weight: 600;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   line-height: 1.4;
   padding-top: 1px;
   font-variant-numeric: tabular-nums;
@@ -4401,7 +4401,7 @@ html[data-theme=dark] .ck-sync-error {
 }
 .ckp {
   display: inline-block;
-  font-size: 10px;
+  font-size: var(--fs-micro);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: .04em;
@@ -4423,7 +4423,7 @@ html[data-theme=dark] .ckp {
   align-items: center;
   gap: 7px;
   color: var(--color-neutral-600);
-  font: 700 12px/1.3 var(--font-body);
+  font: 700 var(--fs-xs)/1.3 var(--font-body);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition: background-color .14s ease, color .14s ease;
@@ -4509,7 +4509,7 @@ body.sheet-open #schBack {
   background: transparent;
   color: inherit;
   font-family: var(--font-body);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.2;
   display: flex;
   align-items: center;
@@ -4536,7 +4536,7 @@ html[data-theme=dark] #schBack .schb-go .ic {
   flex: 0 0 auto;
   font-family: var(--font-heading);
   font-weight: 700;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   color: var(--color-accent-700);
   white-space: nowrap;
 }
@@ -4558,7 +4558,7 @@ html[data-theme=dark] #schBack .schb-lbl {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 500;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--color-neutral-800);
   font-variant-numeric: tabular-nums;
 }
@@ -4780,25 +4780,22 @@ html[data-theme=dark] #schBack .schb-lbl {
 }
 
 @media (min-width: 760px) and (max-width: 960px) {
-  .card2 .nm {
-    font-size: 16px;
-  }
   .ov-io > div {
     padding: 0 8px;
   }
   .row .v,
   .ov-io .v {
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
   .row small,
   .ov-io small {
-    font-size: 10.5px;
+    font-size: var(--fs-2xs);
   }
   .card2.base-card .dts.dts-5 .dtc {
     height: 36px;
     padding: 0 5px;
     gap: 2.5px;
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
 }
 
@@ -4813,21 +4810,21 @@ html[data-theme=dark] #schBack .schb-lbl {
     height: 36px;
     padding: 0 5px;
     gap: 2.5px;
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
   .acts {
     gap: 6px;
   }
   .acts .btn {
     padding: 0 10px;
-    font-size: 12px;
+    font-size: var(--fs-xs);
   }
   .acts.ov-acts {
     gap: 6px;
   }
   .acts.ov-acts .btn {
     padding: 0 6px;
-    font-size: 12px;
+    font-size: var(--fs-xs);
   }
   .sub .mf {
     display: none;
@@ -4854,7 +4851,7 @@ html[data-theme=dark] #schBack .schb-lbl {
   }
   .sd .hl .btn {
     padding: 0 4px;
-    font-size: 12px;
+    font-size: var(--fs-xs);
     gap: 4px;
   }
   .sd .hl .btn svg {
