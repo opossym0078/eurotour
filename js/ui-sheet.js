@@ -59,7 +59,9 @@ import {
   highlightScheduleTargets,
   clearScheduleHighlight,
   hasActiveScheduleHighlight,
-  restoreViewBounds
+  restoreViewBounds,
+  openBookingPopover,
+  closeBookingPopover
 } from './map.js';
 import {
   isVaultUnlocked,
@@ -96,6 +98,8 @@ const EXTRA_ICO = {
 };
 const CHEV_DOWN_SVG =
   '<svg class="ck-chv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+const BK_CHEV_SVG =
+  '<svg class="bk-chv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 
 function fltIconSvg(k) {
   if (!k) return '';
@@ -3536,7 +3540,13 @@ export function plRow(s, j, bi, opts = {}) {
         const isOk = BOOKED_CHIP_RE.test(lbl);
         const isPend = !isOk && /^⏳/.test(lbl);
         const isPass = !isOk && !isPend && /^пасс\b/i.test(lbl);
-        chips.push(`<span class="pl-tkt${isOk ? ' is-ok' : isPass ? ' pl-tkt-pass' : ''}">${escH(lbl)}</span>`);
+        if (isOk || isPend) {
+          chips.push(
+            `<button type="button" class="pl-tkt${isOk ? ' is-ok' : ' is-pend'} is-bk-btn" data-bk-place="${escAttr(s[0])}" aria-haspopup="dialog" aria-expanded="false"><span>${escH(lbl)}</span>${BK_CHEV_SVG}</button>`
+          );
+        } else {
+          chips.push(`<span class="pl-tkt${isPass ? ' pl-tkt-pass' : ''}">${escH(lbl)}</span>`);
+        }
         if ((isOk || isPend) && !CHIP_CURRENCY_RE.test(lbl)) {
           const extraPr = extractChipPrice(tk.d, D.PRICE && D.PRICE[s[0]]);
           if (extraPr && !isFreeVal(extraPr)) {
@@ -5089,6 +5099,7 @@ export async function openSheet(i, tab, dk, opts = {}) {
 }
 
 export function closeSheet(opts = {}) {
+  closeBookingPopover({ onlyIfFromSheet: true });
   const keepSchedule = Boolean(opts && opts.keepSchedule);
   const keepFilter = Boolean(opts && (opts.keepFilter || opts._fromFold));
   const instant = Boolean(opts && opts.instant);
@@ -5579,6 +5590,13 @@ export function initSheetEvents() {
     });
 
     sbd.onclick = e => {
+      const bkBtn = e.target.closest('[data-bk-place]');
+      if (bkBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        openBookingPopover(bkBtn.dataset.bkPlace, bkBtn);
+        return;
+      }
       const vo = e.target.closest('[data-vault-open]');
       if (vo && !e.target.closest('.vw-root')) {
         e.stopPropagation();

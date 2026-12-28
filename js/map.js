@@ -1,8 +1,17 @@
 // Eurotour · Leaflet map, lazy offline basemap, route rendering, viewpoints & popovers
 
-import { S, $, DARK, CAS, CC, WIDE, RM, esc, escH, escAttr, lsSet, isPast } from './state.js';
+import { S, $, DARK, CAS, CC, WIDE, RM, esc, escH, escAttr, lsSet, isPast, showToast } from './state.js';
 import { svgI } from './icons.js';
 import { hv, rtSegs, daySegs, dayPts, segCountrySlices, trimEnds, sliceTrim } from './geo.js';
+import {
+  isVaultUnlocked,
+  getVaultMatchForPlace,
+  hasVaultTicketHint,
+  renderMiniQrHtml,
+  mountMiniQr,
+  openTicketViewer,
+  openUnlockModal
+} from './vault.js';
 import {
   D,
   isSingleBase,
@@ -76,13 +85,11 @@ function buildSightMarkerIcon(baseCls, ic, cc, dataIdx = null) {
   const isHero = !isFood && !isVf && HERO_ICONS.has(ic);
   const tierCls = isFood ? 'mk-food' : isVf ? 'mk-vf' : isHero ? 'mk-hero' : 'mk-std';
   const isSm = baseCls === 'sm';
-  const sz = isFood ? 21 : isVf ? (isSm ? 26 : 22) : isHero ? (isSm ? 28 : 22) : isSm ? 24 : 20;
+  const sz = isFood ? (isSm ? 22 : 19) : isVf ? (isSm ? 26 : 22) : isHero ? (isSm ? 28 : 22) : isSm ? 24 : 20;
   const idxAttr = dataIdx != null ? ` data-i="${dataIdx}"` : '';
-  const inner = isFood
-    ? svgI(ic, 'mkf')
-    : isVf
-      ? `${svgI('vf', 'vfh')}${svgI('vf', 'vfi')}${svgI('cam', 'dnh')}${svgI('cam', 'dni')}`
-      : `${svgI(ic, 'dnh')}${svgI(ic, 'dni')}`;
+  const inner = isVf
+    ? `${svgI('vf', 'vfh')}${svgI('vf', 'vfi')}${svgI('cam', 'dnh')}${svgI('cam', 'dni')}`
+    : `${svgI(ic, 'dnh')}${svgI(ic, 'dni')}`;
   return {
     icon: L.divIcon({
       className: '',
@@ -93,7 +100,7 @@ function buildSightMarkerIcon(baseCls, ic, cc, dataIdx = null) {
     isFood,
     isHero,
     isVf,
-    tipOffset: isFood ? [9, 0] : isHero ? [12, 0] : isVf ? [11, 0] : [10, 0]
+    tipOffset: isFood ? [10, 0] : isHero ? [12, 0] : isVf ? [11, 0] : [10, 0]
   };
 }
 
@@ -342,6 +349,7 @@ function hideBgRoutes(map) {
 }
 
 export function resetMapForTrip() {
+  closeBookingPopover();
   S.OV_CTRY = null;
   clearScheduleHighlight({ reason: 'trip-reset' });
   stopRouteWave();
@@ -2957,6 +2965,7 @@ export function initMap() {
   S.paintBase = paintBaseLayers;
   S.setBaseVis = setBaseVis;
   S.actions.hidePopInstant = () => hidePop({ instant: true });
+
   paintBaseLayers();
 
   try {
@@ -5648,6 +5657,8 @@ function popBtn({ href, ic, label = '', primary = false, free = false, title = '
 
 const POP_CHEV_DOWN =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+const BK_CHEV_SVG =
+  '<svg class="bk-chv" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 
 function dedupSubAltitude(title, sub) {
   const s = String(sub || '').trim();
@@ -5688,7 +5699,11 @@ function buildPopHtml({ icon, title, sub = '', pill = null, pills = null, desc =
   );
   const pillHtml = validPills.length
     ? `<div class="pop-pills${validPills.length > 1 ? ' is-dual' : ''}">${validPills
-        .map(p => `<span class="pop-pill${p.ok ? ' is-ok' : ''}">${escH(p.label)}</span>`)
+        .map(p =>
+          p.bkPlace
+            ? `<button type="button" class="pop-pill${p.ok ? ' is-ok' : ''}${p.pending ? ' is-pend' : ''} is-bk-btn" data-bk-place="${escAttr(p.bkPlace)}" aria-haspopup="dialog" aria-expanded="false"><span>${escH(p.label)}</span>${BK_CHEV_SVG}</button>`
+            : `<span class="pop-pill${p.ok ? ' is-ok' : ''}">${escH(p.label)}</span>`
+        )
         .join('')}</div>`
     : '';
   const descStr = String(desc || '').trim();
@@ -5746,6 +5761,10 @@ function buildTicketRow(name, legacyPr, hasPark, icon, tktObj = null) {
     const booked = POP_BOOKED_RE.test(p);
     const isPending = /^⏳/.test(p);
     const pill = isPureFree ? null : makePopPill(p, { ok: booked });
+    if (pill && name && (booked || isPending)) {
+      pill.bkPlace = name;
+      if (isPending) pill.pending = true;
+    }
     const pills = pill ? [pill] : [];
     let dNote = booked ? stripBookedPrefix(t.d) : String(t.d || '').trim();
     const nNote = booked ? stripBookedPrefix(t.n) : String(t.n || '').trim();
@@ -6541,6 +6560,13 @@ export async function showPop(bi, si, opts = {}) {
   }
   const closeBtn = pop.querySelector('.px, .x');
   if (closeBtn) closeBtn.onclick = closePop;
+  pop.querySelectorAll('[data-bk-place]').forEach(bkBtn => {
+    bkBtn.onclick = e => {
+      e.preventDefault();
+      e.stopPropagation();
+      openBookingPopover(bkBtn.dataset.bkPlace, bkBtn);
+    };
+  });
   const moreBtn = pop.querySelector('.pop-more-btn');
   if (moreBtn) {
     moreBtn.onclick = e => {
@@ -6821,6 +6847,7 @@ export async function showPop(bi, si, opts = {}) {
 }
 
 export function hidePop(opts = {}) {
+  closeBookingPopover({ onlyIfFromPop: true });
   const instant = Boolean(opts && opts.instant);
   ++_popSeq;
   if (!_suppressFlyForPop) {
@@ -6921,3 +6948,531 @@ export function closePop() {
 }
 
 S.actions.hidePopInstant = () => hidePop({ instant: true });
+
+// ═══ Interactive Booking Popover (#bkPop: B1 + Mini-QR from B2 when Vault unlocked) ═══
+
+let _bkPopOpen = false;
+let _bkPopSeq = 0;
+let _bkPopPlace = '';
+let _bkPopTrigger = null;
+let _bkPopFromPop = false;
+let _bkPopFromSheet = false;
+
+const BK_QR_ICO =
+  '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>';
+const BK_DOC_ICO =
+  '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 13H8"/><path d="M16 17H8"/><path d="M16 13h-2"/></svg>';
+
+function copyBkText(text, btn) {
+  const val = String(text || '').trim();
+  if (!val) return;
+  const done = () => {
+    if (btn) {
+      btn.classList.add('copied');
+      clearTimeout(btn._cpTimer);
+      btn._cpTimer = setTimeout(() => btn.classList.remove('copied'), 1500);
+    }
+    showToast(`Скопировано: ${val}`, 2200);
+  };
+  const fallback = () => {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = val;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+      document.body.appendChild(ta);
+      ta.select();
+      if (document.execCommand('copy')) done();
+      ta.remove();
+    } catch (e) {}
+  };
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(val).then(done).catch(fallback);
+  } else {
+    fallback();
+  }
+}
+
+function parseBookingPopoverData(placeName) {
+  const t = (D.TICKET && D.TICKET[placeName]) || null;
+  const idx = (D.IDX && D.IDX[placeName]) || null;
+  const s = (idx && idx.s) || null;
+  const bi = idx && Number.isFinite(idx.bi) ? idx.bi : 0;
+  const dArr = (D.DESC && D.DESC[placeName]) || null;
+  const legacyPr = (D.PRICE && D.PRICE[placeName]) || '';
+  const siteUrl = (D.SITE && D.SITE[placeName]) || '';
+  const isFood = Boolean(s && (s[3] === 'fod' || s[3] === 'cof'));
+  const cc = s ? ctP(s, bi) : document.documentElement.dataset.ctry || (S.TRIP && S.TRIP.cc) || 'fr';
+
+  const rawP = formatPopPrice(t ? t.p : legacyPr);
+  const rawD = String((t && t.d) || '').trim();
+  const rawN = String((t && t.n) || '').trim();
+  const isPending = /^⏳/.test(rawP);
+  const isHotelIncl = /бесплатно\s*\(отель\)|вкл\.\s*\(отель\)/i.test(rawP);
+  const isPaid = /оплачен/i.test(rawP);
+  const isBought = /куплен/i.test(rawP) || (POP_HAS_CURRENCY_RE.test(rawP) && /^✓/.test(rawP));
+
+  let statusTitle = '✓ Бронь подтверждена';
+  if (isPending) statusTitle = '⏳ Запрос отправлен';
+  else if (isHotelIncl) statusTitle = '✓ Включено в отель';
+  else if (isPaid) statusTitle = '✓ Бронь оплачена';
+  else if (isBought) statusTitle = '✓ Билет куплен';
+
+  const extraSearch = [rawD, rawN, rawP].filter(Boolean).join(' ');
+  const vaultUnlocked = isVaultUnlocked();
+  const vaultItem = vaultUnlocked ? getVaultMatchForPlace(placeName, extraSearch) : null;
+  const vaultHint = !vaultUnlocked && hasVaultTicketHint(placeName, extraSearch);
+
+  // Extract date (e.g. "Вт 02.02", "Пт 22.01", "Сб 06.02")
+  const dateRe = /(?:^|[\s(✅✓·])((?:Пн|Вт|Ср|Чт|Пт|Сб|Вс)\s+\d{1,2}\.\d{2}|\d{1,2}\.\d{2})(?=$|[\s.,·):;–—-])/i;
+  let dateStr = '';
+  for (const src of [rawN, rawD, vaultItem && vaultItem.date, s && s[4]]) {
+    if (!src) continue;
+    const m = String(src).match(dateRe);
+    if (m) {
+      dateStr = m[1].trim();
+      break;
+    }
+  }
+  if (dateStr && !/^(?:Пн|Вт|Ср|Чт|Пт|Сб|Вс)\b/i.test(dateStr) && s && s[4]) {
+    const dayKey = dateStr.replace(/^0(\d\.)/, '$1');
+    const dp = D.DAYPLAN && D.DAYPLAN[dayKey];
+    const dObj = dp && D.B[dp.b] && D.B[dp.b].days && D.B[dp.b].days.find(x => x.d === dayKey);
+    if (dObj && dObj.wd) {
+      const wd = dObj.wd.charAt(0).toUpperCase() + dObj.wd.slice(1);
+      dateStr = `${wd} ${dateStr}`;
+    }
+  }
+
+  // Extract time or time range (prefer explicit range matching booked start time)
+  const pTimeM = rawP.match(/(\d{1,2}:\d{2}(?:[–-]\d{1,2}:\d{2})?)/);
+  const pTime = pTimeM ? pTimeM[1] : '';
+  const allTimes = `${rawD} ${rawN}`.match(/\d{1,2}:\d{2}(?:[–-]\d{1,2}:\d{2})?/g) || [];
+  let timeStr = '';
+  if (pTime) {
+    const rangeMatch = allTimes.find(tm => tm.includes('–') || tm.includes('-') ? tm.startsWith(pTime) : false);
+    timeStr = rangeMatch || pTime;
+  } else {
+    const dFirst = rawD.match(/(\d{1,2}:\d{2}(?:[–-]\d{1,2}:\d{2})?)/);
+    timeStr = (dFirst && dFirst[1]) || (vaultItem && vaultItem.time) || (allTimes[0] || '');
+  }
+  const dateTimeVal = [dateStr, timeStr].filter(Boolean).join(' · ') || 'По расписанию';
+
+  // Extract guests / tickets count
+  const guestRe = /(\d+\s*(?:гост(?:ь|я|ей)|билет(?:а|ов)?))/i;
+  let guestsStr = '';
+  for (const src of [rawN, rawD]) {
+    const m = src.match(guestRe);
+    if (m) {
+      guestsStr = m[1].trim();
+      break;
+    }
+  }
+
+  // Extract cost / check
+  let costStr = '';
+  if (isHotelIncl) {
+    costStr = 'Вкл. (отель)';
+  } else if (POP_HAS_CURRENCY_RE.test(rawP)) {
+    costStr = rawP.replace(/^[✓✅⏳]\s*/, '').trim();
+  } else {
+    const extD = extractPriceFromDetail(rawD, legacyPr);
+    if (extD.val) {
+      costStr = extD.val;
+    } else {
+      const inlineCur = `${rawD} ${legacyPr}`.match(
+        /((?:доплата\s+)?(?:~|≈)?(?:(?:€|CHF|₺)\s*\d[\d\s.,–-]*|\d[\d\s.,–-]*\s*(?:€|CHF|₺|Ft|HUF|TL|TRY))(?:\s*(?:на двоих|за двоих|\/\s*чел\.?))?)/i
+      );
+      if (inlineCur) costStr = inlineCur[1].trim();
+    }
+  }
+
+  let rightLabel = isFood ? 'ГОСТИ И ЧЕК' : 'СТОИМОСТЬ';
+  let rightVal = '';
+  if (guestsStr && costStr) {
+    const dupGuest = /билет|гост|2\s*[×x]/i.test(costStr);
+    rightVal = dupGuest ? costStr : `${guestsStr} · ${costStr}`;
+  } else if (costStr) {
+    rightVal = costStr;
+    if (isFood) rightLabel = 'ЧЕК';
+  } else if (guestsStr) {
+    rightVal = guestsStr;
+    rightLabel = 'ГОСТИ';
+  } else if (vaultItem && vaultItem.badge) {
+    rightVal = vaultItem.badge;
+    rightLabel = 'СТАТУС';
+  } else {
+    rightLabel = 'СТАТУС';
+    rightVal = isPending ? 'Ждём ответа' : 'Подтверждено';
+  }
+
+  // Extract phone number (from ticket detail/note or place description)
+  const phonePool = [rawN, rawD, dArr && dArr[1], dArr && dArr[2]].filter(Boolean).join(' ');
+  const phoneM = phonePool.match(/(\+\d{2}[\s-]?\d{2,4}(?:[\s-]?\d{2,4}){1,3})/);
+  const phoneDisplay = phoneM ? phoneM[1].trim() : '';
+  const phoneHref = phoneDisplay ? phoneDisplay.replace(/[^\d+]/g, '') : '';
+
+  // Collect confirmation codes (Vault codes first, then public text refs like #371951, #83251, #10735)
+  const codes = [];
+  const seenCode = new Set();
+  const pushCode = (label, value, copyVal = null) => {
+    const v = String(value || '').trim();
+    if (!v) return;
+    const norm = v.toLowerCase().replace(/^#/, '');
+    if (seenCode.has(norm)) return;
+    seenCode.add(norm);
+    codes.push({ label: String(label || '').trim(), value: v, copyVal: String(copyVal || v).trim() });
+  };
+  if (vaultItem) {
+    const vCodes =
+      Array.isArray(vaultItem.codes) && vaultItem.codes.length
+        ? vaultItem.codes
+        : vaultItem.primaryCode
+          ? [vaultItem.primaryCode]
+          : [];
+    for (const c of vCodes) {
+      if (c && c.value) pushCode(c.label || 'Код', c.value, c.value);
+    }
+  }
+  const refRe = /(?:(Airbnb|Tripster|Zenchef|Booking|ÖBB|TGV)\s*)?#([A-Z0-9-]{4,})/gi;
+  let rm;
+  while ((rm = refRe.exec(`${rawD} ${rawN}`)) !== null) {
+    const prov = rm[1] ? rm[1].trim() : 'Код';
+    pushCode(prov, `#${rm[2]}`, rm[2]);
+  }
+
+  // Clean & deduplicate detail notes
+  const cleanNoteSegments = rawStr => {
+    if (!rawStr) return [];
+    let sClean = stripBookedPrefix(rawStr).replace(/^✅\s*/, '').trim();
+    if (phoneDisplay) {
+      sClean = sClean
+        .replace(new RegExp(`,?\\s*${phoneDisplay.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'g'), '')
+        .replace(/\(\s*\)/g, '')
+        .trim();
+    }
+    const parts = sClean.split(/\s*·\s*/).map(x => x.trim()).filter(Boolean);
+    const out = [];
+    for (let seg of parts) {
+      if (dateStr && seg.toLowerCase() === dateStr.toLowerCase()) continue;
+      if (timeStr && seg.toLowerCase() === timeStr.toLowerCase()) continue;
+      if (costStr && seg.toLowerCase() === costStr.toLowerCase()) continue;
+      if (guestsStr && seg.toLowerCase() === guestsStr.toLowerCase()) continue;
+      if (guestsStr && new RegExp(`^${guestsStr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\(([^)]+)\\)$`, 'i').test(seg)) {
+        const inner = seg.replace(new RegExp(`^${guestsStr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\(([^)]+)\\)$`, 'i'), '$1').trim();
+        if (inner) seg = inner;
+      }
+      if (costStr && seg.startsWith(costStr)) {
+        const tail = seg.slice(costStr.length).replace(/^[\s·,-]+/, '').trim();
+        if (!tail) continue;
+        seg = tail;
+      }
+      if (
+        dateStr &&
+        new RegExp(`^${dateStr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i').test(seg)
+      ) {
+        continue;
+      }
+      if (/^(?:Airbnb|Tripster|Zenchef)\s*#[A-Z0-9-]+$/i.test(seg)) continue;
+      if (seg) out.push(seg);
+    }
+    return out;
+  };
+
+  const noteList = [];
+  const pushNote = txt => {
+    let clean = String(txt || '')
+      .replace(/,\s*\)/g, ')')
+      .replace(/\(\s*,\s*/g, '(')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clean) return;
+    if (/^[а-яёa-z]/u.test(clean)) {
+      clean = clean.charAt(0).toUpperCase() + clean.slice(1);
+    }
+    const low = clean.toLowerCase();
+    if (noteList.some(x => x.toLowerCase().includes(low) || low.includes(x.toLowerCase()))) return;
+    noteList.push(clean);
+  };
+  cleanNoteSegments(rawD).forEach(pushNote);
+  cleanNoteSegments(rawN).forEach(pushNote);
+
+  return {
+    placeName,
+    displayName: nm(placeName),
+    cc,
+    isPending,
+    isHotelIncl,
+    statusTitle,
+    dateTimeVal,
+    rightLabel,
+    rightVal,
+    phoneDisplay,
+    phoneHref,
+    codes,
+    notes: noteList,
+    siteUrl,
+    vaultItem,
+    vaultHint
+  };
+}
+
+function positionBookingPopover(backdropEl, cardEl, triggerEl) {
+  if (!cardEl) return;
+  if (!WIDE()) {
+    backdropEl.classList.remove('is-desk');
+    cardEl.style.left = '';
+    cardEl.style.top = '';
+    cardEl.style.transformOrigin = '';
+    return;
+  }
+  backdropEl.classList.add('is-desk');
+  const margin = 12;
+  const vw = innerWidth;
+  const vh = innerHeight;
+  const cw = cardEl.offsetWidth || 332;
+  const ch = cardEl.offsetHeight || 240;
+
+  let x = Math.round((vw - cw) / 2);
+  let y = Math.round((vh - ch) / 2);
+  let origY = 'top';
+
+  if (triggerEl && typeof triggerEl.getBoundingClientRect === 'function') {
+    const tr = triggerEl.getBoundingClientRect();
+    if (tr.width > 0 && tr.height > 0) {
+      x = tr.left;
+      if (x + cw > vw - margin) x = tr.right - cw;
+      x = Math.max(margin, Math.min(vw - cw - margin, x));
+
+      const belowY = tr.bottom + 8;
+      const aboveY = tr.top - ch - 8;
+      if (belowY + ch <= vh - margin) {
+        y = belowY;
+        origY = 'top';
+      } else if (aboveY >= margin) {
+        y = aboveY;
+        origY = 'bottom';
+      } else {
+        y = Math.max(margin, Math.min(vh - ch - margin, belowY));
+        origY = 'top';
+      }
+    }
+  }
+
+  cardEl.style.left = `${Math.round(x)}px`;
+  cardEl.style.top = `${Math.round(y)}px`;
+  cardEl.style.transformOrigin = `50% ${origY}`;
+}
+
+function ensureBkPopEl() {
+  let el = $('#bkPop');
+  if (el) return el;
+  el = document.createElement('div');
+  el.id = 'bkPop';
+  el.className = 'bkp-backdrop';
+  el.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(el);
+
+  el.addEventListener('click', e => {
+    if (e.target === el) {
+      closeBookingPopover();
+      return;
+    }
+    const closeBtn = e.target.closest('[data-bkp-close]');
+    if (closeBtn) {
+      e.stopPropagation();
+      closeBookingPopover();
+      return;
+    }
+    const copyBtn = e.target.closest('[data-bkp-copy]');
+    if (copyBtn) {
+      e.stopPropagation();
+      copyBkText(copyBtn.dataset.bkpCopy, copyBtn);
+      return;
+    }
+    const openVaultBtn = e.target.closest('[data-bkp-open-vault]');
+    if (openVaultBtn) {
+      e.stopPropagation();
+      const itemId = openVaultBtn.dataset.bkpOpenVault;
+      closeBookingPopover();
+      if (itemId) openTicketViewer(itemId);
+      return;
+    }
+    const unlockBtn = e.target.closest('[data-bkp-unlock]');
+    if (unlockBtn) {
+      e.stopPropagation();
+      closeBookingPopover();
+      openUnlockModal(unlockBtn);
+    }
+  });
+
+  return el;
+}
+
+export function closeBookingPopover(opts = {}) {
+  if (!_bkPopOpen) return false;
+  if (opts && opts.onlyIfFromPop && !_bkPopFromPop) return false;
+  if (opts && opts.onlyIfFromSheet && !_bkPopFromSheet) return false;
+  _bkPopOpen = false;
+  ++_bkPopSeq;
+  if (_bkPopTrigger && _bkPopTrigger.isConnected) {
+    _bkPopTrigger.setAttribute('aria-expanded', 'false');
+  }
+  _bkPopTrigger = null;
+  _bkPopPlace = '';
+  _bkPopFromPop = false;
+  _bkPopFromSheet = false;
+  document.body.classList.remove('bkp-open');
+  const el = $('#bkPop');
+  if (el) {
+    el.classList.remove('on');
+    el.setAttribute('aria-hidden', 'true');
+  }
+  return true;
+}
+
+export function openBookingPopover(placeName, triggerEl = null) {
+  if (!placeName) return;
+  if (_bkPopOpen && _bkPopPlace === placeName && triggerEl && _bkPopTrigger === triggerEl) {
+    closeBookingPopover();
+    return;
+  }
+
+  const seq = ++_bkPopSeq;
+  if (_bkPopTrigger && _bkPopTrigger.isConnected) {
+    _bkPopTrigger.setAttribute('aria-expanded', 'false');
+  }
+
+  const info = parseBookingPopoverData(placeName);
+  const el = ensureBkPopEl();
+  el.dataset.ctry = info.cc;
+
+  const vItem = info.vaultItem;
+  const hasQr = Boolean(vItem && Array.isArray(vItem.qrs) && vItem.qrs.length > 0);
+  const hasPages = Boolean(vItem && Array.isArray(vItem.pages) && vItem.pages.length > 0);
+
+  let qrRowHtml = '';
+  if (hasQr) {
+    const q0 = vItem.qrs[0];
+    const qrRefCode = (q0 && q0.code) || (vItem.primaryCode && vItem.primaryCode.value) || '';
+    const qrRefLbl = (q0 && q0.codeLabel) || (vItem.primaryCode && vItem.primaryCode.label) || 'Код билета';
+    const qrTitle = (q0 && q0.label) || vItem.title || info.displayName;
+    const qrCodeHtml = qrRefCode
+      ? `<button type="button" class="bkp-code" data-bkp-copy="${escAttr(qrRefCode)}" aria-label="Скопировать код ${escAttr(qrRefCode)}"><small>${escH(qrRefLbl)}</small><code>${escH(qrRefCode)}</code><span class="bkp-cp-ic">${svgI('copy', '')}</span><span class="bkp-cp-ok">${svgI('ok', '')}</span></button>`
+      : '';
+    qrRowHtml =
+      `<div class="bkp-qr-row">` +
+      renderMiniQrHtml(vItem) +
+      `<div class="bkp-qr-meta">` +
+      `<div class="bkp-qr-ttl">${escH(qrTitle)}</div>` +
+      (qrCodeHtml || `<div class="bkp-qr-sub">Нажмите на QR для полного экрана</div>`) +
+      `</div>` +
+      `</div>`;
+  }
+
+  const chipBtns = [];
+  if (info.phoneDisplay) {
+    chipBtns.push(
+      `<a class="bkp-chip bkp-chip-tel" href="tel:${escAttr(info.phoneHref)}">${svgI('phone', '')}<span>${escH(info.phoneDisplay)}</span></a>`
+    );
+  }
+  for (const c of info.codes) {
+    if (hasQr && vItem && vItem.qrs[0] && vItem.qrs[0].code === c.value) continue;
+    chipBtns.push(
+      `<button type="button" class="bkp-code" data-bkp-copy="${escAttr(c.copyVal)}" aria-label="Скопировать ${escAttr(c.label || 'код')}: ${escAttr(c.value)}">` +
+        (c.label ? `<small>${escH(c.label)}</small>` : '') +
+        `<code>${escH(c.value)}</code>` +
+        `<span class="bkp-cp-ic">${svgI('copy', '')}</span>` +
+        `<span class="bkp-cp-ok">${svgI('ok', '')}</span>` +
+        `</button>`
+    );
+  }
+  const chipsHtml = chipBtns.length ? `<div class="bkp-chips">${chipBtns.join('')}</div>` : '';
+
+  const notesHtml = info.notes.length
+    ? `<div class="bkp-notes">${info.notes.map(n => `<div class="bkp-note">${escH(n)}</div>`).join('')}</div>`
+    : '';
+
+  const warnHtml =
+    vItem && vItem.warn
+      ? `<div class="bkp-warn${vItem.warnTone === 'warn' ? ' is-warn' : ''}">${escH(vItem.warn)}</div>`
+      : '';
+
+  const footBtns = [];
+  let hasPrimary = false;
+  if (vItem) {
+    hasPrimary = true;
+    const lbl = hasQr ? 'Открыть билет + QR' : hasPages ? 'Открыть QR / PDF' : 'Открыть бронь';
+    const ico = hasQr ? BK_QR_ICO : hasPages ? BK_DOC_ICO : svgI('tkt', 'ic');
+    footBtns.push(
+      `<button type="button" class="btn btn-primary bkp-btn-pri" data-bkp-open-vault="${escAttr(vItem.id)}">${ico}<span>${lbl}</span></button>`
+    );
+  } else if (info.vaultHint) {
+    hasPrimary = true;
+    footBtns.push(
+      `<button type="button" class="btn btn-primary bkp-btn-pri" data-bkp-unlock="1">${svgI('lock', 'ic')}<span>Открыть билет по ключу</span></button>`
+    );
+  }
+  if (info.phoneHref) {
+    footBtns.push(
+      `<a class="btn ${hasPrimary ? 'btn-secondary' : 'btn-primary'} bkp-btn" href="tel:${escAttr(info.phoneHref)}">${svgI('phone', 'ic')}<span>Позвонить</span></a>`
+    );
+    if (!hasPrimary) hasPrimary = true;
+  }
+  if (info.siteUrl) {
+    footBtns.push(
+      `<a class="btn btn-secondary bkp-btn" href="${escAttr(info.siteUrl)}" target="_blank" rel="noopener">${svgI('web', 'ic')}<span>Сайт</span></a>`
+    );
+  }
+  const footHtml = footBtns.length ? `<div class="bkp-foot">${footBtns.join('')}</div>` : '';
+
+  const cardTone = info.isPending ? 'is-pend' : 'is-ok';
+  el.innerHTML =
+    `<div class="bkp-card ${cardTone}" role="dialog" aria-modal="true" aria-labelledby="bkpTitle">` +
+    `<div class="bkp-hd">` +
+    `<div class="bkp-hdt"><h3 id="bkpTitle">${escH(info.statusTitle)}</h3><p>${escH(info.displayName)}</p></div>` +
+    `<button type="button" class="x" data-bkp-close="1" aria-label="Закрыть">${svgI('x', '')}</button>` +
+    `</div>` +
+    `<div class="bkp-bd">` +
+    `<div class="bkp-grid">` +
+    `<div class="bkp-cell"><span>ДАТА И ВРЕМЯ</span><b>${escH(info.dateTimeVal)}</b></div>` +
+    `<div class="bkp-cell"><span>${escH(info.rightLabel)}</span><b>${escH(info.rightVal)}</b></div>` +
+    `</div>` +
+    qrRowHtml +
+    chipsHtml +
+    notesHtml +
+    warnHtml +
+    footHtml +
+    `</div>` +
+    `</div>`;
+
+  _bkPopOpen = true;
+  _bkPopPlace = placeName;
+  _bkPopTrigger = triggerEl || null;
+  _bkPopFromPop = Boolean(triggerEl && triggerEl.closest && triggerEl.closest('#pop'));
+  _bkPopFromSheet = Boolean(triggerEl && triggerEl.closest && triggerEl.closest('#sheet'));
+  if (_bkPopTrigger) _bkPopTrigger.setAttribute('aria-expanded', 'true');
+  document.body.classList.add('bkp-open');
+  el.setAttribute('aria-hidden', 'false');
+
+  const cardEl = el.querySelector('.bkp-card');
+  positionBookingPopover(el, cardEl, triggerEl);
+  requestAnimationFrame(() => {
+    if (_bkPopSeq !== seq || !_bkPopOpen) return;
+    positionBookingPopover(el, cardEl, triggerEl);
+    el.classList.add('on');
+  });
+
+  if (hasQr) {
+    mountMiniQr(vItem, el, () => _bkPopSeq === seq && _bkPopOpen);
+  }
+}
+
+export function refreshBookingPopoverIfOpen() {
+  if (!_bkPopOpen || !_bkPopPlace) return;
+  const place = _bkPopPlace;
+  const trig = _bkPopTrigger && _bkPopTrigger.isConnected ? _bkPopTrigger : null;
+  _bkPopTrigger = null;
+  _bkPopPlace = '';
+  openBookingPopover(place, trig);
+}

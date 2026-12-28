@@ -41,6 +41,8 @@ import {
   toggleViewpoints,
   hidePop,
   closePop,
+  closeBookingPopover,
+  refreshBookingPopoverIfOpen,
   refreshPopMetrics,
   placePop
 } from './map.js';
@@ -113,6 +115,7 @@ addEventListener('unhandledrejection', e => {
 // Priority: vault overlay -> (desktop: #pop -> #sheet; mobile: #sheet -> #pop) -> schedule focus -> DAY -> LEGM -> cur > 0 -> 0 (allow exit)
 function eurotourBack() {
   if (closeVaultOverlay()) return 1;
+  if (closeBookingPopover()) return 1;
   const sheet = $('#sheet');
   const pop = $('#pop');
   if (WIDE() && pop && pop.classList.contains('on')) {
@@ -497,6 +500,7 @@ function syncVaultUi() {
     if (S.SGUIDE) renderGuide();
     else renderTab();
   }
+  refreshBookingPopoverIfOpen();
 }
 
 function initInlineBarEvents() {
@@ -651,6 +655,7 @@ function initInteractions() {
       const pop = $('#pop');
       if (
         document.body.classList.contains('vault-open') ||
+        document.body.classList.contains('bkp-open') ||
         (sheet && sheet.classList.contains('on')) ||
         (pop && pop.classList.contains('on'))
       ) {
@@ -701,6 +706,7 @@ function initInteractions() {
     const pop = $('#pop');
     return (
       document.body.classList.contains('vault-open') ||
+      document.body.classList.contains('bkp-open') ||
       (sheet && sheet.classList.contains('on')) ||
       (pop && pop.classList.contains('on')) ||
       hasMobileScheduleReturn() ||

@@ -85,9 +85,6 @@
   --line: rgba(46, 32, 26, .1);
   --cas-c: #fff;
   --halo: #fff;
-  --food-bg: rgba(252, 250, 249, .92);
-  --food-bd: rgba(46, 32, 26, .22);
-  --food-ink: #574c47;
 
   /* Material 3 flat translucent surfaces (light) */
   --lg: rgba(252, 250, 249, .92);
@@ -159,9 +156,6 @@ html[data-theme=dark] {
   --line: rgba(255, 255, 255, .1);
   --cas-c: #1c1917;
   --halo: #141210;
-  --food-bg: rgba(28, 25, 24, .9);
-  --food-bd: rgba(255, 255, 255, .22);
-  --food-ink: #cfc7c2;
 
   /* Material 3 flat translucent surfaces (dark) */
   --lg: rgba(28, 25, 24, .92);

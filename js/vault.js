@@ -702,6 +702,164 @@ export function findScheduleItems(tripId, dayKey, rowText) {
   return resolveDayVaultItems(tripId, dayKey, [['', raw, 0]])[0] || [];
 }
 
+const VAULT_PLACE_HINT_RE =
+  /(?:aura\s+invalides|vinosfera|aqua\s+dome|legenda|danube\s+legend|gare\s+de\s+lyon|salzburg\s+hbf|wien\s+hbf|музей\s+истории\s+искусств|\bkhm\b|нотр-дам|notre-?dame|tgv\s+lyria|rjx\s+\d+|tripster\s*#|airbnb\s*#|qr-?ваучер|qr-?билет)/iu;
+
+const PLACE_STOP_WORDS = new Set([
+  'билет',
+  'билеты',
+  'бронь',
+  'тур',
+  'вход',
+  'поезд',
+  'рейс',
+  'музей',
+  'собор',
+  'термы',
+  'кораблик',
+  'париж',
+  'вена',
+  'будапешт',
+  'зальцбург',
+  'стамбул',
+  'пристань'
+]);
+
+function normPlaceMatchText(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/[«»"'„“]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function hasVaultTicketHint(placeName, extraText = '') {
+  const hay = `${String(placeName || '')} ${String(extraText || '')}`;
+  return VAULT_PLACE_HINT_RE.test(hay);
+}
+
+export function getVaultMatchForPlace(placeName, extraText = '') {
+  if (!_unlocked || !_data || !Array.isArray(_data.items) || !placeName) return null;
+  const pLow = normPlaceMatchText(placeName);
+  const pClean = pLow.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  const eLow = normPlaceMatchText(extraText);
+  const fullLow = eLow ? `${pLow} ${eLow}` : pLow;
+  const activeTrip = (S.TRIP && S.TRIP.id) || '';
+
+  let bestItem = null;
+  let bestScore = 0;
+
+  for (const item of _data.items) {
+    if (!item || !item.id) continue;
+    if (activeTrip && Array.isArray(item.trips) && item.trips.length && !item.trips.includes(activeTrip)) {
+      continue;
+    }
+
+    let score = 0;
+
+    // 1. Exact booking / confirmation code match in extraText or placeName
+    const allCodes = [];
+    if (item.primaryCode && item.primaryCode.value) allCodes.push(String(item.primaryCode.value));
+    if (Array.isArray(item.codes)) {
+      for (const c of item.codes) {
+        if (c && c.value) allCodes.push(String(c.value));
+      }
+    }
+    for (const rawCode of allCodes) {
+      const code = rawCode.trim().toLowerCase().replace(/^#/, '');
+      if (code.length >= 4 && hasWordMatch(fullLow, code)) {
+        score += 320;
+        break;
+      }
+    }
+
+    // 2. Match keywords from Vault item.match
+    const kws = Array.isArray(item.match)
+      ? [...new Set(item.match.map(kw => normPlaceMatchText(kw)).filter(Boolean))]
+      : [];
+    const excludes = Array.isArray(item.exclude)
+      ? item.exclude.map(ex => normPlaceMatchText(ex)).filter(Boolean)
+      : [];
+
+    if (score === 0 && excludes.length && excludes.some(ex => hasWordMatch(pLow, ex))) {
+      continue;
+    }
+
+    for (const kw of kws) {
+      if (hasWordMatch(pLow, kw) || (pClean && hasWordMatch(pClean, kw))) {
+        score += 120 + kw.length * 2;
+      } else if (eLow && hasWordMatch(eLow, kw)) {
+        score += 65 + kw.length;
+      }
+    }
+
+    // 3. Distinctive title / chip tokens against placeName
+    const titleLow = normPlaceMatchText(`${item.title || ''} ${item.chip || ''}`);
+    if (titleLow) {
+      if (pClean.length >= 4 && hasWordMatch(titleLow, pClean)) {
+        score += 140;
+      } else {
+        const tokens = titleLow.split(/[^a-zа-я0-9-]+/iu).filter(w => w.length >= 4 && !PLACE_STOP_WORDS.has(w));
+        for (const tok of tokens) {
+          if (hasWordMatch(pLow, tok)) score += 45 + tok.length;
+        }
+      }
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestItem = item;
+    }
+  }
+
+  return bestScore >= 65 ? bestItem : null;
+}
+
+export function renderMiniQrHtml(item) {
+  if (!item || !Array.isArray(item.qrs) || !item.qrs.length) return '';
+  const q0 = item.qrs[0];
+  const label = (q0 && q0.label) || item.title || 'QR-билет';
+  const countBadge =
+    item.qrs.length > 1 ? `<span class="bkp-qr-cnt" aria-hidden="true">×${item.qrs.length}</span>` : '';
+  return (
+    `<button type="button" class="bkp-qr-btn" data-bkp-open-vault="${escAttr(item.id)}" aria-label="Открыть QR: ${escAttr(label)}" title="Открыть билет + QR">` +
+    `<span class="bkp-qr-box" data-bkp-qr-box="${escAttr(item.id)}"><span class="bkp-qr-skel"></span></span>` +
+    countBadge +
+    `</button>`
+  );
+}
+
+export function mountMiniQr(item, rootEl, isStillActive = null) {
+  if (!item || !Array.isArray(item.qrs) || !item.qrs.length || !rootEl) return;
+  const box = rootEl.querySelector('[data-bkp-qr-box]');
+  const q0 = item.qrs[0];
+  if (!box || !q0) return;
+
+  const p = q0.url
+    ? Promise.resolve(q0.url)
+    : q0.f
+      ? decryptAssetUrl(q0.f, q0.mime || 'image/png')
+      : null;
+  if (!p) return;
+
+  p.then(url => {
+    if (!box.isConnected) return;
+    if (typeof isStillActive === 'function' && !isStillActive()) return;
+    const img = document.createElement('img');
+    img.className = 'bkp-qr-img';
+    img.src = url;
+    img.alt = q0.label || 'QR-код билета';
+    img.decoding = 'async';
+    box.innerHTML = '';
+    box.appendChild(img);
+  }).catch(() => {
+    if (!box.isConnected) return;
+    if (typeof isStillActive === 'function' && !isStillActive()) return;
+    box.innerHTML = `<span class="bkp-qr-fb">${vIco('qr', '')}</span>`;
+  });
+}
+
 // ─── Safe text linkifier (escape first, single-pass linkify) ──────────────────
 
 const LINKIFY_RE =

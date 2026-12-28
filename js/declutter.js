@@ -522,7 +522,9 @@ export function declutter() {
       const sz = isPk
         ? 24
         : isFood
-          ? 21
+          ? isSm || isZi
+            ? 22
+            : 19
           : isVf
             ? isSm || isZi
               ? 26

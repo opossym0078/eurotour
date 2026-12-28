@@ -462,56 +462,21 @@ html[data-theme=dark] .mid-dot {
   stroke-width: 2.35;
 }
 
-/* Option C Food & Coffee compact frosted rounded-square mini-tiles (21x21, r=7px) */
-.sm.mk-food,
-.dn.mk-food,
-.zi .dn.mk-food {
-  position: relative;
-  left: 0;
-  top: 0;
-  width: 21px;
-  height: 21px;
-  border-radius: 7px;
-  display: grid;
-  place-items: center;
-  background: var(--food-bg);
-  border: 1.4px solid var(--food-bd);
-  color: var(--food-ink);
-  box-shadow: 0 1px 4px rgba(32, 24, 20, .16);
-  cursor: pointer;
-  transform: translate(var(--ox, 0px), var(--oy, 0px));
+/* F1 Food & Coffee haloed silhouettes in country color (22px Base / zoom >= 12, 19px zoom < 12) */
+.sm.mk-food {
+  width: 22px;
+  height: 22px;
 }
-html[data-theme=dark] .sm.mk-food,
-html[data-theme=dark] .dn.mk-food,
-html[data-theme=dark] .zi .dn.mk-food {
-  box-shadow: 0 2px 6px rgba(0, 0, 0, .48);
+.dn.mk-food {
+  width: 19px;
+  height: 19px;
 }
-.sm.mk-food svg,
-.dn.mk-food svg,
-.zi .dn.mk-food svg {
-  position: static;
-  width: 12px;
-  height: 12px;
-  stroke: currentColor;
-  stroke-width: 2.15;
-  display: block;
-}
-.sm.mk-food.sel,
-.sm.mk-food.sel:hover,
-.dn.mk-food.sel,
-.dn.mk-food.sel:hover,
-.zi .dn.mk-food.sel,
-.zi .dn.mk-food.sel:hover,
-.leaflet-marker-icon.mk-sch-hi > .mk-food {
-  left: 0;
-  top: 0;
-  width: 21px;
-  height: 21px;
-  background: var(--cc, var(--route));
-  color: var(--on-cc);
-  border-color: var(--halo);
-  scale: 1.22;
-  filter: drop-shadow(0 2px 6px color-mix(in srgb, var(--cc, var(--route)) 55%, transparent));
+.zi .dn.mk-food,
+.dn.mk-food.sel {
+  left: -1.5px;
+  top: -1.5px;
+  width: 22px;
+  height: 22px;
 }
 
 /* Map labels & transport/walk/lift pills */
