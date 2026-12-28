@@ -1919,6 +1919,41 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
             f"D[G4][eurotour]: DAYPLAN['8.02'].mode must be 'bus', got {dayplan.get('8.02', {}).get('mode')!r}",
         )
 
+    # Guard 4b: Every car-day parking (walk[].p, lift[].p, itinerary.PARK) must be within <= 25.0 m of its day's car route
+    park_tbl_g4: dict[str, Any] = itin.get("PARK", {})
+    for d_pk, dp_pk in dayplan.items():
+        car_polys_d = [
+            decoded_polys[sg["ref"]]
+            for sg in dayr.get(d_pk, {}).get("s", [])
+            if sg.get("kind") == "car" and sg.get("ref") in decoded_polys
+        ]
+        if not car_polys_d:
+            continue
+        for wi, wk, _ in decoded_walks:
+            if wk.get("d") == d_pk and wk.get("p") is not None:
+                d_to_car = min(pt_to_poly_m(wk["p"], cp) for cp in car_polys_d)
+                v.check(
+                    d_to_car <= 25.0,
+                    f"D[Park][{trip_id}]: {d_pk} walk[{wi}].p ({wk.get('t')}) is {d_to_car:.1f} m from car route (limit <= 25 m)",
+                )
+        for li, lf, _ in decoded_lifts:
+            if lf.get("d") == d_pk and lf.get("p") is not None:
+                d_to_car = min(pt_to_poly_m(lf["p"], cp) for cp in car_polys_d)
+                v.check(
+                    d_to_car <= 25.0,
+                    f"D[Park][{trip_id}]: {d_pk} lift[{li}].p ({lf.get('n')}) is {d_to_car:.1f} m from car route (limit <= 25 m)",
+                )
+        for raw_st in dp_pk.get("s", []):
+            if not isinstance(raw_st, str) or raw_st.startswith("#"):
+                continue
+            st_n = raw_st[1:] if raw_st.startswith("~") else raw_st
+            if st_n in park_tbl_g4 and park_tbl_g4[st_n] is not None:
+                d_to_car = min(pt_to_poly_m(park_tbl_g4[st_n], cp) for cp in car_polys_d)
+                v.check(
+                    d_to_car <= 25.0,
+                    f"D[Park][{trip_id}]: {d_pk} PARK[{st_n!r}] is {d_to_car:.1f} m from car route (limit <= 25 m)",
+                )
+
     # Validate legl & xfer coordinates/cc and Guard 3 (.xf must NOT have sh:1)
     for d, items in legl.items():
         v.check(d in dayplan, f"C[{trip_id}]: legl day {d!r} not in DAYPLAN")
@@ -2282,8 +2317,8 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                 if prev_ep is not None:
                     junc_m = hv(prev_ep, sp)
                     v.check(
-                        junc_m <= 150.0,
-                        f"D[TL][{trip_id}]: timeline[{d!r}] step {si - 1}->{si} junction gap {junc_m:.1f} m > 150 m",
+                        junc_m <= 30.0,
+                        f"D[TL][{trip_id}]: timeline[{d!r}] step {si - 1}->{si} junction gap {junc_m:.1f} m > 30 m",
                     )
                 prev_ep = ep
 
@@ -3010,12 +3045,37 @@ def validate_trip_bundle(v: Validator, trip: dict[str, Any], data_dir: Path) -> 
                     0 <= si_hit < len(esegs_leg) and _is_mode_compat(esegs_leg[si_hit].get("m"), pm_p),
                     f"D[Pill][eurotour]: {lk_leg} ({d0_leg}) legl[{pi_p}] ({p_obj.get('t')!r}, mode={pm_p}) resolved to incompatible e[{si_hit}]",
                 )
-        # Regression guard: 27.01 v=448 Ortisei (August Luxury B&B) / Tubladel split
+        # Regression guard: 27.01 Ortisei (August Luxury B&B) / Tubladel split (coordinate-based)
         tl27_chk = timeline.get("27.01", [])
-        v.check(
-            len(tl27_chk) == 11 and tl27_chk[9] == ["s", 0, 338, 448] and tl27_chk[10] == ["s", 0, 448, 485],
-            f"D[Click][eurotour]: timeline['27.01'] must split 338..485 at v=448 (Ortisei/Tubladel), got tail {tl27_chk[-2:]!r}",
+        pts27_chk = decoded_polys.get("27.01_0", [])
+        tubladel_ll = place_coords.get("Ristorante Tubladel (Ортизеи)")
+        ok_tl27_shape = (
+            len(tl27_chk) == 11
+            and len(tl27_chk[9]) == 4
+            and len(tl27_chk[10]) == 4
+            and tl27_chk[9][0] == "s"
+            and tl27_chk[9][1] == 0
+            and tl27_chk[10][0] == "s"
+            and tl27_chk[10][1] == 0
+            and tl27_chk[9][3] == tl27_chk[10][2]
+            and tl27_chk[10][3] == len(pts27_chk) - 1
         )
+        if v.check(
+            ok_tl27_shape,
+            f"D[Click][eurotour]: timeline['27.01'] tail must split s[0] at Ortisei/Tubladel, got tail {tl27_chk[-2:]!r}",
+        ):
+            v_ort_chk = tl27_chk[9][3]
+            d_ort_chk = hv(pts27_chk[v_ort_chk], bases[3]["ll"])
+            v.check(
+                d_ort_chk <= 15.0,
+                f"D[Click][eurotour]: timeline['27.01'] split v={v_ort_chk} is {d_ort_chk:.1f} m from @3 August Luxury B&B (limit <= 15 m)",
+            )
+            if v.check(tubladel_ll is not None, "D[Click][eurotour]: Missing 'Ristorante Tubladel (Ортизеи)' in place_coords"):
+                d_tub_chk = pt_to_poly_m(tubladel_ll, pts27_chk[v_ort_chk : tl27_chk[10][3] + 1])
+                v.check(
+                    d_tub_chk <= 15.0,
+                    f"D[Click][eurotour]: timeline['27.01'][10] misses Ristorante Tubladel by {d_tub_chk:.1f} m (limit <= 15 m)",
+                )
         rows27_chk = bases[3]["days"][0].get("r", [])
         v.check(
             len(rows27_chk) == 12
