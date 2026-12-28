@@ -780,6 +780,44 @@ html[data-theme=dark] #cards > .card2.dm-card.dm-tab.dm-tab-first {
   background: transparent;
   border-bottom-color: transparent;
 }
+#cards > .card2.dm-card.dm-docking::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  background: var(--color-accent-500);
+  opacity: calc(var(--dm-dock, 0) * .72);
+  pointer-events: none;
+  z-index: 3;
+}
+#cards > .card2.dm-card.ov-card.dm-docking::before {
+  background: linear-gradient(90deg, var(--c-fr) 0%, var(--c-ch) 25%, var(--c-at) 50%, var(--c-it) 75%, var(--c-hu) 100%);
+  opacity: calc(var(--dm-dock, 0) * .82);
+}
+#cards > .card2.dm-card.ov-card[data-trip-id="istanbul"].dm-docking::before {
+  background: linear-gradient(90deg, var(--c-tr) 0%, var(--c-it) 50%, var(--c-fr) 100%);
+}
+#cards > .card2.dm-card.dm-docking > .chd,
+#cards > .card2.dm-card.dm-docking > .ov-hd {
+  background: linear-gradient(
+    125deg,
+    color-mix(in srgb, var(--color-accent-500) calc((1 - var(--dm-dock, 0)) * 34%), transparent) 0%,
+    color-mix(in srgb, var(--color-accent-500) calc((1 - var(--dm-dock, 0)) * 19%), transparent) 48%,
+    color-mix(in srgb, var(--color-accent-500) calc((1 - var(--dm-dock, 0)) * 6%), transparent) 100%
+  );
+  border-bottom-color: transparent;
+}
+html[data-theme=dark] #cards > .card2.dm-card.dm-docking > .chd,
+html[data-theme=dark] #cards > .card2.dm-card.dm-docking > .ov-hd {
+  background: linear-gradient(
+    125deg,
+    color-mix(in srgb, var(--color-accent-500) calc((1 - var(--dm-dock, 0)) * 22%), transparent) 0%,
+    color-mix(in srgb, var(--lg-tint) calc((1 - var(--dm-dock, 0)) * 100%), transparent) 48%,
+    transparent 100%
+  );
+}
 #cards > .card2.dm-card.dm-tab:hover {
   border-color: color-mix(in srgb, var(--color-accent-500) 36%, var(--lg-border));
   filter: brightness(1.04);

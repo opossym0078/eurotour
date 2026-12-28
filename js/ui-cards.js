@@ -96,6 +96,11 @@ const DM_WHEEL_PX = 235;
 const DM_WHEEL_SETTLE_MS = 115;
 const DM_WHEEL_OMEGA = 30;
 
+// Variant 2: Two-stage Apple Wallet depth-stack base card folding
+const DM_RETREAT_SCALE = 0.958;
+const DM_ARRIVE_SCALE = 0.966;
+const DM_RETREAT_OP = 0.92;
+
 // Refined Preset C spring parameters for book-page base switching
 const SP_W_ACT = 16.5;
 const SP_Z_ACT = 0.98;
@@ -212,6 +217,10 @@ const dmEaseInOutCubic = t => {
   const x = dmClamp(t, 0, 1);
   return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 };
+const dmRiseEase = t => {
+  const x = dmClamp(t, 0, 1);
+  return 0.15 * x + 0.85 * dmEaseOutCubic(x);
+};
 
 const CAT_OV_GRADS = {
   eurotour: {
@@ -245,8 +254,11 @@ function makeCardState() {
   return {
     hidden: false,
     fullClean: false,
+    hdClean: true,
     tabDone: false,
     tx: '',
+    tOrg: '',
+    dockVar: '',
     w: '',
     h: '',
     br: '',
@@ -255,6 +267,7 @@ function makeCardState() {
     vis: '',
     pe: '',
     isTab: false,
+    isDocking: false,
     isTabFirst: false,
     isFront: false,
     isCurBase: false,
@@ -1219,8 +1232,10 @@ function readMobilePopH() {
 
 function clearCardMorphInline(el) {
   if (!el) return;
-  el.classList.remove('dm-card', 'dm-tab', 'dm-tab-first', 'dm-front', 'dm-cur-base', 'dm-other-trip', 'dm-offscreen', 'dm-hidden');
+  el.classList.remove('dm-card', 'dm-tab', 'dm-docking', 'dm-tab-first', 'dm-front', 'dm-cur-base', 'dm-other-trip', 'dm-offscreen', 'dm-hidden');
   el.style.transform = '';
+  el.style.transformOrigin = '';
+  el.style.removeProperty('--dm-dock');
   el.style.width = '';
   el.style.height = '';
   el.style.borderRadius = '';
@@ -1746,7 +1761,9 @@ function measureMorphCards(force = false) {
   // Batch writes before reading offsetHeight to prevent interleaved reflows
   for (let i = 0; i < _dmCards.length; i++) {
     const r = _dmCards[i];
-    r.el.classList.remove('dm-tab', 'dm-tab-first', 'dm-front', 'dm-cur-base', 'dm-offscreen', 'dm-hidden');
+    r.el.classList.remove('dm-tab', 'dm-docking', 'dm-tab-first', 'dm-front', 'dm-cur-base', 'dm-offscreen', 'dm-hidden');
+    r.el.style.transformOrigin = '';
+    r.el.style.removeProperty('--dm-dock');
     r.el.style.width = railW + 'px';
     r.el.style.height = 'auto';
     r.el.style.visibility = '';
@@ -1927,6 +1944,164 @@ function syncInlineBarPosition({
   return 0;
 }
 
+function restoreCardHeaderFull(r, st) {
+  if (st.titled) {
+    st.titled = '';
+    if (r.el.dataset.dmTitled) {
+      r.el.removeAttribute('title');
+      delete r.el.dataset.dmTitled;
+    }
+  }
+  if (r.sub) {
+    setSt(r.sub, 'display', '', st, 'subDisp');
+    setSt(r.sub, 'opacity', '1', st, 'subOp');
+    setSt(r.sub, 'maxHeight', '', st, 'subMh');
+    setSt(r.sub, 'marginTop', '', st, 'subMt');
+    setSt(r.sub, 'overflow', '', st, 'subOv');
+  }
+  if (r.nts) {
+    setSt(r.nts, 'display', '', st, 'ntsDisp');
+    setSt(r.nts, 'opacity', '1', st, 'ntsOp');
+  }
+  if (r.txt) {
+    if (st.txtMode !== 'show') {
+      st.txtMode = 'show';
+      r.txt.style.maxWidth = '';
+      r.txt.style.flex = '1 1 0px';
+    }
+    setSt(r.txt, 'opacity', '1', st, 'txtOp');
+  }
+  if (r.hd) {
+    setSt(r.hd, 'padding', '', st, 'hdPad');
+    setSt(r.hd, 'height', '', st, 'hdH');
+    setSt(r.hd, 'minHeight', '', st, 'hdMh');
+    setSt(r.hd, 'gap', '', st, 'hdGap');
+    setSt(r.hd, 'justifyContent', '', st, 'hdJc');
+  }
+  if (r.badge) {
+    setSt(r.badge, 'display', '', st, 'badgeDisp');
+    setSt(r.badge, 'opacity', '', st, 'badgeOp');
+    if (st.badgeSz !== '') {
+      st.badgeSz = '';
+      r.badge.style.width = '';
+      r.badge.style.height = '';
+      r.badge.style.flexBasis = '';
+    }
+    setSt(r.badge, 'borderRadius', '', st, 'badgeBr');
+    if (!r.isOv) setSt(r.badge, 'fontSize', '', st, 'badgeFs');
+  }
+  if (r.isOv) {
+    if (r.offBtn) {
+      setSt(r.offBtn, 'opacity', '1', st, 'offOp');
+      setSt(r.offBtn, 'pointerEvents', '', st, 'offPe');
+    }
+    if (r.starNum) setSt(r.starNum, 'opacity', '0', st, 'starOp');
+    if (r.starIc && st.starIcSz !== '') {
+      st.starIcSz = '';
+      r.starIc.style.width = '';
+      r.starIc.style.height = '';
+    }
+  }
+  if (r.nm) {
+    setSt(r.nm, 'fontSize', '', st, 'nmFs');
+    if (st.nmTxt !== r.fullName) {
+      st.nmTxt = r.fullName;
+      if (r.nm.textContent !== r.fullName) r.nm.textContent = r.fullName;
+    }
+  }
+  st.hdClean = true;
+}
+
+function computeWalletOutgoing({
+  li,
+  t,
+  fullH,
+  midH,
+  frontY,
+  mobFrontH,
+  tabTopY,
+  tabH,
+  tabR,
+  railW,
+  isMob,
+  sliceOff,
+  tabRowScale,
+  uPrev
+}) {
+  if (t <= 0.002) {
+    return {
+      x: 0,
+      y: isMob ? 0 : frontY,
+      w: railW,
+      h: fullH,
+      op: 1,
+      z: 30,
+      foldAmt: 0,
+      bodyFold: 0,
+      depthScale: 1,
+      radius: 20,
+      isTab: false,
+      isDocking: false,
+      dockAmt: 0,
+      isFront: true,
+      targetTabW: null
+    };
+  }
+  const ovPx = isMob ? DM_TAB_OVERLAP_MOB : DM_TAB_OVERLAP_DESK;
+  const stripInset = railW * (1 - tabRowScale) * 0.5;
+  const uRetreat = dmSmooth(t / 0.48);
+  const uH1 = dmSmooth(t / 0.42);
+  const uX = dmSmooth((t - 0.40) / 0.34);
+  const uY = dmSmooth((t - 0.44) / 0.46);
+  const uDock = dmSmooth((t - 0.44) / 0.56);
+  const uScaleBack = dmSmooth((t - 0.44) / 0.48);
+
+  const h = dmLerp(dmLerp(fullH, midH, uH1), tabH, uDock);
+  const effFrontY = isMob ? -(mobFrontH - h) : frontY;
+  const y = dmLerp(effFrontY, tabTopY, uY);
+
+  const gSlot = tabSlot(li, li + 1, null, railW, isMob, sliceOff, tabRowScale);
+  const gX = stripInset + gSlot.x * tabRowScale;
+  const gW = gSlot.w * tabRowScale;
+  const gRight = gX + gW;
+  const rightEdge = dmLerp(railW, gRight, uX);
+
+  let x = dmLerp(0, gX, uX);
+  let clearOfPrev = true;
+  if (li > 0) {
+    const p0 = tabSlot(li - 1, li, null, railW, isMob, sliceOff, tabRowScale);
+    const p1 = tabSlot(li - 1, li + 1, null, railW, isMob, sliceOff, tabRowScale);
+    const prevX = stripInset + dmLerp(p0.x, p1.x, uPrev) * tabRowScale;
+    const prevW = dmLerp(p0.w, p1.w, uPrev) * tabRowScale;
+    const prevRight = prevX + prevW;
+    const xTarget = Math.max(gX, prevRight - ovPx);
+    x = dmLerp(0, xTarget, uX);
+    clearOfPrev = uX >= 0.45 && x >= prevRight - ovPx - Math.min(26, prevW * 0.18);
+  }
+  const w = Math.max(24, rightEdge - x);
+  const depthScale = dmLerp(dmLerp(1, DM_RETREAT_SCALE, uRetreat), 1, uScaleBack);
+  const op = dmLerp(dmLerp(1, DM_RETREAT_OP, uRetreat), 1, uDock);
+  const z = li === 0 ? 2 : clearOfPrev ? 2 + li : 1;
+
+  return {
+    x,
+    y,
+    w,
+    h,
+    op,
+    z,
+    foldAmt: uDock,
+    bodyFold: dmClamp(t / 0.44, 0, 1),
+    depthScale,
+    radius: dmLerp(20, tabR, uDock),
+    isTab: uDock > 0.38 && clearOfPrev,
+    isDocking: uDock > 0.005 && uDock < 0.999,
+    dockAmt: uDock,
+    isFront: t <= 0.12,
+    targetTabW: gW
+  };
+}
+
 function layoutCardMorph(progress) {
   if (!_dmCards.length) return;
   const isWide = WIDE();
@@ -2011,12 +2186,14 @@ function layoutCardMorph(progress) {
     inEuro = _dmP >= split;
     if (_dmTopGhostVis) hideMobileTopGhost({ resetTop: false });
     if (inIst) {
+      localP = _dmP;
       k = Math.min(lastIst, Math.floor(_dmP));
       t = dmClamp(_dmP - k, 0, 1);
       const hK = _dmFullH[k] || DM_FALLBACK_H;
+      const uRise = dmRiseEase(t);
       trailY =
         k === 0
-          ? dmLerp(hK + DM_CARD_GAP, DM_BELOW_TABS_Y, t)
+          ? dmLerp(hK + DM_CARD_GAP, DM_BELOW_TABS_Y, uRise)
           : DM_BELOW_TABS_Y + hK + DM_CARD_GAP;
       if (_dmDeskTopTrip !== 'istanbul') {
         _dmDeskTopTrip = 'istanbul';
@@ -2049,10 +2226,11 @@ function layoutCardMorph(progress) {
       k = Math.min(euroN - 1, Math.floor(localP));
       t = dmClamp(localP - k, 0, 1);
       const hK = _dmFullH[split + k] || DM_FALLBACK_H;
+      const uRise = dmRiseEase(t);
       trailY =
         k === 0
-          ? dmLerp(hK + DM_CARD_GAP, DM_BELOW_TABS_Y, t)
-          : dmLerp(DM_BELOW_TABS_Y + hK + DM_CARD_GAP, DM_BELOW_TABS_Y, t);
+          ? dmLerp(hK + DM_CARD_GAP, DM_BELOW_TABS_Y, uRise)
+          : dmLerp(DM_BELOW_TABS_Y + hK + DM_CARD_GAP, DM_BELOW_TABS_Y, uRise);
       const enteredFromIst = _dmDeskTopTrip === 'istanbul';
       _dmDeskTopTrip = 'eurotour';
       syncTopHeaderPreview('eurotour');
@@ -2062,13 +2240,15 @@ function layoutCardMorph(progress) {
   } else if (isWide) {
     const maxP = isDay || closingBase != null ? n : n - 1;
     _dmP = dmClamp(progress, 0, maxP);
+    localP = _dmP;
     k = Math.min(n - 1, Math.floor(_dmP));
     t = dmClamp(_dmP - k, 0, 1);
     const hK = _dmFullH[k] || DM_FALLBACK_H;
+    const uRise = dmRiseEase(t);
     trailY =
       k === 0
-        ? dmLerp(hK + DM_CARD_GAP, DM_BELOW_TABS_Y, t)
-        : dmLerp(DM_BELOW_TABS_Y + hK + DM_CARD_GAP, DM_BELOW_TABS_Y, t);
+        ? dmLerp(hK + DM_CARD_GAP, DM_BELOW_TABS_Y, uRise)
+        : dmLerp(DM_BELOW_TABS_Y + hK + DM_CARD_GAP, DM_BELOW_TABS_Y, uRise);
     if (_dmTopGhostVis) hideMobileTopGhost({ resetTop: false });
     applyTopDockStyle(0, readTopInnerH());
   } else if (mobDayMode) {
@@ -2146,14 +2326,17 @@ function layoutCardMorph(progress) {
   let tabH = tabVisibleH + tabTuck;
   let tabRowScale = DM_TAB_ROW_SCALE;
   let mobTabY = 0;
+  let mobFrontH = DM_FALLBACK_H;
   let mobMaxBadge = 20;
 
   if (isMob) {
     if (mobInZoneB) {
       const istLastH = _dmFullH[lastIst] || DM_FALLBACK_H;
+      mobFrontH = istLastH;
       mobTabY = -(istLastH - MM_TAB_TUCK);
     } else {
       const hK = _dmFullH[mobOffset + k] || DM_FALLBACK_H;
+      mobFrontH = hK;
       const popH = isPopOpen || activePopBase != null ? readMobilePopH() : 0;
       if (isDay && dayPopU > 0.0005) {
         const curFullH = _dmDayFullH || _dmDayFrontH || 240;
@@ -2201,6 +2384,7 @@ function layoutCardMorph(progress) {
           const nextH = k + 1 < mobCount ? _dmFullH[mobOffset + k + 1] || DM_FALLBACK_H : hK;
           frontH = dmLerp(hK, nextH, t);
         }
+        mobFrontH = frontH;
         mobTabY = -(frontH - MM_TAB_TUCK);
       }
     }
@@ -2211,6 +2395,9 @@ function layoutCardMorph(progress) {
     (isDay ||
       closingBase != null ||
       (activePopBase != null && k >= activePopBase));
+  const isWalletDesk = (unified && (inIst || inEuro)) || (isWide && !unified && !dayMode);
+  const isWalletMob = isMob && !mobDayMode && !mobPopMode && !mobInZoneB;
+  const uWalletPrev = dmSmooth((t - 0.40) / 0.34);
   let lowestBottom = 0;
 
   for (let i = 0; i < n; i++) {
@@ -2267,6 +2454,15 @@ function layoutCardMorph(progress) {
           st.isTab = false;
           r.el.classList.remove('dm-tab');
         }
+        if (st.isDocking) {
+          st.isDocking = false;
+          r.el.classList.remove('dm-docking');
+        }
+        if (st.dockVar !== '') {
+          st.dockVar = '';
+          r.el.style.removeProperty('--dm-dock');
+        }
+        setSt(r.el, 'transformOrigin', '', st, 'tOrg');
         if (st.isTabFirst) {
           st.isTabFirst = false;
           r.el.classList.remove('dm-tab-first');
@@ -2302,13 +2498,19 @@ function layoutCardMorph(progress) {
     let op = 1;
     let z = 10;
     let foldAmt = 0;
+    let bodyFold = 0;
     let isTab = false;
+    let isDocking = false;
+    let dockAmt = 0;
     let isFront = false;
     let radius = 20;
     let cardScale = 1;
+    let depthScale = 1;
+    let targetTabW = null;
     let localIdx = i;
     let tabSliceOff = 0;
     let tabSliceCnt = n;
+    const midH = Math.max(54, r.fullHdH || 54);
 
     if (dayMode) {
       if (i >= dayOffset && i < dayOffset + dayCount) {
@@ -2325,9 +2527,10 @@ function layoutCardMorph(progress) {
           y = 0;
           h = tabH;
           foldAmt = 1;
+          bodyFold = 1;
           isTab = true;
           cardScale = tabRowScale;
-          z = 1 + li;
+          z = 2 + li;
           radius = 12;
         } else if (li === k) {
           if (k === 0) {
@@ -2337,10 +2540,11 @@ function layoutCardMorph(progress) {
             w = railW;
             h = dmLerp(fullH, tabH, s);
             foldAmt = s;
+            bodyFold = s;
             isTab = t > 0.35;
             isFront = !isDay && (closingBase == null || _dmClosingTargetIdx === 0) && t <= 0.25;
             cardScale = dmLerp(1, tabRowScale, s);
-            z = t > 0.03 ? 1 : 30;
+            z = t > 0.03 ? 2 : 30;
             radius = dmLerp(20, 12, s);
           } else {
             const s = dmSmooth(t);
@@ -2353,33 +2557,41 @@ function layoutCardMorph(progress) {
             y = dmLerp(DM_BELOW_TABS_Y, 0, fy);
             h = dmLerp(fullH, tabH, fh);
             foldAmt = fh;
+            bodyFold = fh;
             isTab = t > 0.32;
             isFront = !isDay && (closingBase == null || _dmClosingTargetIdx === k) && t <= 0.25;
             cardScale = dmLerp(1, tabRowScale, fh);
-            z = t <= 0.03 ? 30 : 1 + k;
+            z = t <= 0.03 ? 30 : 2 + k;
             radius = dmLerp(20, 12, fh);
           }
         } else {
           const pos = li - k;
+          depthScale =
+            !isDay && closingBase != null
+              ? dmLerp(1, DM_ARRIVE_SCALE, dmSmooth(dmClamp(li - localP, 0, 1)))
+              : 1;
           y = trailY;
-          trailY += fullH + DM_CARD_GAP;
+          trailY += fullH * depthScale + DM_CARD_GAP;
           x = 0;
           w = railW;
           h = fullH;
           foldAmt = 0;
+          bodyFold = 0;
           isFront = !isDay && closingBase == null && pos === 1 && t > 0.25;
           z = pos === 1 && t > 0.03 ? 30 : Math.max(1, 29 - pos);
         }
       } else {
         // Closing Istanbul Day: fade EuroTour trailing cards back in smoothly below #euroInlineBar
         const pos = i - split;
+        depthScale = DM_ARRIVE_SCALE;
         y = trailY;
-        trailY += fullH + DM_CARD_GAP;
+        trailY += fullH * depthScale + DM_CARD_GAP;
         x = 0;
         w = railW;
         h = fullH;
         op = closingIstFade;
         foldAmt = 0;
+        bodyFold = 0;
         isFront = false;
         z = Math.max(1, 18 - pos);
       }
@@ -2390,64 +2602,76 @@ function layoutCardMorph(progress) {
           tabSliceOff = 0;
           tabSliceCnt = split;
           if (i < k) {
-            const u = dmSmooth(t / 0.90);
             const s0 = tabSlot(i, k, null, railW, false, 0, tabRowScale);
             const s1 = tabSlot(i, k + 1, null, railW, false, 0, tabRowScale);
-            x = dmLerp(s0.x, s1.x, u);
-            w = dmLerp(s0.w, s1.w, u);
+            x = dmLerp(s0.x, s1.x, uWalletPrev);
+            w = dmLerp(s0.w, s1.w, uWalletPrev);
             y = 0;
             h = tabH;
             foldAmt = 1;
+            bodyFold = 1;
             isTab = true;
             cardScale = tabRowScale;
-            z = 1 + i;
+            z = 2 + i;
             radius = 12;
           } else if (i === k) {
-            if (k === 0) {
-              const s = dmSmooth(t);
-              x = 0;
-              y = 0;
-              w = railW;
-              h = dmLerp(fullH, tabH, s);
-              foldAmt = s;
-              isTab = t > 0.35;
-              isFront = t <= 0.25;
-              cardScale = dmLerp(1, tabRowScale, s);
-              z = t > 0.03 ? 1 : 30;
-              radius = dmLerp(20, 12, s);
-            } else {
-              // At _dmP === 1 (k === 1, t === 0): 1 · Галата is the front card below [★ Обзор]
-              x = 0;
-              y = DM_BELOW_TABS_Y;
-              w = railW;
-              h = fullH;
-              foldAmt = 0;
-              isTab = false;
-              isFront = true;
-              cardScale = 1;
-              z = 30;
-              radius = 20;
-            }
+            const out = computeWalletOutgoing({
+              li: i,
+              t,
+              fullH,
+              midH,
+              frontY: k === 0 ? 0 : DM_BELOW_TABS_Y,
+              mobFrontH: 0,
+              tabTopY: 0,
+              tabH,
+              tabR: 12,
+              railW,
+              isMob: false,
+              sliceOff: 0,
+              tabRowScale,
+              uPrev: uWalletPrev
+            });
+            x = out.x;
+            y = out.y;
+            w = out.w;
+            h = out.h;
+            op = out.op;
+            z = out.z;
+            foldAmt = out.foldAmt;
+            bodyFold = out.bodyFold;
+            depthScale = out.depthScale;
+            radius = out.radius;
+            isTab = out.isTab;
+            isDocking = out.isDocking;
+            dockAmt = out.dockAmt;
+            isFront = out.isFront;
+            targetTabW = out.targetTabW;
+            cardScale = 1;
           } else {
             const pos = i - k;
+            const rel = i - localP;
+            depthScale = dmLerp(1, DM_ARRIVE_SCALE, dmSmooth(dmClamp(rel, 0, 1)));
             y = trailY;
-            trailY += fullH + DM_CARD_GAP;
+            trailY += fullH * depthScale + DM_CARD_GAP;
             x = 0;
             w = railW;
             h = fullH;
             foldAmt = 0;
-            isFront = pos === 1 && t > 0.25;
-            z = pos === 1 && t > 0.03 ? 30 : Math.max(1, 29 - pos);
+            bodyFold = 0;
+            isFront = pos === 1 && t > 0.12;
+            z = pos === 1 && t > 0.002 ? 30 : Math.max(1, 29 - pos);
           }
         } else {
           // EuroTour cards trailing directly below #euroInlineBar while Istanbul is active
           const pos = i - split;
+          depthScale = DM_ARRIVE_SCALE;
           y = trailY;
-          trailY += fullH + DM_CARD_GAP;
+          trailY += fullH * depthScale + DM_CARD_GAP;
           x = 0;
           w = railW;
           h = fullH;
           foldAmt = 0;
+          bodyFold = 0;
           isFront = false;
           z = Math.max(1, 18 - pos);
         }
@@ -2463,9 +2687,10 @@ function layoutCardMorph(progress) {
           h = tabH;
           op = dmClamp(1 - dmSmooth(dockRaw / 0.5), 0, 1);
           foldAmt = 1;
+          bodyFold = 1;
           isTab = true;
           cardScale = tabRowScale;
-          z = 1 + i;
+          z = 2 + i;
           radius = 12;
         } else if (i === lastIst) {
           // Istanbul 1 · Галата glides softly up & recedes behind rising #euroInlineBar + EuroTour
@@ -2475,85 +2700,96 @@ function layoutCardMorph(progress) {
           h = fullH;
           op = dmClamp(1 - dmSmooth(dockRaw / 0.58), 0, 1);
           foldAmt = 0;
+          bodyFold = 0;
           isTab = false;
           isFront = dockRaw < 0.25;
-          cardScale = dmLerp(1, 0.955, dmSmooth(dockRaw / 0.65));
+          cardScale = 1;
+          depthScale = dmLerp(1, 0.955, dmSmooth(dockRaw / 0.65));
           z = 8;
           radius = 20;
         } else {
           // EuroTour Обзор (idx = split) rises straight to y = 0 with bases trailing right below!
           const pos = i - split;
+          depthScale =
+            pos === 0 ? dmLerp(DM_ARRIVE_SCALE, 1, dmSmooth(dockRaw)) : DM_ARRIVE_SCALE;
           y = trailY;
-          trailY += fullH + DM_CARD_GAP;
+          trailY += fullH * depthScale + DM_CARD_GAP;
           x = 0;
           w = railW;
           h = fullH;
           op = 1;
           foldAmt = 0;
+          bodyFold = 0;
           isTab = false;
           isFront = pos === 0 && dockRaw >= 0.25;
           z = pos === 0 ? 32 : Math.max(10, 30 - pos);
           radius = 20;
         }
       } else {
-        // Pure EuroTour card-to-tab morph (localP = _dmP - split)
+        // Pure EuroTour Variant 2 Apple Wallet depth-stack card-to-tab morph (localP = _dmP - split)
         const li = i - split;
         localIdx = li;
         tabSliceOff = split;
         tabSliceCnt = n - split;
         if (li < k) {
-          const u = dmSmooth(t / 0.90);
           const s0 = tabSlot(li, k, null, railW, false, split, tabRowScale);
           const s1 = tabSlot(li, k + 1, null, railW, false, split, tabRowScale);
-          x = dmLerp(s0.x, s1.x, u);
-          w = dmLerp(s0.w, s1.w, u);
+          x = dmLerp(s0.x, s1.x, uWalletPrev);
+          w = dmLerp(s0.w, s1.w, uWalletPrev);
           y = 0;
           h = tabH;
           foldAmt = 1;
+          bodyFold = 1;
           isTab = true;
           cardScale = tabRowScale;
-          z = 1 + li;
+          z = 2 + li;
           radius = 12;
         } else if (li === k) {
-          if (k === 0) {
-            const s = dmSmooth(t);
-            x = 0;
-            y = 0;
-            w = railW;
-            h = dmLerp(fullH, tabH, s);
-            foldAmt = s;
-            isTab = t > 0.35;
-            isFront = t <= 0.25;
-            cardScale = dmLerp(1, tabRowScale, s);
-            z = t > 0.03 ? 1 : 30;
-            radius = dmLerp(20, 12, s);
-          } else {
-            const s = dmSmooth(t);
-            const fh = s;
-            const fx = dmSmooth(t / 0.92);
-            const fy = dmSmooth((t - 0.06) / 0.94);
-            const sEnd = tabSlot(k, k + 1, null, railW, false, split, tabRowScale);
-            x = dmLerp(0, sEnd.x, fx);
-            w = dmLerp(railW, sEnd.w, fx);
-            y = dmLerp(DM_BELOW_TABS_Y, 0, fy);
-            h = dmLerp(fullH, tabH, fh);
-            foldAmt = fh;
-            isTab = t > 0.32;
-            isFront = t <= 0.25;
-            cardScale = dmLerp(1, tabRowScale, fh);
-            z = t <= 0.03 ? 30 : 1 + k;
-            radius = dmLerp(20, 12, fh);
-          }
+          const out = computeWalletOutgoing({
+            li,
+            t,
+            fullH,
+            midH,
+            frontY: k === 0 ? 0 : DM_BELOW_TABS_Y,
+            mobFrontH: 0,
+            tabTopY: 0,
+            tabH,
+            tabR: 12,
+            railW,
+            isMob: false,
+            sliceOff: split,
+            tabRowScale,
+            uPrev: uWalletPrev
+          });
+          x = out.x;
+          y = out.y;
+          w = out.w;
+          h = out.h;
+          op = out.op;
+          z = out.z;
+          foldAmt = out.foldAmt;
+          bodyFold = out.bodyFold;
+          depthScale = out.depthScale;
+          radius = out.radius;
+          isTab = out.isTab;
+          isDocking = out.isDocking;
+          dockAmt = out.dockAmt;
+          isFront = out.isFront;
+          targetTabW = out.targetTabW;
+          cardScale = 1;
         } else {
           const pos = li - k;
+          const rel = li - localP;
+          depthScale = dmLerp(1, DM_ARRIVE_SCALE, dmSmooth(dmClamp(rel, 0, 1)));
           y = trailY;
-          trailY += fullH + DM_CARD_GAP;
+          trailY += fullH * depthScale + DM_CARD_GAP;
           x = 0;
           w = railW;
           h = fullH;
           foldAmt = 0;
-          isFront = pos === 1 && t > 0.25;
-          z = pos === 1 && t > 0.03 ? 30 : Math.max(1, 29 - pos);
+          bodyFold = 0;
+          isFront = pos === 1 && t > 0.12;
+          z = pos === 1 && t > 0.002 ? 30 : Math.max(1, 29 - pos);
         }
       }
       if (op > 0.05 && y + h > lowestBottom) lowestBottom = y + h;
@@ -2561,58 +2797,64 @@ function layoutCardMorph(progress) {
       tabSliceOff = 0;
       tabSliceCnt = n;
       if (i < k) {
-        const u = dmSmooth(t / 0.90);
-        const s0 = blendedTabSlot(i, k, s0Active, railW, false, 0, tabRowScale);
-        const s1 = blendedTabSlot(i, k + 1, s1Active, railW, false, 0, tabRowScale);
-        x = dmLerp(s0.x, s1.x, u);
-        w = dmLerp(s0.w, s1.w, u);
+        const s0 = tabSlot(i, k, null, railW, false, 0, tabRowScale);
+        const s1 = tabSlot(i, k + 1, null, railW, false, 0, tabRowScale);
+        x = dmLerp(s0.x, s1.x, uWalletPrev);
+        w = dmLerp(s0.w, s1.w, uWalletPrev);
         y = 0;
         h = tabH;
         foldAmt = 1;
+        bodyFold = 1;
         isTab = true;
         cardScale = tabRowScale;
-        z = 1 + i;
+        z = 2 + i;
         radius = 12;
       } else if (i === k) {
-        if (k === 0) {
-          const s = dmSmooth(t);
-          x = 0;
-          y = 0;
-          w = railW;
-          h = dmLerp(fullH, tabH, s);
-          foldAmt = s;
-          isTab = t > 0.35;
-          isFront = !isDay && (closingBase == null || _dmClosingTargetIdx === 0) && t <= 0.25;
-          cardScale = dmLerp(1, tabRowScale, s);
-          z = t > 0.03 ? 1 : 30;
-          radius = dmLerp(20, 12, s);
-        } else {
-          const s = dmSmooth(t);
-          const fh = s;
-          const fx = dmSmooth(t / 0.92);
-          const fy = dmSmooth((t - 0.06) / 0.94);
-          const sEnd = blendedTabSlot(k, k + 1, s1Active, railW, false, 0, tabRowScale);
-          x = dmLerp(0, sEnd.x, fx);
-          w = dmLerp(railW, sEnd.w, fx);
-          y = dmLerp(DM_BELOW_TABS_Y, 0, fy);
-          h = dmLerp(fullH, tabH, fh);
-          foldAmt = fh;
-          isTab = t > 0.32;
-          isFront = !isDay && (closingBase == null || _dmClosingTargetIdx === k) && t <= 0.25;
-          cardScale = dmLerp(1, tabRowScale, fh);
-          z = t <= 0.03 ? 30 : 1 + k;
-          radius = dmLerp(20, 12, fh);
-        }
+        const out = computeWalletOutgoing({
+          li: i,
+          t,
+          fullH,
+          midH,
+          frontY: k === 0 ? 0 : DM_BELOW_TABS_Y,
+          mobFrontH: 0,
+          tabTopY: 0,
+          tabH,
+          tabR: 12,
+          railW,
+          isMob: false,
+          sliceOff: 0,
+          tabRowScale,
+          uPrev: uWalletPrev
+        });
+        x = out.x;
+        y = out.y;
+        w = out.w;
+        h = out.h;
+        op = out.op;
+        z = out.z;
+        foldAmt = out.foldAmt;
+        bodyFold = out.bodyFold;
+        depthScale = out.depthScale;
+        radius = out.radius;
+        isTab = out.isTab;
+        isDocking = out.isDocking;
+        dockAmt = out.dockAmt;
+        isFront = out.isFront;
+        targetTabW = out.targetTabW;
+        cardScale = 1;
       } else {
         const pos = i - k;
+        const rel = i - localP;
+        depthScale = dmLerp(1, DM_ARRIVE_SCALE, dmSmooth(dmClamp(rel, 0, 1)));
         y = trailY;
-        trailY += fullH + DM_CARD_GAP;
+        trailY += fullH * depthScale + DM_CARD_GAP;
         x = 0;
         w = railW;
         h = fullH;
         foldAmt = 0;
-        isFront = !isDay && closingBase == null && pos === 1 && t > 0.25;
-        z = pos === 1 && t > 0.03 ? 30 : Math.max(1, 29 - pos);
+        bodyFold = 0;
+        isFront = pos === 1 && t > 0.12;
+        z = pos === 1 && t > 0.002 ? 30 : Math.max(1, 29 - pos);
       }
       if (y + h > lowestBottom) lowestBottom = y + h;
     } else if (mobInZoneB) {
@@ -2631,9 +2873,10 @@ function layoutCardMorph(progress) {
         h = tabH;
         op = dmLerp(1, 0.35, dmSmooth((u - 0.15) / 0.85));
         foldAmt = 1;
+        bodyFold = 1;
         isTab = true;
         isFront = false;
-        z = 1 + i;
+        z = 2 + i;
         radius = 12;
       } else if (i === lastIst) {
         // Istanbul 1 · Галата front card glides smoothly left
@@ -2643,6 +2886,7 @@ function layoutCardMorph(progress) {
         h = fullH;
         op = dmLerp(1, 0.35, dmSmooth((u - 0.15) / 0.85));
         foldAmt = 0;
+        bodyFold = 0;
         isTab = false;
         isFront = u <= 0.5;
         cardScale = 1;
@@ -2656,6 +2900,7 @@ function layoutCardMorph(progress) {
         h = fullH;
         op = dmLerp(0.35, 1, dmSmooth(u / 0.65));
         foldAmt = 0;
+        bodyFold = 0;
         isTab = false;
         isFront = u > 0.5;
         cardScale = 1;
@@ -2673,7 +2918,71 @@ function layoutCardMorph(progress) {
         (isDay && _dmDayOpenStartC != null && k > _dmDayOpenStartC) ||
           (!isDay && closingBase != null && _dmClosingTargetIdx != null && k > _dmClosingTargetIdx)
       );
-      if (li < k) {
+      if (isWalletMob) {
+        if (li < k) {
+          const s0 = tabSlot(li, k, null, railW, true, mobOffset, tabRowScale);
+          const s1 = tabSlot(li, k + 1, null, railW, true, mobOffset, tabRowScale);
+          x = dmLerp(s0.x, s1.x, uWalletPrev);
+          w = dmLerp(s0.w, s1.w, uWalletPrev);
+          y = mobTabY;
+          h = tabH;
+          foldAmt = 1;
+          bodyFold = 1;
+          isTab = true;
+          cardScale = tabRowScale;
+          z = 2 + li;
+          radius = mobTabR;
+        } else if (li === k) {
+          const out = computeWalletOutgoing({
+            li,
+            t,
+            fullH,
+            midH,
+            frontY: 0,
+            mobFrontH,
+            tabTopY: mobTabY,
+            tabH,
+            tabR: mobTabR,
+            railW,
+            isMob: true,
+            sliceOff: mobOffset,
+            tabRowScale,
+            uPrev: uWalletPrev
+          });
+          x = out.x;
+          y = out.y;
+          w = out.w;
+          h = out.h;
+          op = out.op;
+          z = out.z;
+          foldAmt = out.foldAmt;
+          bodyFold = out.bodyFold;
+          depthScale = out.depthScale;
+          radius = out.radius;
+          isTab = out.isTab;
+          isDocking = out.isDocking;
+          dockAmt = out.dockAmt;
+          isFront = out.isFront;
+          targetTabW = out.targetTabW;
+          cardScale = 1;
+        } else {
+          // Incoming front card k + 1: 1:1 horizontal finger tracking + Apple Wallet depth arrival
+          const rel = li - localP;
+          x = dmLerp(railW + 24, 0, t);
+          y = -mobBarShift;
+          w = railW;
+          h = fullH;
+          op = dmLerp(0.35, 1, dmSmooth(t / 0.65));
+          foldAmt = 0;
+          bodyFold = 0;
+          isTab = false;
+          isFront = t > 0.12;
+          z = 32;
+          radius = 20;
+          cardScale = 1;
+          depthScale = dmLerp(1, DM_ARRIVE_SCALE, dmSmooth(dmClamp(rel, 0, 1)));
+        }
+      } else if (li < k) {
         const u = dmSmooth(t / 0.90);
         const s0 = blendedTabSlot(li, k, s0Active, railW, true, mobOffset, tabRowScale);
         const s1 = blendedTabSlot(li, k + 1, s1Active, railW, true, mobOffset, tabRowScale);
@@ -2682,9 +2991,10 @@ function layoutCardMorph(progress) {
         y = mobTabY;
         h = tabH;
         foldAmt = 1;
+        bodyFold = 1;
         isTab = true;
         cardScale = tabRowScale;
-        z = 1 + li;
+        z = 2 + li;
         radius = mobTabR;
       } else if (li === k) {
         if (mobTabSideGlide) {
@@ -2697,10 +3007,11 @@ function layoutCardMorph(progress) {
           h = tabH;
           op = dmSmooth(t / 0.55);
           foldAmt = 1;
+          bodyFold = 1;
           isTab = true;
           isFront = false;
           cardScale = tabRowScale;
-          z = 1 + k;
+          z = 2 + k;
           radius = mobTabR;
         } else if (k === 0) {
           const s = dmSmooth(t);
@@ -2709,10 +3020,11 @@ function layoutCardMorph(progress) {
           w = railW;
           h = dmLerp(fullH, tabH, s);
           foldAmt = s;
+          bodyFold = s;
           isTab = t > 0.35;
           isFront = !isDay && !isPopOpen && t <= 0.25;
           cardScale = dmLerp(1, tabRowScale, s);
-          z = t > 0.03 ? 1 : 30;
+          z = t > 0.03 ? 2 : 30;
           radius = dmLerp(20, mobTabR, s);
         } else {
           const s = dmSmooth(t);
@@ -2725,10 +3037,11 @@ function layoutCardMorph(progress) {
           y = dmLerp(-mobBarShift, mobTabY, fy);
           h = dmLerp(fullH, tabH, fh);
           foldAmt = fh;
+          bodyFold = fh;
           isTab = t > 0.32;
           isFront = !isDay && !isPopOpen && t <= 0.25;
           cardScale = dmLerp(1, tabRowScale, fh);
-          z = t <= 0.03 ? 30 : 1 + k;
+          z = t <= 0.03 ? 30 : 2 + k;
           radius = dmLerp(20, mobTabR, fh);
         }
       } else {
@@ -2739,6 +3052,7 @@ function layoutCardMorph(progress) {
         h = fullH;
         op = dmLerp(0.35, 1, dmSmooth(t / 0.65));
         foldAmt = 0;
+        bodyFold = 0;
         isTab = false;
         isFront = !isDay && !isPopOpen && t > 0.25;
         z = 32;
@@ -2795,7 +3109,7 @@ function layoutCardMorph(progress) {
       }
     }
     if (isTab) {
-      z = isCurBase ? 25 : 1 + localIdx;
+      z = isCurBase ? 25 : 2 + localIdx;
     }
     const isOffscreen = isWide && !isTab && (y > railH + 80 || op <= 0.01);
 
@@ -2806,12 +3120,18 @@ function layoutCardMorph(progress) {
     const qH = h.toFixed(1);
     const topR = radius.toFixed(1);
     const botR = (foldAmt > 0.002 ? dmLerp(radius, 0, dmSmooth(foldAmt)) : radius).toFixed(1);
-    const txStr =
-      Math.abs(tabRot) > 0.015
+    const hasScale = Math.abs(depthScale - 1) > 0.0005;
+    const hasRot = Math.abs(tabRot) > 0.015;
+    const txStr = hasScale
+      ? hasRot
+        ? `translate3d(${txX}px,${txY}px,0) scale(${depthScale.toFixed(4)}) rotate(${tabRot.toFixed(2)}deg)`
+        : `translate3d(${txX}px,${txY}px,0) scale(${depthScale.toFixed(4)})`
+      : hasRot
         ? `translate3d(${txX}px,${txY}px,0) rotate(${tabRot.toFixed(2)}deg)`
         : `translate3d(${txX}px,${txY}px,0)`;
 
     setSt(r.el, 'transform', txStr, st, 'tx');
+    setSt(r.el, 'transformOrigin', hasScale ? '50% 0%' : '', st, 'tOrg');
     setSt(r.el, 'width', qW + 'px', st, 'w');
     setSt(r.el, 'height', qH + 'px', st, 'h');
     setSt(
@@ -2830,6 +3150,16 @@ function layoutCardMorph(progress) {
       st.isTab = isTab;
       r.el.classList.toggle('dm-tab', isTab);
     }
+    if (st.isDocking !== isDocking) {
+      st.isDocking = isDocking;
+      r.el.classList.toggle('dm-docking', isDocking);
+    }
+    const wantDockVar = isDocking ? dockAmt.toFixed(3) : '';
+    if (st.dockVar !== wantDockVar) {
+      st.dockVar = wantDockVar;
+      if (wantDockVar) r.el.style.setProperty('--dm-dock', wantDockVar);
+      else r.el.style.removeProperty('--dm-dock');
+    }
     if (st.isTabFirst !== isTabFirst) {
       st.isTabFirst = isTabFirst;
       r.el.classList.toggle('dm-tab-first', isTabFirst);
@@ -2847,87 +3177,46 @@ function layoutCardMorph(progress) {
       r.el.classList.toggle('dm-offscreen', isOffscreen);
     }
 
-    // Fast path for unfolded full cards (incoming mobile k+1 & desktop trailing): transform + opacity only!
+    // Fast path for unfolded full cards & Stage 1 depth retreat (body fades while header stays crisp!)
     if (foldAmt < 0.002) {
       st.tabDone = false;
-      if (st.fullClean) continue;
-      if (st.titled) {
-        st.titled = '';
-        if (r.el.dataset.dmTitled) {
-          r.el.removeAttribute('title');
-          delete r.el.dataset.dmTitled;
+      if (bodyFold < 0.002) {
+        if (st.fullClean) continue;
+        if (r.bd) {
+          setSt(r.bd, 'visibility', '', st, 'bodyDisp');
+          setSt(r.bd, 'opacity', '1', st, 'bodyOp');
+          setSt(r.bd, 'pointerEvents', '', st, 'bodyPe');
         }
+        if (!st.hdClean) restoreCardHeaderFull(r, st);
+        if (r.hd) setSt(r.hd, 'borderBottomColor', '', st, 'hdBb');
+        st.fullClean = true;
+        continue;
       }
+      st.fullClean = false;
+      if (!st.hdClean) restoreCardHeaderFull(r, st);
+      const bodyOp = dmSmooth(dmClamp(1 - bodyFold, 0, 1));
+      const hideBody = bodyOp <= 0.02;
       if (r.bd) {
-        setSt(r.bd, 'visibility', '', st, 'bodyDisp');
-        setSt(r.bd, 'opacity', '1', st, 'bodyOp');
-        setSt(r.bd, 'pointerEvents', '', st, 'bodyPe');
-      }
-      if (r.sub) {
-        setSt(r.sub, 'display', '', st, 'subDisp');
-        setSt(r.sub, 'opacity', '1', st, 'subOp');
-        setSt(r.sub, 'maxHeight', '', st, 'subMh');
-        setSt(r.sub, 'marginTop', '', st, 'subMt');
-        setSt(r.sub, 'overflow', '', st, 'subOv');
-      }
-      if (r.nts) {
-        setSt(r.nts, 'display', '', st, 'ntsDisp');
-        setSt(r.nts, 'opacity', '1', st, 'ntsOp');
-      }
-      if (r.txt) {
-        if (st.txtMode !== 'show') {
-          st.txtMode = 'show';
-          r.txt.style.maxWidth = '';
-          r.txt.style.flex = '1 1 0px';
+        if (hideBody) {
+          setSt(r.bd, 'visibility', 'hidden', st, 'bodyDisp');
+          setSt(r.bd, 'opacity', '0', st, 'bodyOp');
+          setSt(r.bd, 'pointerEvents', 'none', st, 'bodyPe');
+        } else {
+          setSt(r.bd, 'visibility', '', st, 'bodyDisp');
+          setSt(r.bd, 'opacity', bodyOp >= 0.999 ? '1' : bodyOp.toFixed(3), st, 'bodyOp');
+          setSt(r.bd, 'pointerEvents', bodyOp < 0.15 ? 'none' : '', st, 'bodyPe');
         }
-        setSt(r.txt, 'opacity', '1', st, 'txtOp');
       }
       if (r.hd) {
-        setSt(r.hd, 'padding', '', st, 'hdPad');
-        setSt(r.hd, 'height', '', st, 'hdH');
-        setSt(r.hd, 'minHeight', '', st, 'hdMh');
-        setSt(r.hd, 'gap', '', st, 'hdGap');
-        setSt(r.hd, 'borderBottomColor', '', st, 'hdBb');
-        setSt(r.hd, 'justifyContent', '', st, 'hdJc');
+        setSt(r.hd, 'borderBottomColor', bodyFold > 0.12 ? 'transparent' : '', st, 'hdBb');
       }
-      if (r.badge) {
-        setSt(r.badge, 'display', '', st, 'badgeDisp');
-        setSt(r.badge, 'opacity', '', st, 'badgeOp');
-        if (st.badgeSz !== '') {
-          st.badgeSz = '';
-          r.badge.style.width = '';
-          r.badge.style.height = '';
-          r.badge.style.flexBasis = '';
-        }
-        setSt(r.badge, 'borderRadius', '', st, 'badgeBr');
-        if (!r.isOv) setSt(r.badge, 'fontSize', '', st, 'badgeFs');
-      }
-      if (r.isOv) {
-        if (r.offBtn) {
-          setSt(r.offBtn, 'opacity', '1', st, 'offOp');
-          setSt(r.offBtn, 'pointerEvents', '', st, 'offPe');
-        }
-        if (r.starNum) setSt(r.starNum, 'opacity', '0', st, 'starOp');
-        if (r.starIc && st.starIcSz !== '') {
-          st.starIcSz = '';
-          r.starIc.style.width = '';
-          r.starIc.style.height = '';
-        }
-      }
-      if (r.nm) {
-        setSt(r.nm, 'fontSize', '', st, 'nmFs');
-        if (st.nmTxt !== r.fullName) {
-          st.nmTxt = r.fullName;
-          if (r.nm.textContent !== r.fullName) r.nm.textContent = r.fullName;
-        }
-      }
-      st.fullClean = true;
       continue;
     }
 
     st.fullClean = false;
+    st.hdClean = false;
     const isFullyFolded = foldAmt >= 0.999;
-    const subOp = isFullyFolded ? 0 : dmSmooth(dmClamp(1 - foldAmt * 1.82, 0, 1));
+    const subOp = isFullyFolded ? 0 : dmSmooth(dmClamp(1 - foldAmt * 2.6, 0, 1));
 
     // One-time static properties for folded state (skipped on all subsequent frames while i < k!)
     if (!(isFullyFolded && st.tabDone)) {
@@ -2943,7 +3232,7 @@ function layoutCardMorph(progress) {
         }
       }
 
-      const bodyOp = dmSmooth(dmClamp(1 - foldAmt * 1.45, 0, 1));
+      const bodyOp = bodyFold >= 0.999 ? 0 : dmSmooth(dmClamp(1 - bodyFold * 1.45, 0, 1));
       const hideBody = bodyOp <= 0.02;
       const bodyOpStr = hideBody ? '0' : bodyOp >= 0.999 ? '1' : bodyOp.toFixed(3);
       if (r.bd) {
@@ -2976,7 +3265,9 @@ function layoutCardMorph(progress) {
       }
       if (r.isOv) {
         if (r.offBtn) {
-          setSt(r.offBtn, 'opacity', bodyOpStr, st, 'offOp');
+          const offOp = dmSmooth(dmClamp(1 - foldAmt * 1.65, 0, 1));
+          const offOpStr = offOp <= 0.02 ? '0' : offOp >= 0.999 ? '1' : offOp.toFixed(3);
+          setSt(r.offBtn, 'opacity', offOpStr, st, 'offOp');
           setSt(r.offBtn, 'pointerEvents', foldAmt > 0.25 ? 'none' : '', st, 'offPe');
         }
         if (r.starNum) {
@@ -2986,10 +3277,10 @@ function layoutCardMorph(progress) {
         }
       }
       if (r.hd) {
-        setSt(r.hd, 'borderBottomColor', foldAmt > 0.2 ? 'transparent' : '', st, 'hdBb');
+        setSt(r.hd, 'borderBottomColor', foldAmt > 0.2 || bodyFold > 0.12 ? 'transparent' : '', st, 'hdBb');
       }
       if (r.nm) {
-        const wantNm = foldAmt > 0.5 ? r.shortName : r.fullName;
+        const wantNm = foldAmt > 0.25 ? r.shortName : r.fullName;
         if (st.nmTxt !== wantNm) {
           st.nmTxt = wantNm;
           if (r.nm.textContent !== wantNm) r.nm.textContent = wantNm;
@@ -3010,10 +3301,18 @@ function layoutCardMorph(progress) {
             : dmClamp((drawW - 42) / 12, 0, 1)
           : dmClamp((drawW - loNameW) / Math.max(12, hiNameW - loNameW), 0, 1);
     const isIconOnly = titleKeep <= 0.02;
-    const hideNumBadge = !r.isOv && !isIconOnly;
+    const targetIconOnly = targetTabW != null && !isCurBase && targetTabW <= loNameW;
+    const hideNumBadge = !r.isOv && !isIconOnly && !targetIconOnly;
     const ovPx = isMob ? DM_TAB_OVERLAP_MOB : DM_TAB_OVERLAP_DESK;
     const ovLeft = !isCurBase && activeTabIdx != null && localIdx === activeTabIdx + 1 ? ovPx : 0;
-    const ovRight = !isCurBase && localIdx < foldedCnt - 1 ? ovPx : 0;
+    const isWalletSlice = (isWalletDesk && !(unified && inIst && i >= split)) || isWalletMob;
+    const ovRight = isCurBase
+      ? 0
+      : isWalletSlice && localIdx === k - 1
+        ? dmLerp(0, ovPx, uWalletPrev)
+        : localIdx < foldedCnt - 1
+          ? ovPx
+          : 0;
 
     if (r.nts) {
       const ntsOp = isFullyFolded ? 0 : Math.min(subOp, titleKeep);
@@ -3034,7 +3333,7 @@ function layoutCardMorph(progress) {
           st.txtOp = '0';
         }
       } else {
-        const wantFlex = isTab && foldAmt >= 0.999 ? '0 1 auto' : '1 1 0px';
+        const wantFlex = isTab || foldAmt >= 0.42 ? '0 1 auto' : '1 1 0px';
         if (st.txtMode !== wantFlex) {
           st.txtMode = wantFlex;
           r.txt.style.maxWidth = '';
@@ -3049,8 +3348,9 @@ function layoutCardMorph(progress) {
     const padTop = dmLerp(10, stripeH, foldAmt);
     const padBot = dmLerp(9, tabTuck, foldAmt);
     const hdBaseH = r.fullHdH || h;
-    const hdH = dmLerp(hdBaseH, h, foldAmt);
+    const hdH = Math.min(h, dmLerp(hdBaseH, h, foldAmt));
     const hdHStr = `${hdH.toFixed(1)}px`;
+    const numOut = hideNumBadge ? dmSmooth(dmClamp(foldAmt / 0.38, 0, 1)) : 0;
 
     if (r.hd) {
       if (isIconOnly) {
@@ -3067,8 +3367,8 @@ function layoutCardMorph(progress) {
         const sidePad = 9;
         const padL = dmLerp(13, sidePad + ovLeft, foldAmt);
         const padR = dmLerp(13, sidePad + ovRight, foldAmt);
-        const gapVal = hideNumBadge ? dmLerp(10, 0, foldAmt) : dmLerp(10, 5, foldAmt);
-        setSt(r.hd, 'justifyContent', isTab && foldAmt >= 0.999 ? 'center' : '', st, 'hdJc');
+        const gapVal = hideNumBadge ? dmLerp(10, 0, numOut) : dmLerp(10, 5, foldAmt);
+        setSt(r.hd, 'justifyContent', isTab || foldAmt >= 0.42 ? 'center' : '', st, 'hdJc');
         setSt(
           r.hd,
           'padding',
@@ -3095,7 +3395,7 @@ function layoutCardMorph(progress) {
         }
         setSt(r.badge, 'borderRadius', isTab ? '0px' : '', st, 'badgeBr');
       } else if (hideNumBadge) {
-        if (isFullyFolded) {
+        if (isFullyFolded || numOut >= 0.98) {
           setSt(r.badge, 'display', 'none', st, 'badgeDisp');
           setSt(r.badge, 'opacity', '0', st, 'badgeOp');
           if (st.badgeSz !== '0px') {
@@ -3105,8 +3405,8 @@ function layoutCardMorph(progress) {
             r.badge.style.flexBasis = '0px';
           }
         } else {
-          const shrinkSz = dmLerp(30, 0, dmSmooth(foldAmt));
-          const shrinkOp = dmClamp(1 - foldAmt * 1.9, 0, 1);
+          const shrinkSz = dmLerp(30, 0, numOut);
+          const shrinkOp = dmClamp(1 - numOut * 1.15, 0, 1);
           const bSzStr = `${shrinkSz.toFixed(1)}px`;
           setSt(r.badge, 'display', '', st, 'badgeDisp');
           setSt(r.badge, 'opacity', shrinkOp <= 0.01 ? '0' : shrinkOp.toFixed(3), st, 'badgeOp');
@@ -3159,7 +3459,8 @@ function layoutCardMorph(progress) {
         setSt(r.nm, 'fontSize', '', st, 'nmFs');
       } else {
         const baseNmSz = railW <= 360 ? 16 : 18;
-        const nmFs = dmLerp(baseNmSz, 12, foldAmt);
+        const nmFontU = dmSmooth(dmClamp(foldAmt / 0.45, 0, 1));
+        const nmFs = dmLerp(baseNmSz, 12, nmFontU);
         setSt(r.nm, 'fontSize', foldAmt > 0.02 ? `${nmFs.toFixed(2)}px` : '', st, 'nmFs');
       }
     }
