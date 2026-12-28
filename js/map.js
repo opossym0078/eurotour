@@ -5493,18 +5493,27 @@ export function renderDay(anim = true, opts = null) {
 }
 
 // Editorial #pop builders: clean hairline info rows, zero "Бесплатно" badges, zero duplicated booking text,
-// natural "на двоих" & pass phrasing, separate Меню/Сайт buttons, and Google Maps driving directions on parking.
+// clean price & pass phrasing, separate Меню/Сайт buttons, and Google Maps driving directions on parking.
 function stripPopFreeBadge(str) {
   const s = String(str || '').trim();
   if (!s || /^бесплатно$/i.test(s)) return '';
   return s.replace(/<span class="pop-badge free">Бесплатно<\/span>/g, '').trim();
 }
 
-function formatPopPrice(str) {
+const POP_STRIP_FOR_TWO_RE =
+  /\s*(?:(?:на|за)\s+двоих|\/\s*2(?=$|[\s,;·)]|\.(?!\d))(?!\s*(?:ч(?:ас|\.)?|мин|дн|сут|км|м\b|чел)))/gi;
+
+function formatPopNote(str) {
   let s = stripPopFreeBadge(str);
   if (!s) return '';
-  s = s.replace(/\s*\/\s*2(?=$|[\s.,;·)])(?!\s*(?:ч(?:ас|\.)?|мин|дн|сут|км|м\b|чел))/gi, ' на двоих');
   s = s.replace(/^В\s+пассе\s+((?:~|≈)?(?:CHF|€|₺|\d))/i, 'По пассу · $1');
+  return s.replace(/\s{2,}/g, ' ').trim();
+}
+
+function formatPopPrice(str) {
+  let s = formatPopNote(str);
+  if (!s) return '';
+  s = s.replace(POP_STRIP_FOR_TWO_RE, '').replace(/\s*\(\s*\)/g, '');
   return s.replace(/\s{2,}/g, ' ').trim();
 }
 
@@ -5518,9 +5527,9 @@ function normLinkUrl(u) {
 const POP_BOOKED_RE = /^(?:✓|✅)|заброн|бронь|куплен|оплачен/i;
 const POP_HAS_CURRENCY_RE = /(?:€|CHF|₺|\b(?:EUR|Ft|HUF|TL|TRY)\b)/i;
 const POP_LEAD_PRICE_RE =
-  /^((?:~|≈)?(?:(?:€|CHF|₺)\s*\d[\d\s.,–-]*|\d[\d\s.,–-]*\s*(?:€|CHF|₺|Ft|HUF|TL|TRY))(?:\s*(?:на двоих|за двоих|\/\s*чел\.?))?)(?:\s*\(([^)]+)\))?(?:\s*·\s*(.*))?$/i;
+  /^((?:~|≈)?(?:(?:€|CHF|₺)\s*\d[\d\s.,–-]*|\d[\d\s.,–-]*\s*(?:€|CHF|₺|Ft|HUF|TL|TRY))(?:\s*\/\s*чел\.?)?)(?:\s*(?:(?:на|за)\s+двоих|\/\s*2(?=$|[\s,;·)]|\.(?!\d))))?(?:\s*\(([^)]+)\))?(?:\s*·\s*(.*))?$/i;
 const POP_INLINE_PRICE_SEG_RE =
-  /^((?:~|≈)?(?:(?:€|CHF|₺)\s*\d[\d\s.,–-]*|\d[\d\s.,–-]*\s*(?:€|CHF|₺|Ft|HUF|TL|TRY))(?:\s*(?:на двоих|за двоих|\/\s*чел\.?))?)(?:\s*\(([^)]+)\))?$/i;
+  /^((?:~|≈)?(?:(?:€|CHF|₺)\s*\d[\d\s.,–-]*|\d[\d\s.,–-]*\s*(?:€|CHF|₺|Ft|HUF|TL|TRY))(?:\s*\/\s*чел\.?)?)(?:\s*(?:(?:на|за)\s+двоих|\/\s*2(?=$|[\s,;·)]|\.(?!\d))))?(?:\s*\(([^)]+)\))?$/i;
 
 function stripBookedPrefix(text) {
   return String(text || '')
@@ -5641,7 +5650,7 @@ function extractPriceFromDetail(dNote, legacyPr) {
 
 function popRow({ ic, label, val = '', valOk = false, note = '', rawNote = false }) {
   const cleanVal = formatPopPrice(val);
-  const noteStr = rawNote ? String(note || '').trim() : formatPopPrice(note);
+  const noteStr = rawNote ? String(note || '').trim() : formatPopNote(note);
   if (!label && !cleanVal && !noteStr) return '';
   const valHtml = cleanVal ? `<span class="pop-rv${valOk ? ' is-ok' : ''}">${escH(cleanVal)}</span>` : '';
   const noteHtml = noteStr ? `<div class="pop-rn">${rawNote ? noteStr : escH(noteStr)}</div>` : '';
@@ -5726,7 +5735,7 @@ function buildPopHtml({ icon, title, sub = '', pill = null, pills = null, desc =
     let tipRowsHtml = '';
     if (isSingle) {
       const t = cleanTips[0];
-      const noteStr = t.rawNote ? String(t.note || '').trim() : formatPopPrice(t.note);
+      const noteStr = t.rawNote ? String(t.note || '').trim() : formatPopNote(t.note);
       if (noteStr) {
         tipRowsHtml = `<div class="pop-row is-tip"><div class="pop-rn">${t.rawNote ? noteStr : escH(noteStr)}</div></div>`;
       }
@@ -5814,13 +5823,13 @@ function buildTicketRow(name, legacyPr, hasPark, icon, tktObj = null) {
   const booked = POP_BOOKED_RE.test(pr);
   if (isFood && !/^бесплатно\b/i.test(pr)) {
     const m = pr.match(
-      /^((?:~|≈)?(?:(?:€|CHF|₺)\s*[\d.,–-]+|[\d.,–-]+\s*(?:₺|TL|TRY|Ft))(?:\s*\/\s*чел\.?)?)(?:\s*\(([^)]+)\))?\s*(на двоих|за двоих)?(?:\s*\((.+)\))?$/i
+      /^((?:~|≈)?(?:(?:€|CHF|₺)\s*[\d.,–-]+|[\d.,–-]+\s*(?:₺|TL|TRY|Ft|HUF))(?:\s*\/\s*чел\.?)?)(?:\s*\(([^)]+)\))?(?:\s*(?:на двоих|за двоих))?(?:\s*\((.+)\))?$/i
     );
     if (m) {
-      const val = m[1].trim() + (m[3] ? ' ' + m[3].trim() : '');
+      const val = m[1].trim();
       const subs = [];
       if (m[2]) subs.push(m[2].trim());
-      if (m[4]) subs.push(m[4].trim());
+      if (m[3]) subs.push(m[3].trim());
       const note = subs.join(' · ');
       const pill = makePopPill(val, { ok: booked });
       const pills = pill ? [pill] : [];
@@ -7082,7 +7091,7 @@ function parseBookingPopoverData(placeName) {
       costStr = extD.val;
     } else {
       const inlineCur = `${rawD} ${legacyPr}`.match(
-        /((?:доплата\s+)?(?:~|≈)?(?:(?:€|CHF|₺)\s*\d[\d\s.,–-]*|\d[\d\s.,–-]*\s*(?:€|CHF|₺|Ft|HUF|TL|TRY))(?:\s*(?:на двоих|за двоих|\/\s*чел\.?))?)/i
+        /((?:доплата\s+)?(?:~|≈)?(?:(?:€|CHF|₺)\s*\d[\d\s.,–-]*|\d[\d\s.,–-]*\s*(?:€|CHF|₺|Ft|HUF|TL|TRY))(?:\s*\/\s*чел\.?)?)/i
       );
       if (inlineCur) costStr = inlineCur[1].trim();
     }
@@ -7152,7 +7161,22 @@ function parseBookingPopoverData(placeName) {
         .replace(/\(\s*\)/g, '')
         .trim();
     }
-    const parts = sClean.split(/\s*·\s*/).map(x => x.trim()).filter(Boolean);
+    const parts = [];
+    let depth = 0;
+    let buf = '';
+    for (let i = 0; i < sClean.length; i++) {
+      const ch = sClean[i];
+      if (ch === '(') depth++;
+      else if (ch === ')' && depth > 0) depth--;
+      if (ch === '·' && depth === 0) {
+        const seg = buf.trim();
+        if (seg) parts.push(seg);
+        buf = '';
+      } else {
+        buf += ch;
+      }
+    }
+    if (buf.trim()) parts.push(buf.trim());
     const out = [];
     for (let seg of parts) {
       if (dateStr && seg.toLowerCase() === dateStr.toLowerCase()) continue;
@@ -7164,7 +7188,11 @@ function parseBookingPopoverData(placeName) {
         if (inner) seg = inner;
       }
       if (costStr && seg.startsWith(costStr)) {
-        const tail = seg.slice(costStr.length).replace(/^[\s·,-]+/, '').trim();
+        const tail = seg
+          .slice(costStr.length)
+          .replace(POP_STRIP_FOR_TWO_RE, '')
+          .replace(/^[\s·,-]+/, '')
+          .trim();
         if (!tail) continue;
         seg = tail;
       }

@@ -2347,13 +2347,21 @@ html[data-theme=dark] .pl-pks.is-free {
   background: var(--lg-ico);
 }
 .pl-dk,
-a.pl-dk {
+a.pl-dk,
+button.pl-dk {
   position: relative;
   overflow: visible;
   width: 24px;
   height: 24px;
   flex: 0 0 24px;
+  padding: 0;
+  margin: 0;
+  border: 0;
   border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
   display: grid;
   place-items: center;
   color: var(--color-neutral-600);
@@ -2361,7 +2369,8 @@ a.pl-dk {
   transition: background-color .14s ease, color .14s ease, transform .12s ease;
 }
 .pl-dk::after,
-a.pl-dk::after {
+a.pl-dk::after,
+button.pl-dk::after {
   content: '';
   position: absolute;
   top: -9px;
@@ -2369,8 +2378,12 @@ a.pl-dk::after {
   left: -1px;
   right: -1px;
 }
+.pl-dk.is-tkt:first-child::after {
+  left: -5px;
+}
 html[data-theme=dark] .pl-dk,
-html[data-theme=dark] a.pl-dk {
+html[data-theme=dark] a.pl-dk,
+html[data-theme=dark] button.pl-dk {
   color: rgba(243, 239, 236, .66);
 }
 .pl-dk svg,
@@ -2381,17 +2394,20 @@ html[data-theme=dark] a.pl-dk {
   display: block;
 }
 .pl-dk:hover,
-a.pl-dk:hover {
+a.pl-dk:hover,
+button.pl-dk:hover {
   background: rgba(46, 32, 26, .08);
   color: var(--color-neutral-900);
 }
 html[data-theme=dark] .pl-dk:hover,
-html[data-theme=dark] a.pl-dk:hover {
+html[data-theme=dark] a.pl-dk:hover,
+html[data-theme=dark] button.pl-dk:hover {
   background: rgba(255, 255, 255, .12);
   color: #f3efec;
 }
 .pl-dk:active,
-a.pl-dk:active {
+a.pl-dk:active,
+button.pl-dk:active {
   transform: scale(.92);
 }
 .pl-dk.is-gm,
@@ -2426,6 +2442,70 @@ html[data-theme=dark] a.pl-dk.is-free:hover {
   background: rgba(52, 211, 153, .16);
   color: #6ee7b7;
 }
+.pl-dk.is-tkt {
+  border: 1px solid transparent;
+  transition: background-color .14s ease, color .14s ease, border-color .14s ease, transform .12s ease;
+}
+.pl-dk.is-tkt.is-ok {
+  color: #0f7650;
+  background: rgba(16, 130, 88, .12);
+  border-color: rgba(16, 130, 88, .22);
+}
+.pl-dk.is-tkt.is-ok:hover {
+  background: rgba(16, 130, 88, .20);
+  border-color: rgba(16, 130, 88, .36);
+  color: #0f7650;
+}
+.pl-dk.is-tkt.is-ok[aria-expanded="true"] {
+  background: rgba(16, 130, 88, .24);
+  border-color: rgba(16, 130, 88, .48);
+  color: #0f7650;
+}
+html[data-theme=dark] .pl-dk.is-tkt.is-ok {
+  color: #6ee7b7;
+  background: rgba(52, 211, 153, .16);
+  border-color: rgba(52, 211, 153, .28);
+}
+html[data-theme=dark] .pl-dk.is-tkt.is-ok:hover {
+  background: rgba(52, 211, 153, .24);
+  border-color: rgba(52, 211, 153, .42);
+  color: #6ee7b7;
+}
+html[data-theme=dark] .pl-dk.is-tkt.is-ok[aria-expanded="true"] {
+  background: rgba(52, 211, 153, .28);
+  border-color: rgba(52, 211, 153, .54);
+  color: #6ee7b7;
+}
+.pl-dk.is-tkt.is-pend {
+  color: var(--color-accent-700);
+  background: color-mix(in srgb, var(--color-accent-500) 14%, transparent);
+  border-color: color-mix(in srgb, var(--color-accent-500) 26%, transparent);
+}
+.pl-dk.is-tkt.is-pend:hover {
+  background: color-mix(in srgb, var(--color-accent-500) 22%, transparent);
+  border-color: color-mix(in srgb, var(--color-accent-500) 40%, transparent);
+  color: var(--color-accent-700);
+}
+.pl-dk.is-tkt.is-pend[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--color-accent-500) 26%, transparent);
+  border-color: color-mix(in srgb, var(--color-accent-500) 50%, transparent);
+  color: var(--color-accent-700);
+}
+html[data-theme=dark] .pl-dk.is-tkt.is-pend {
+  color: var(--btn-txt-dark);
+  background: color-mix(in srgb, var(--color-accent-500) 20%, transparent);
+  border-color: color-mix(in srgb, var(--color-accent-500) 32%, transparent);
+}
+html[data-theme=dark] .pl-dk.is-tkt.is-pend:hover {
+  background: color-mix(in srgb, var(--color-accent-500) 28%, transparent);
+  border-color: color-mix(in srgb, var(--color-accent-500) 46%, transparent);
+  color: var(--btn-txt-dark);
+}
+html[data-theme=dark] .pl-dk.is-tkt.is-pend[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--color-accent-500) 32%, transparent);
+  border-color: color-mix(in srgb, var(--color-accent-500) 56%, transparent);
+  color: var(--btn-txt-dark);
+}
 .pl-dk.is-pri,
 a.pl-dk.is-pri,
 html[data-theme=dark] .pl-dk.is-pri,
@@ -2443,6 +2523,7 @@ html[data-theme=dark] a.pl-dk.is-pri:hover {
 }
 .pl-tkt {
   flex: 0 0 auto;
+  margin-left: auto;
   max-width: 46%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2472,50 +2553,6 @@ html[data-theme=dark] .pl-tkt.is-ok {
   color: #6ee7b7;
   border-color: rgba(52, 211, 153, .32);
 }
-.pl-tkt.is-bk-btn {
-  position: relative;
-  overflow: visible;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding-right: 6px;
-  cursor: pointer;
-  transition: transform .14s cubic-bezier(.2, 0, 0, 1), background-color .15s, border-color .15s;
-}
-.pl-tkt.is-bk-btn::after {
-  content: '';
-  position: absolute;
-  inset: -6px -3px;
-}
-.pl-tkt.is-bk-btn > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.pl-tkt.is-bk-btn .bk-chv {
-  width: 10px;
-  height: 10px;
-  flex: 0 0 10px;
-  opacity: .8;
-  transition: transform .16s cubic-bezier(.22, 1, .36, 1);
-}
-.pl-tkt.is-bk-btn[aria-expanded="true"] .bk-chv {
-  transform: rotate(180deg);
-}
-.pl-tkt.is-ok.is-bk-btn:hover {
-  background: rgba(16, 130, 88, .18);
-  border-color: rgba(16, 130, 88, .42);
-}
-html[data-theme=dark] .pl-tkt.is-ok.is-bk-btn:hover {
-  background: rgba(52, 211, 153, .22);
-  border-color: rgba(52, 211, 153, .48);
-}
-.pl-tkt.is-pend.is-bk-btn:hover {
-  background: color-mix(in srgb, var(--color-accent-500) 20%, transparent);
-  border-color: color-mix(in srgb, var(--color-accent-500) 44%, transparent);
-}
-.pl-tkt.is-bk-btn:active {
-  transform: scale(.95);
-}
 .pl-tkt.pl-tkt-pass {
   background: var(--lg-tint);
   color: var(--color-accent-700);
@@ -2534,17 +2571,6 @@ html[data-theme=dark] .pl-tkt.pl-tkt-pass {
   gap: 3px;
   min-width: 0;
 }
-.pl-tkts {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-  flex: 0 1 auto;
-  min-width: 0;
-}
-.pl-tkts .pl-tkt {
-  max-width: 100%;
-}
 .pl-row-b {
   display: flex;
   align-items: flex-end;
@@ -2552,10 +2578,8 @@ html[data-theme=dark] .pl-tkt.pl-tkt-pass {
   gap: 8px;
   min-width: 0;
 }
-.pl-row-b.is-dual {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
+.pl-row-b > .pl-tkt:only-child {
+  max-width: 100%;
 }
 .pl-desc {
   margin: 0;
@@ -5422,7 +5446,7 @@ html[data-theme=dark] .bkp-warn.is-warn {
     animation: none;
     --ck-p: 100%;
   }
-  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .dtc, .act-dk, .elv-back, .elv-modes, .x, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, #pop .pop-pill.is-bk-btn, #pop .pop-pill.is-bk-btn .bk-chv, .pl-tkt.is-bk-btn, .pl-tkt.is-bk-btn .bk-chv, .bkp-backdrop, .bkp-card, .bkp-qr-btn, .bkp-chip, .bkp-code, .shd .num.num-stay, .tabs-ind, .pl-flt-ind, .pl-fchip, .pl, .pl-dk, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-leg-sub, .sr-cpill, .sr-cpill svg, .sr-t .pc, .chk[data-sp], #schBack .schb-go, #schBack .schb-x, .ck-sync, .ck-pbar > i, .ckr, .ckr.ck-out, .ckr.ck-collapse, .bk-card.bk-card-out, .bk-card.bk-card-collapse, .ckb-btn, .ckb-btn > .ckb, .ckb, .ckb svg, .ckt, .ck-acc-btn, .ck-acc-btn .ck-chv, .ck-acc-body, .sd-ext-dock-in, .sd-dtab { transition: none; }
+  .trip-peek, .trip-btn, .trip-chv, .trip-opt, .dtc, .act-dk, .elv-back, .elv-modes, .x, #pop .px, #pop .pop-btn, #pop .pop-more-btn, #pop .pop-more-v, #pop .pop-more-ch, #pop .pop-more-body, #pop .pop-pill.is-bk-btn, #pop .pop-pill.is-bk-btn .bk-chv, .bkp-backdrop, .bkp-card, .bkp-qr-btn, .bkp-chip, .bkp-code, .shd .num.num-stay, .tabs-ind, .pl-flt-ind, .pl-fchip, .pl, .pl-dk, .pl-dk.is-tkt, .sr.sr-t, .sr.sr-t > b.sr-tm, .sr-rail i, .sr-leg-sub, .sr-cpill, .sr-cpill svg, .sr-t .pc, .chk[data-sp], #schBack .schb-go, #schBack .schb-x, .ck-sync, .ck-pbar > i, .ckr, .ckr.ck-out, .ckr.ck-collapse, .bk-card.bk-card-out, .bk-card.bk-card-collapse, .ckb-btn, .ckb-btn > .ckb, .ckb, .ckb svg, .ckt, .ck-acc-btn, .ck-acc-btn .ck-chv, .ck-acc-body, .sd-ext-dock-in, .sd-dtab { transition: none; }
 }
 
 @media (prefers-reduced-transparency: reduce) {

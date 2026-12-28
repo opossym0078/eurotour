@@ -4001,6 +4001,11 @@ def validate_section_e(v: Validator) -> None:
             "E[v25]: js/map.js #pop builders must emit the redesigned .pop-in / .pop-rows / .pop-acts DOM",
         )
         v.check(
+            bool(re.search(r"pop-pill[^`\n]*is-bk-btn", map_clean))
+            and not re.search(r"['\"]\s*на\s+двоих\s*['\"]", map_clean, re.I),
+            "E[Dock]: js/map.js must keep #pop clickable pop-pill.is-bk-btn and must never synthesize ' на двоих' in prices",
+        )
+        v.check(
             len(re.findall(r"Render clickable route pills for active Leg view", map_raw)) <= 1,
             "E[v25]: js/map.js must not duplicate the active Leg route pill block outside Leg render()",
         )
@@ -4113,6 +4118,14 @@ def validate_section_e(v: Validator) -> None:
             "E[v25]: js/ui-sheet.js must place Google Maps (.pl-dk.is-gm) rightmost inside .pl-dock in both plRow() and vpRow()",
         )
         v.check(
+            bool(re.search(r'dockBtns\.push\(\s*`<button[^>]*class="pl-dk is-tkt', sheet_clean))
+            and not re.search(r"pl-tkt[^`\n]*is-bk-btn", sheet_clean)
+            and "pl-tkts" not in sheet_clean
+            and "is-dual" not in sheet_clean
+            and not re.search(r"['\"]\s*на\s+двоих\s*['\"]", sheet_clean, re.I),
+            "E[Dock]: js/ui-sheet.js must emit .pl-dk.is-tkt booking button in dockBtns with no .pl-tkt.is-bk-btn, .pl-tkts, .is-dual, or ' на двоих' replacement",
+        )
+        v.check(
             '<div class="curb">' not in sheet_clean,
             "E[v25]: js/ui-sheet.js sDay() must move D.BORDER out of .sdh .curb header into 'С утра'",
         )
@@ -4192,6 +4205,46 @@ def validate_section_e(v: Validator) -> None:
             not comp_conn_bad_trans,
             f"E[Conn]: css/components.css must not use 'transition: all' or box-shadow transitions on .sr-conn/.sr-cpill ({comp_conn_bad_trans})",
         )
+        v.check(
+            ".pl-dk.is-tkt" in comp_clean
+            and ".pl-dk.is-tkt.is-ok" in comp_clean
+            and ".pl-dk.is-tkt.is-pend" in comp_clean,
+            "E[Dock]: css/components.css must style .pl-dk.is-tkt (.is-ok and .is-pend)",
+        )
+        v.check(
+            any(
+                re.fullmatch(r"\.pl-tkt", sel.strip())
+                and re.search(r"margin-left\s*:\s*auto\b", body, re.I)
+                for sel, body in comp_rules
+            ),
+            "E[Dock]: css/components.css .pl-tkt must set margin-left: auto",
+        )
+        v.check(
+            any(
+                "button.pl-dk" in sel
+                and re.search(r"padding\s*:\s*0\b", body, re.I)
+                and re.search(r"border\s*:\s*0\b", body, re.I)
+                and re.search(r"background\s*:\s*transparent\b", body, re.I)
+                for sel, body in comp_rules
+            ),
+            "E[Dock]: css/components.css must include button.pl-dk reset (padding: 0; border: 0; background: transparent)",
+        )
+        comp_tkt_bad_trans = [
+            sel
+            for sel, body in comp_rules
+            if ".pl-dk.is-tkt" in sel
+            and re.search(r"(?:^|[;\s])transition\s*:[^;]*(?:\ball\b|box-shadow)", body, re.I)
+        ]
+        v.check(
+            not comp_tkt_bad_trans,
+            f"E[Dock]: css/components.css must not use 'transition: all' or box-shadow transitions on .pl-dk.is-tkt ({comp_tkt_bad_trans})",
+        )
+        v.check(
+            ".pl-row-b.is-dual" not in comp_clean
+            and ".pl-tkts" not in comp_clean
+            and ".pl-tkt.is-bk-btn" not in comp_clean,
+            "E[Dock]: css/components.css must remove obsolete .pl-row-b.is-dual, .pl-tkts, and .pl-tkt.is-bk-btn rules",
+        )
 
     if map_css_path.is_file():
         v.check(
@@ -4244,6 +4297,10 @@ def validate_section_e(v: Validator) -> None:
             "E[v25]: data/trips.json eurotour titleMin & overview.title must be 'EuroTour'",
         )
 
+    for_two_price_re = re.compile(
+        r"(?:(?:на|за)\s+двоих|(?:€|CHF|₺|Ft|HUF|TL|TRY|\d)\s*/\s*2(?=$|[\s,;·)]|\.(?!\d))(?!\s*(?:ч(?:ас|\.)?|мин|дн|сут|км|м\b|чел)))",
+        re.I,
+    )
     for trip_dir, label in ((ROOT / "data", "eurotour"), (ROOT / "data" / "istanbul", "istanbul")):
         itin_p = trip_dir / "itinerary.json"
         if itin_p.is_file():
@@ -4258,7 +4315,7 @@ def validate_section_e(v: Validator) -> None:
                     )
             v.check(
                 not re.search(r"(?:€|CHF|₺)\s*\d[\d.,–-]*\s*/\s*2(?:\b|$)", itin_txt),
-                f"E[v25][{label}]: itinerary.json must use 'на двоих' instead of '/2' in prices",
+                f"E[v25][{label}]: itinerary.json must not contain '/2' shorthand in prices",
             )
         px_p = trip_dir / "places-extra.json"
         if px_p.is_file():
@@ -4278,13 +4335,37 @@ def validate_section_e(v: Validator) -> None:
                 not dup_menu,
                 f"E[v25][{label}]: places-extra.json MENU must not duplicate SITE homepages ({dup_menu[:5]})",
             )
-            price_slash2 = [
+            price_for_two = [
                 k for k, val in px_obj.get("PRICE", {}).items()
-                if re.search(r"(?:€|CHF|₺|\d)\s*/\s*2(?:\b|$)", str(val))
+                if for_two_price_re.search(str(val))
             ]
             v.check(
-                not price_slash2,
-                f"E[v25][{label}]: places-extra.json PRICE must use 'на двоих' instead of '/ 2' ({price_slash2[:5]})",
+                not price_for_two,
+                f"E[Dock][{label}]: places-extra.json PRICE must not contain 'на двоих'/'за двоих'/'/2' ({price_for_two[:5]})",
+            )
+            tkt_for_two = [
+                k for k, tkt in px_obj.get("TICKET", {}).items()
+                if isinstance(tkt, dict) and for_two_price_re.search(str(tkt.get("p", "")))
+            ]
+            v.check(
+                not tkt_for_two,
+                f"E[Dock][{label}]: places-extra.json TICKET[*].p must not contain 'на двоих'/'за двоих'/'/2' ({tkt_for_two[:5]})",
+            )
+        vp_p = trip_dir / "viewpoints.json"
+        if vp_p.is_file():
+            vp_obj = json.loads(vp_p.read_text(encoding="utf-8"))
+            vp_tkt_for_two = [
+                f"{dk}:{item.get('id', item.get('n', '?'))}"
+                for dk, items in vp_obj.get("VIEWPOINTS", {}).items()
+                if isinstance(items, list)
+                for item in items
+                if isinstance(item, dict)
+                and isinstance(item.get("tkt"), dict)
+                and for_two_price_re.search(str(item["tkt"].get("p", "")))
+            ]
+            v.check(
+                not vp_tkt_for_two,
+                f"E[Dock][{label}]: viewpoints.json tkt.p must not contain 'на двоих'/'за двоих'/'/2' ({vp_tkt_for_two[:5]})",
             )
 
 

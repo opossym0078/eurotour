@@ -611,6 +611,7 @@ function initInteractions() {
       e => {
         const el = e.target.closest('.btn,.dtc,.tabs button,.pl');
         if (!el || el.disabled || el.id === 'themeBtn' || el.dataset.ib === 'theme') return;
+        if (e.target.closest('.pl-dk, [data-bk-place]')) return;
         if (!WIDE() && el.matches('[data-sh],[data-dsh],[data-guide]') && el.closest('#cards')) return;
         const r = el.getBoundingClientRect();
         const s = Math.hypot(r.width, r.height) * 2;
