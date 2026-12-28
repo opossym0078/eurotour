@@ -521,6 +521,35 @@ function normalizeElevData(key, walk) {
   };
 }
 
+function normalizeCustomSeg(raw, fallbackCc) {
+  if (!raw || !Array.isArray(raw.h) || raw.h.length < 2) return null;
+  const h = raw.h.map(v => Number(v) || 0);
+  const st = statsForH(h);
+  const ti =
+    Array.isArray(raw.ti) && raw.ti.length >= 2
+      ? [
+          Math.min(Math.trunc(Number(raw.ti[0])), Math.trunc(Number(raw.ti[1]))),
+          Math.max(Math.trunc(Number(raw.ti[0])), Math.trunc(Number(raw.ti[1])))
+        ]
+      : null;
+  return {
+    n: String(raw.n || 'Пешком').trim() || 'Пешком',
+    m: raw.m || 'walk',
+    cc: raw.cc || fallbackCc,
+    km: Number(raw.km) || 0,
+    up: Math.round(st.up),
+    dn: Math.round(st.dn),
+    ti,
+    h,
+    minH: st.minH,
+    maxH: st.maxH,
+    peakIdx: st.peakIdx,
+    yDomain: computeYDomain(st.minH, st.maxH),
+    x0: 0,
+    x1: 1
+  };
+}
+
 function syncMapHighlight(owner, key, tiRange) {
   if (!key || !Array.isArray(tiRange) || tiRange.length < 2) {
     if (_hlOwner === owner || owner === null) {
@@ -725,6 +754,7 @@ class ElevChart {
     this.hoverX = null;
     this.hoverSegIdx = -1;
     this.zoomSegIdx = -1;
+    this.customSeg = null;
     this.morphSegIdx = -1;
     this.fromVp = null;
     this.morphP = 0;
@@ -846,7 +876,7 @@ class ElevChart {
         this.hoverX = null;
         this.hoverSegIdx = -1;
         syncRouteScrub(this, null, null, -1, 0);
-        if (this.zoomSegIdx < 0) {
+        if (this.zoomSegIdx < 0 && !this.customSeg) {
           syncMapHighlight(this, this.key, null);
         }
         this.scheduleDraw();
@@ -863,7 +893,7 @@ class ElevChart {
         this.hoverX = null;
         this.hoverSegIdx = -1;
         syncRouteScrub(this, null, null, -1, 0);
-        if (this.zoomSegIdx < 0) {
+        if (this.zoomSegIdx < 0 && !this.customSeg) {
           syncMapHighlight(this, this.key, null);
         }
         this.scheduleDraw();
@@ -906,7 +936,7 @@ class ElevChart {
 
     if (st.phase === 'prepare') {
       this.cancelFade();
-      if (this.zoomSegIdx >= 0 || this.morphP > 0) this.snapUnzoom(false);
+      if (this.customSeg || this.zoomSegIdx >= 0 || this.morphP > 0) this.snapUnzoom(false);
       if (_hlOwner === this || _lastHlKey === this.key) resetHighlightCache();
       if (_scrubOwner === this || _lastScrubKey === this.key) resetScrubCache();
       this.hoverX = null;
@@ -931,7 +961,7 @@ class ElevChart {
 
     if (st.phase === 'frame') {
       // If user manually intervened, don't overwrite manual inspection
-      if (this.hoverX !== null || this.zoomSegIdx >= 0) return;
+      if (this.hoverX !== null || this.zoomSegIdx >= 0 || this.customSeg) return;
       this.animActive = true;
       if (st.stepSpans && st.stepSpans.length) this.lastStepSpans = st.stepSpans;
       const nx = this.computeAnimRevealX(st);
@@ -945,7 +975,7 @@ class ElevChart {
       const wasAnim = this.animActive;
       this.animActive = false;
       this.revealX = 1;
-      if (wasAnim && !RM() && this.hoverX === null && this.zoomSegIdx < 0) {
+      if (wasAnim && !RM() && this.hoverX === null && this.zoomSegIdx < 0 && !this.customSeg) {
         this.startHeadFade();
       } else {
         this.cancelFade();
@@ -1125,6 +1155,24 @@ class ElevChart {
   }
 
   sampleAtCanvasFrac(frac) {
+    if (this.customSeg) {
+      const seg = this.customSeg;
+      const lf = clamp(frac, 0, 1);
+      const h = seg.h;
+      const pos = lf * (h.length - 1);
+      const i0 = Math.floor(pos);
+      const i1 = Math.min(h.length - 1, i0 + 1);
+      const t = pos - i0;
+      const elev = h[i0] + (h[i1] - h[i0]) * t;
+      return {
+        segIdx: -1,
+        seg,
+        lf,
+        elev,
+        kmAt: lf * seg.km,
+        color: modeColor(seg.m, seg.cc, this.data.fallbackCc)
+      };
+    }
     const vp = this.getViewport();
     const u = vp.x0 + clamp(frac, 0, 1) * vp.w;
     const lockIdx = this.zoomSegIdx >= 0 && this.morphP > 0.5 ? this.zoomSegIdx : -1;
@@ -1132,7 +1180,7 @@ class ElevChart {
   }
 
   updateHoverFromClientX(clientX) {
-    if (!this.elcEl || this.data.empty) return;
+    if (!this.elcEl || (this.data.empty && !this.customSeg)) return;
     const rect = this.elcEl.getBoundingClientRect();
     if (!rect.width) return;
     const plotW = Math.max(1, rect.width - PAD_X * 2);
@@ -1155,7 +1203,7 @@ class ElevChart {
   }
 
   handleTap(clientX) {
-    if (this.data.empty || !this.elcEl) return;
+    if ((this.data.empty && !this.customSeg) || !this.elcEl) return;
 
     // On single-base trips (Istanbul), tapping an inactive day card's chart activates that day first
     if (isSingleBase() && this.key !== S.DAY) {
@@ -1170,7 +1218,7 @@ class ElevChart {
     const plotW = Math.max(1, rect.width - PAD_X * 2);
     const frac = clamp((clientX - rect.left - PAD_X) / plotW, 0, 1);
 
-    if (this.zoomSegIdx < 0) {
+    if (this.zoomSegIdx < 0 && !this.customSeg) {
       const hit = this.sampleAtCanvasFrac(frac);
       if (hit) {
         this.zoomInto(hit.segIdx);
@@ -1182,11 +1230,18 @@ class ElevChart {
     }
   }
 
-  zoomInto(segIdx) {
-    const seg = this.data.segs[segIdx];
+  zoomIntoCustom(rawSeg) {
+    const seg = normalizeCustomSeg(rawSeg, this.data.fallbackCc);
     if (!seg) return;
 
-    if (this.zoomSegIdx === segIdx) {
+    if (
+      this.customSeg &&
+      this.customSeg.n === seg.n &&
+      this.customSeg.ti &&
+      seg.ti &&
+      this.customSeg.ti[0] === seg.ti[0] &&
+      this.customSeg.ti[1] === seg.ti[1]
+    ) {
       syncRouteScrub(this, null, null, -1, 0);
       if (seg.ti) {
         syncMapHighlight(this, this.key, seg.ti);
@@ -1199,8 +1254,55 @@ class ElevChart {
       _activeZoomChart.snapUnzoom(true);
     }
 
-    const switching = this.zoomSegIdx >= 0 && this.zoomSegIdx !== segIdx;
-    this.fromVp = switching ? this.getViewport() : null;
+    this.cancelFade();
+    this.cancelMorph();
+    this.animActive = false;
+    this.revealX = 1;
+    this.headFade = 0;
+
+    this.customSeg = seg;
+    this.zoomSegIdx = -1;
+    this.morphSegIdx = -1;
+    this.fromVp = null;
+    this.morphP = 1;
+    this.hoverX = null;
+    this.hoverSegIdx = -1;
+    _activeZoomChart = this;
+
+    this.root.classList.add('is-zoomed');
+    if (this.backBtn) this.backBtn.hidden = false;
+    if (this.zmetaEl) this.zmetaEl.hidden = false;
+    if (this.tipEl) this.tipEl.hidden = true;
+
+    syncRouteScrub(this, null, null, -1, 0);
+    if (seg.ti) {
+      syncMapHighlight(this, this.key, seg.ti);
+      if (this.isMapActive()) focusTimelineRange(this.key, seg.ti);
+    }
+
+    this.drawNow();
+  }
+
+  zoomInto(segIdx) {
+    const seg = this.data.segs[segIdx];
+    if (!seg) return;
+
+    if (this.zoomSegIdx === segIdx && !this.customSeg) {
+      syncRouteScrub(this, null, null, -1, 0);
+      if (seg.ti) {
+        syncMapHighlight(this, this.key, seg.ti);
+        if (this.isMapActive()) focusTimelineRange(this.key, seg.ti);
+      }
+      return;
+    }
+
+    if (_activeZoomChart && _activeZoomChart !== this) {
+      _activeZoomChart.snapUnzoom(true);
+    }
+
+    const switching = (this.zoomSegIdx >= 0 && this.zoomSegIdx !== segIdx) || Boolean(this.customSeg);
+    this.fromVp = switching && !this.customSeg ? this.getViewport() : null;
+    this.customSeg = null;
 
     this.cancelFade();
     this.animActive = false;
@@ -1229,7 +1331,9 @@ class ElevChart {
   }
 
   collapseZoom({ restoreBounds = true } = {}) {
-    if (this.zoomSegIdx < 0 && this.morphP <= 0) return;
+    if (!this.customSeg && this.zoomSegIdx < 0 && this.morphP <= 0) return;
+    const wasCustom = Boolean(this.customSeg);
+    this.customSeg = null;
     this.fromVp = null;
     this.zoomSegIdx = -1;
     this.hoverX = null;
@@ -1246,11 +1350,18 @@ class ElevChart {
     if (restoreBounds && this.isMapActive()) {
       restoreViewBounds(this.key);
     }
-    this.animateMorphTo(0);
+    if (wasCustom) {
+      this.morphSegIdx = -1;
+      this.morphP = 0;
+      this.drawNow();
+    } else {
+      this.animateMorphTo(0);
+    }
   }
 
   snapUnzoom(clearHl = true) {
     this.cancelMorph();
+    this.customSeg = null;
     this.fromVp = null;
     this.zoomSegIdx = -1;
     this.morphSegIdx = -1;
@@ -1492,6 +1603,91 @@ class ElevChart {
     const baseY = H - PAD_BOT;
     const plotW = Math.max(1, W - PAD_X * 2);
     const plotH = Math.max(1, baseY - PAD_TOP);
+
+    if (this.customSeg) {
+      const z = this.customSeg;
+      const col = modeColor(z.m, z.cc, this.data.fallbackCc);
+      const yMin = z.yDomain[0];
+      const ySpanC = Math.max(1e-4, z.yDomain[1] - yMin);
+      const toXC = f => PAD_X + f * plotW;
+      const toYC = v => baseY - ((v - yMin) / ySpanC) * plotH;
+      const h = z.h;
+      const m = h.length;
+      const yPeakC = clamp(toYC(z.maxH), PAD_TOP, baseY - 2);
+      const grad = ctx.createLinearGradient(0, yPeakC, 0, baseY);
+      grad.addColorStop(0, rgba(col, 1));
+      grad.addColorStop(1, rgba(col, 0));
+
+      ctx.beginPath();
+      ctx.moveTo(PAD_X, baseY);
+      for (let j = 0; j < m; j++) ctx.lineTo(toXC(j / (m - 1)), toYC(h[j]));
+      ctx.lineTo(PAD_X + plotW, baseY);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.save();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.35;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (let j = 0; j < m; j++) {
+        const px = toXC(j / (m - 1));
+        const py = toYC(h[j]);
+        if (j === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      const epPts = [
+        [toXC(0), toYC(h[0])],
+        [toXC(1), toYC(h[m - 1])]
+      ];
+      for (let k = 0; k < epPts.length; k++) {
+        ctx.fillStyle = cas;
+        ctx.beginPath();
+        ctx.arc(epPts[k][0], epPts[k][1], 3.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(epPts[k][0], epPts[k][1], 2.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (this.hoverX !== null) {
+        const hit = this.sampleAtCanvasFrac(this.hoverX);
+        if (hit) {
+          const cx = toXC(this.hoverX);
+          const cy = toYC(hit.elev);
+          ctx.save();
+          ctx.strokeStyle = rgba(col, dark ? 0.55 : 0.45);
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(Math.round(cx) + 0.5, 0);
+          ctx.lineTo(Math.round(cx) + 0.5, baseY);
+          ctx.stroke();
+          ctx.restore();
+          this.drawActiveBadge(ctx, cx, cy, z.m, col, cas, 1, W, H);
+          if (this.isMapActive()) {
+            const stepPos = mapSegFracToStep(z, hit.lf);
+            if (stepPos) syncRouteScrub(this, this.key, z.ti, stepPos.stepIdx, stepPos.stepFrac);
+          }
+          const kmTxt = z.km > 0 ? `· ${fmtKm(hit.kmAt)}` : '';
+          this.setZMeta(z.m, col, `${fmtM(hit.elev)} м`, kmTxt);
+          this.updateZoomFooter(z);
+        }
+        return;
+      }
+
+      this.setZMeta(z.m, col, '', z.n);
+      this.updateZoomFooter(z);
+      if (z.maxH - z.minH >= 15 && z.peakIdx > 0 && z.peakIdx < m - 1) {
+        this.drawPeakDot(ctx, toXC(z.peakIdx / (m - 1)), toYC(z.maxH), col, cas);
+      }
+      return;
+    }
 
     if (this.data.empty) {
       const col = CC(this.data.fallbackCc);
@@ -1903,11 +2099,12 @@ function ensureGlobals() {
     const detail = e && e.detail;
     if (!detail) return;
     const key = detail.key != null ? String(detail.key) : '';
-    const segIdx = Math.trunc(Number(detail.segIdx));
-    if (!Number.isFinite(segIdx) || segIdx < 0) return;
+    const customSeg = detail.customSeg && Array.isArray(detail.customSeg.h) ? detail.customSeg : null;
+    const segIdx = customSeg ? -1 : Math.trunc(Number(detail.segIdx));
+    if (!customSeg && (!Number.isFinite(segIdx) || segIdx < 0)) return;
     let target = null;
     for (const ch of _charts) {
-      if (!ch.root.isConnected || ch.data.empty) continue;
+      if (!ch.root.isConnected || (!customSeg && ch.data.empty)) continue;
       if (key && ch.key === key && ch.isMapActive()) {
         target = ch;
         break;
@@ -1918,13 +2115,18 @@ function ensureGlobals() {
     }
     if (!target && key) {
       for (const ch of _charts) {
-        if (ch.root.isConnected && !ch.data.empty && ch.key === key) {
+        if (ch.root.isConnected && (customSeg || !ch.data.empty) && ch.key === key) {
           target = ch;
           break;
         }
       }
     }
-    if (!target || segIdx >= target.data.segs.length) return;
+    if (!target) return;
+    if (customSeg) {
+      target.zoomIntoCustom(customSeg);
+      return;
+    }
+    if (segIdx >= target.data.segs.length) return;
     target.zoomInto(segIdx);
   });
 
@@ -2029,7 +2231,7 @@ export function syncElevActiveView(activeKey = null) {
       ch.destroy();
       continue;
     }
-    if (ch.zoomSegIdx >= 0 || ch.morphP > 0) {
+    if (ch.customSeg || ch.zoomSegIdx >= 0 || ch.morphP > 0) {
       ch.snapUnzoom(true);
     }
     ch.hoverX = null;

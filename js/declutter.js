@@ -1,9 +1,22 @@
 // Eurotour · Map label, pill decluttering & .xf non-occlusion engine
 
-import { S } from './state.js';
+import { S, WIDE } from './state.js';
 
 let _dcRaf = 0;
 let _dcTimer = null;
+
+// Zoom-level & mid-zoom crowd culling thresholds (base pins .bm stay visible at all zooms)
+const FAR_ZOOM_DESK = 9.5;
+const FAR_ZOOM_MOB = 10.0;
+const FAR_ZOOM_BASE = 8.0;
+const CROWD_ZOOM_DESK = 12.2;
+const CROWD_ZOOM_MOB = 12.8;
+const BASE_CLEAR_DESK = 26;
+const BASE_CLEAR_MOB = 32;
+const PAIR_CLEAR_DESK = 22;
+const PAIR_CLEAR_MOB = 28;
+const HUB_CLEAR_DESK = 20;
+const HUB_CLEAR_MOB = 24;
 
 // Screen-space non-occlusion thresholds for .dn / .pk / .sm near 24px .xf icon badges & mutual icon clusters
 const XF_ICON_SZ = 24;
@@ -379,11 +392,60 @@ export function declutter() {
   const rawIcons = [...document.querySelectorAll('.dn,.zi .pk,.sm')];
   const rawEls = [...document.querySelectorAll('.leaflet-tooltip.lb')];
 
-  const xfItems = [...document.querySelectorAll('.xf')]
+  const tipByMarkerEl = new Map();
+  const pillLayerByEl = new Map();
+  const indexMarkerGroup = (grp, collectPills) => {
+    if (!grp || typeof grp.eachLayer !== 'function') return;
+    grp.eachLayer(layer => {
+      if (!layer) return;
+      const mEl = typeof layer.getElement === 'function' ? layer.getElement() : null;
+      const tt = typeof layer.getTooltip === 'function' ? layer.getTooltip() : null;
+      const tEl = tt && (tt._container || (typeof tt.getElement === 'function' && tt.getElement()));
+      if (mEl && tEl) tipByMarkerEl.set(mEl, tEl);
+      if (!collectPills) return;
+      const src =
+        layer._segMeta || layer._segForceShow !== undefined
+          ? layer
+          : tt && (tt._segMeta || tt._segForceShow !== undefined)
+            ? tt
+            : null;
+      const el = tEl || layer._container || mEl;
+      if (!el) return;
+      const meta = (src && src._segMeta) || el._segMeta || null;
+      const forceShow = src ? !!src._segForceShow : !!el._segForceShow;
+      const forceHide = src ? !!src._segForceHide : !!el._segForceHide;
+      const tipLayer = tt || (layer.options && layer.options.direction ? layer : null);
+      if (meta || forceShow || forceHide || tipLayer) {
+        pillLayerByEl.set(el, { tt: tipLayer, meta, forceShow, forceHide });
+      }
+    });
+  };
+  indexMarkerGroup(S.lyrSights, true);
+  indexMarkerGroup(S.lyrView, false);
+
+  const markerPar = el =>
+    el.parentElement && el.parentElement.classList.contains('leaflet-marker-icon') ? el.parentElement : null;
+  const readZhMeta = (el, par) => {
+    const tipEl = par ? tipByMarkerEl.get(par) || null : null;
+    return {
+      par,
+      tipEl,
+      prevZh: !!(par && par.classList.contains('dc-zh')),
+      exempt:
+        el.classList.contains('sel') ||
+        !!(par && (par.classList.contains('mk-sch-hi') || par.classList.contains('sel'))),
+      tipPrevZh: !!(tipEl && tipEl.classList.contains('dc-zh')),
+      tipExempt: !!(tipEl && (tipEl.classList.contains('sel') || tipEl.classList.contains('mk-sch-hi')))
+    };
+  };
+
+  const rawXfItems = [...document.querySelectorAll('.xf')]
     .map(el => {
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) return null;
+      const par = markerPar(el);
       return {
+        ...readZhMeta(el, par),
         cx: (r.left + r.right) / 2,
         cy: (r.top + r.bottom) / 2,
         r,
@@ -395,12 +457,15 @@ export function declutter() {
   const bmRects = [...document.querySelectorAll('.bm')]
     .map(e => e.getBoundingClientRect())
     .filter(r => r.width > 0 && r.height > 0);
+  const bmCenters = bmRects.map(r => ({ cx: (r.left + r.right) / 2, cy: (r.top + r.bottom) / 2 }));
 
-  const stItems = [...document.querySelectorAll('.st-dot')]
+  const rawStItems = [...document.querySelectorAll('.st-dot')]
     .map(el => {
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) return null;
+      const par = markerPar(el);
       return {
+        ...readZhMeta(el, par),
         cx: (r.left + r.right) / 2,
         cy: (r.top + r.bottom) / 2,
         sz: Math.max(r.width, r.height),
@@ -408,15 +473,38 @@ export function declutter() {
       };
     })
     .filter(Boolean);
-  const stRects = stItems.map(s => s.r);
 
-  const vpRects = [...document.querySelectorAll('.vp')]
-    .map(e => e.getBoundingClientRect())
-    .filter(r => r.width > 0 && r.height > 0)
-    .map(r => padRect(r, VP_HALO_PAD));
+  const rawMidItems = [...document.querySelectorAll('.mid-dot')]
+    .map(el => {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return null;
+      const par = markerPar(el);
+      return {
+        ...readZhMeta(el, par),
+        cx: (r.left + r.right) / 2,
+        cy: (r.top + r.bottom) / 2,
+        r
+      };
+    })
+    .filter(Boolean);
+
+  const rawVpItems = [...document.querySelectorAll('.vp')]
+    .map(el => {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return null;
+      const par = markerPar(el);
+      return {
+        ...readZhMeta(el, par),
+        cx: (r.left + r.right) / 2,
+        cy: (r.top + r.bottom) / 2,
+        r,
+        padded: padRect(r, VP_HALO_PAD)
+      };
+    })
+    .filter(Boolean);
 
   const isZi = zoom != null && zoom >= 12;
-  const iconItems = rawIcons
+  const rawIconItems = rawIcons
     .map((el, idx) => {
       const rawR = el.getBoundingClientRect();
       if (!rawR.width || !rawR.height) return null;
@@ -427,10 +515,10 @@ export function declutter() {
       const isSm = el.classList.contains('sm');
       const ic = el.dataset.ic || '';
       const isSec = isPk || ic === 'cof' || ic === 'fod' || ic === 'shp';
-      const par = el.parentElement && el.parentElement.classList.contains('leaflet-marker-icon') ? el.parentElement : null;
+      const par = markerPar(el);
       return {
         el,
-        par,
+        ...readZhMeta(el, par),
         idx,
         ox,
         oy,
@@ -471,32 +559,6 @@ export function declutter() {
     if (e.classList.contains('mid-lb')) return 1.8;
     return 2;
   };
-
-  const pillLayerByEl = new Map();
-  if (S.lyrSights && typeof S.lyrSights.eachLayer === 'function') {
-    S.lyrSights.eachLayer(layer => {
-      if (!layer) return;
-      const tt = typeof layer.getTooltip === 'function' ? layer.getTooltip() : null;
-      const src =
-        layer._segMeta || layer._segForceShow !== undefined
-          ? layer
-          : tt && (tt._segMeta || tt._segForceShow !== undefined)
-            ? tt
-            : null;
-      const el =
-        (tt && (tt._container || (typeof tt.getElement === 'function' && tt.getElement()))) ||
-        layer._container ||
-        (typeof layer.getElement === 'function' && layer.getElement());
-      if (!el) return;
-      const meta = (src && src._segMeta) || el._segMeta || null;
-      const forceShow = src ? !!src._segForceShow : !!el._segForceShow;
-      const forceHide = src ? !!src._segForceHide : !!el._segForceHide;
-      const tipLayer = tt || (layer.options && layer.options.direction ? layer : null);
-      if (meta || forceShow || forceHide || tipLayer) {
-        pillLayerByEl.set(el, { tt: tipLayer, meta, forceShow, forceHide });
-      }
-    });
-  }
 
   const els = rawEls
     .filter(e => {
@@ -564,9 +626,140 @@ export function declutter() {
 
   // Phase 2: Pure JS layout solver (zero DOM reads or writes)
   const iconWrites = [];
+  const zhWrites = [];
+  const zhHideTips = new Set();
+
+  // Zoom-level floor & mid-zoom crowd culling (exempt: .sel / .mk-sch-hi; .bm base pins always visible)
+  const wide = WIDE();
+  const isBaseView = !!(S.cur && S.cur.t === 'base');
+  const farZoom = isBaseView ? FAR_ZOOM_BASE : wide ? FAR_ZOOM_DESK : FAR_ZOOM_MOB;
+  const crowdZoom = wide ? CROWD_ZOOM_DESK : CROWD_ZOOM_MOB;
+  const hideAllFar = zoom != null && zoom < farZoom;
+  const doCrowdCull = !hideAllFar && zoom != null && zoom < crowdZoom;
+  const baseClear = wide ? BASE_CLEAR_DESK : BASE_CLEAR_MOB;
+  const pairClear = wide ? PAIR_CLEAR_DESK : PAIR_CLEAR_MOB;
+  const hubClear = wide ? HUB_CLEAR_DESK : HUB_CLEAR_MOB;
+  const keptCrowdPts = [];
+
+  const nearBase = (cx, cy) => {
+    for (let i = 0; i < bmCenters.length; i++) {
+      if (Math.hypot(cx - bmCenters[i].cx, cy - bmCenters[i].cy) < baseClear) return true;
+    }
+    return false;
+  };
+  const nearKept = (cx, cy, reqDist) => {
+    for (let i = 0; i < keptCrowdPts.length; i++) {
+      if (Math.hypot(cx - keptCrowdPts[i].cx, cy - keptCrowdPts[i].cy) < reqDist) return true;
+    }
+    return false;
+  };
+  const recordZh = (item, hide) => {
+    if (item.par && item.prevZh !== hide) zhWrites.push([item.par, hide]);
+    if (item.tipEl) {
+      const hideTip = hide && !item.tipExempt;
+      if (hideTip) zhHideTips.add(item.tipEl);
+      if (item.tipPrevZh !== hideTip) zhWrites.push([item.tipEl, hideTip]);
+    }
+  };
+
+  if (doCrowdCull) {
+    const seedExempt = list => {
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].exempt) keptCrowdPts.push({ cx: list[i].cx, cy: list[i].cy });
+      }
+    };
+    seedExempt(rawIconItems);
+    seedExempt(rawXfItems);
+    seedExempt(rawStItems);
+    seedExempt(rawVpItems);
+    seedExempt(rawMidItems);
+  }
+
+  const allSortedIcons = rawIconItems.slice().sort((a, b) => b.rank - a.rank || a.idx - b.idx);
+  const sortedIcons = [];
+  const evalIcon = item => {
+    let hide = false;
+    if (!item.exempt) {
+      if (hideAllFar) hide = true;
+      else if (doCrowdCull && (nearBase(item.cx, item.cy) || nearKept(item.cx, item.cy, pairClear))) hide = true;
+    }
+    recordZh(item, hide);
+    if (hide) {
+      if (item.ox || item.oy) iconWrites.push([item.el, item.par, 0, 0]);
+    } else {
+      if (doCrowdCull && !item.exempt) keptCrowdPts.push({ cx: item.cx, cy: item.cy });
+      sortedIcons.push(item);
+    }
+  };
+
+  // Priority at mid-zoom: 1) exempt (.sel/.mk-sch-hi), 2) major landmarks (rank=3), 3) hubs (.xf/.st-dot), 4) secondary stops & viewpoints
+  for (let i = 0; i < allSortedIcons.length; i++) {
+    if (allSortedIcons[i].rank >= 3) evalIcon(allSortedIcons[i]);
+  }
+
+  const xfItems = [];
+  for (let i = 0; i < rawXfItems.length; i++) {
+    const item = rawXfItems[i];
+    let hide = false;
+    if (!item.exempt) {
+      if (hideAllFar) hide = true;
+      else if (doCrowdCull && (nearBase(item.cx, item.cy) || nearKept(item.cx, item.cy, hubClear))) hide = true;
+    }
+    recordZh(item, hide);
+    if (!hide) {
+      if (doCrowdCull && !item.exempt) keptCrowdPts.push({ cx: item.cx, cy: item.cy });
+      xfItems.push(item);
+    }
+  }
+
+  const stItems = [];
+  for (let i = 0; i < rawStItems.length; i++) {
+    const item = rawStItems[i];
+    let hide = false;
+    if (!item.exempt) {
+      if (hideAllFar) hide = true;
+      else if (doCrowdCull && (nearBase(item.cx, item.cy) || nearKept(item.cx, item.cy, hubClear))) hide = true;
+    }
+    recordZh(item, hide);
+    if (!hide) {
+      if (doCrowdCull && !item.exempt) keptCrowdPts.push({ cx: item.cx, cy: item.cy });
+      stItems.push(item);
+    }
+  }
+  const stRects = stItems.map(s => s.r);
+
+  for (let i = 0; i < allSortedIcons.length; i++) {
+    if (allSortedIcons[i].rank < 3) evalIcon(allSortedIcons[i]);
+  }
+
+  const vpRects = [];
+  for (let i = 0; i < rawVpItems.length; i++) {
+    const item = rawVpItems[i];
+    let hide = false;
+    if (!item.exempt) {
+      if (hideAllFar) hide = true;
+      else if (doCrowdCull && (nearBase(item.cx, item.cy) || nearKept(item.cx, item.cy, pairClear))) hide = true;
+    }
+    recordZh(item, hide);
+    if (!hide) {
+      if (doCrowdCull && !item.exempt) keptCrowdPts.push({ cx: item.cx, cy: item.cy });
+      vpRects.push(item.padded);
+    }
+  }
+
+  for (let i = 0; i < rawMidItems.length; i++) {
+    const item = rawMidItems[i];
+    let hide = false;
+    if (!item.exempt) {
+      if (hideAllFar) hide = true;
+      else if (doCrowdCull && (nearBase(item.cx, item.cy) || nearKept(item.cx, item.cy, hubClear))) hide = true;
+    }
+    recordZh(item, hide);
+    if (!hide && doCrowdCull && !item.exempt) keptCrowdPts.push({ cx: item.cx, cy: item.cy });
+  }
+
   const iconRects = [];
   const placedIcons = [];
-  const sortedIcons = iconItems.slice().sort((a, b) => b.rank - a.rank || a.idx - b.idx);
 
   sortedIcons.forEach(item => {
     let nearestXf = null;
@@ -814,6 +1007,10 @@ export function declutter() {
     ({ e, tt, curLl, tx, ty, prevW, vis, text, r0, wInt, hInt, pillW, needCenterFix, segMeta, forceShow, sel, pill }) => {
       if (needCenterFix) {
         centerFixWrites.push([tt, wInt, hInt]);
+      }
+      if (zhHideTips.has(e)) {
+        if (tx || ty || vis) pillWrites.push([e, 0, 0, '', pillW]);
+        return;
       }
       if (sel) {
         placed.push(r0);
@@ -1165,6 +1362,10 @@ export function declutter() {
 
   // Phase 3: Pure DOM write batch (CSS custom props --ox/--oy drive transform: translate() in map.css;
   // cached tt._w/_h ensures tt.setLatLng() performs zero layout reflow; independent CSS translate shifts residual px)
+  zhWrites.forEach(([node, hide]) => {
+    node.classList.toggle('dc-zh', hide);
+  });
+
   iconWrites.forEach(([el, par, dx, dy]) => {
     el._dcOx = dx;
     el._dcOy = dy;

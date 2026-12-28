@@ -109,6 +109,7 @@ let _dimMode = 'none';
 let _routePills = [];
 let _revealCleanup = null;
 let _schState = null;
+let _rangeMkState = null;
 const _viewBoundsByKey = new Map();
 
 // Persistent background route canvas group for Day & End-Leg views
@@ -1002,6 +1003,18 @@ function registerRoutePill(tt, meta, pillLl = null) {
       L.DomEvent.stop(e);
       const activeKey = _activeRouteCtx && _activeRouteCtx.key;
       if (!activeKey) return;
+      if (Array.isArray(meta.customElevCands) && meta.customElevCands.length && (!meta.elevKey || meta.elevKey === activeKey)) {
+        let pick = meta.customElevCands[0];
+        if (meta.customElevCands.length > 1 && _hlState && _hlState.key === activeKey) {
+          const curIdx = meta.customElevCands.findIndex(
+            c => c.ti && c.ti[0] === _hlState.range[0] && c.ti[1] === _hlState.range[1]
+          );
+          if (curIdx >= 0) pick = meta.customElevCands[(curIdx + 1) % meta.customElevCands.length];
+        }
+        hidePop();
+        window.dispatchEvent(new CustomEvent('eurotour:elev-zoom', { detail: { key: activeKey, customSeg: pick } }));
+        return;
+      }
       const segIdx = resolveElevSegForPill(
         activeKey,
         meta,
@@ -1654,6 +1667,7 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
   }
 
   // Reset previous schedule highlight cleanly before applying new target set
+  clearRangeMarkerEmphasis();
   const hadRouteHl = !!(_schState && _schState.routeHl) || Boolean(_hlState);
   if (_schState) {
     const prev = _schState;
@@ -1882,22 +1896,22 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
         const baseZ = (m.options && m.options.zIndexOffset) || 0;
         origZ.set(m, baseZ);
         if (typeof m.setZIndexOffset === 'function') m.setZIndexOffset(baseZ + 1000);
-        el.classList.remove('mk-wait', 'mk-pop', 'mk-sch-dim');
+        el.classList.remove('mk-wait', 'mk-pop', 'mk-sch-dim', 'dc-zh');
         el.classList.add('mk-sch-hi');
         touchedEls.add(el);
         if (tt && tel) {
           forcedTips.set(tt, !!tt._segForceShow);
           tt._segForceShow = true;
           tel._segForceShow = true;
-          tel.classList.remove('mk-wait', 'mk-pop', 'mk-sch-dim');
+          tel.classList.remove('mk-wait', 'mk-pop', 'mk-sch-dim', 'dc-zh');
           tel.classList.add('mk-sch-hi');
           touchedEls.add(tel);
         }
       } else if (liftKeepSet.has(m) || pkKeepSet.has(m)) {
-        el.classList.remove('mk-wait', 'mk-pop', 'mk-sch-hi', 'mk-sch-dim');
+        el.classList.remove('mk-wait', 'mk-pop', 'mk-sch-hi', 'mk-sch-dim', 'dc-zh');
         touchedEls.add(el);
         if (tel) {
-          tel.classList.remove('mk-wait', 'mk-pop', 'mk-sch-hi', 'mk-sch-dim');
+          tel.classList.remove('mk-wait', 'mk-pop', 'mk-sch-hi', 'mk-sch-dim', 'dc-zh');
           if (tt && liftEndKeepSet.has(m)) {
             forcedTips.set(tt, !!tt._segForceShow);
             tt._segForceShow = true;
@@ -1922,11 +1936,11 @@ export function highlightScheduleTargets(dayKey, opts = {}) {
   let routeHl = false;
   let pillsStrictHidden = false;
   if (legTi) {
-    highlightTimelineRange(dayKey, legTi, { wave: wantWave, strictHide: true });
+    highlightTimelineRange(dayKey, legTi, { wave: wantWave, strictHide: true, fromSchedule: true });
     routeHl = true;
     pillsStrictHidden = true;
   } else {
-    if (hadRouteHl) highlightTimelineRange(null, null, { keepHiddenPills: true });
+    if (hadRouteHl) highlightTimelineRange(null, null, { keepHiddenPills: true, fromSchedule: true });
     setForcedRoutePills(null, null, null, { strictHide: true });
     pillsStrictHidden = true;
   }
@@ -2103,8 +2117,248 @@ function applyRouteDim(mode, force = false) {
   return true;
 }
 
+function clearRangeMarkerEmphasis() {
+  if (!_rangeMkState) return false;
+  const st = _rangeMkState;
+  _rangeMkState = null;
+  st.origZ.forEach((origZ, m) => {
+    if (m && typeof m.setZIndexOffset === 'function') {
+      try {
+        m.setZIndexOffset(origZ);
+      } catch (e) {}
+    }
+  });
+  st.touchedEls.forEach(el => {
+    if (el && el.classList) el.classList.remove('mk-sch-hi', 'mk-sch-dim');
+  });
+  st.forcedTips.forEach((prevForce, tt) => {
+    if (!tt) return;
+    tt._segForceShow = prevForce;
+    const el = tt.getElement && tt.getElement();
+    if (el) el._segForceShow = prevForce;
+  });
+  return true;
+}
+
+function applyRangeMarkerEmphasis(steps, startIdx, endIdx) {
+  clearRangeMarkerEmphasis();
+  if (!Array.isArray(steps) || !steps.length) return false;
+
+  const allMarkers = [];
+  const collect = grp => {
+    if (!grp || typeof grp.eachLayer !== 'function') return;
+    grp.eachLayer(l => {
+      if (!l || typeof l.getLatLng !== 'function' || typeof l.getElement !== 'function') return;
+      if (l instanceof L.Tooltip) return;
+      const el = l.getElement();
+      if (!el || !el.classList || !el.classList.contains('leaflet-marker-icon')) return;
+      allMarkers.push(l);
+    });
+  };
+  collect(S.lyrSights);
+  collect(S.lyrBases);
+  collect(S.lyrView);
+  if (!allMarkers.length) return false;
+
+  const activeSteps = [];
+  const activeLiftIdxs = new Set();
+  const activeLiftEps = [];
+  const activeStepEps = [];
+  const activeWalkPolys = [];
+  for (let i = 0; i < steps.length; i++) {
+    const st = steps[i];
+    if (st.stepIdx < startIdx || st.stepIdx > endIdx) continue;
+    activeSteps.push(st);
+    if (Array.isArray(st.raw) && st.raw.length >= 2) {
+      const lo = Math.max(0, Math.min(st.raw.length - 1, st.lo));
+      const hi = Math.max(0, Math.min(st.raw.length - 1, st.hi));
+      const epA = st.raw[lo];
+      const epB = st.raw[hi];
+      activeStepEps.push(epA, epB);
+      if (st.refType === 'l') {
+        activeLiftIdxs.add(st.refIdx);
+        activeLiftEps.push(epA, epB);
+      } else if (st.refType === 'w' && hi > lo) {
+        activeWalkPolys.push(st.raw.slice(lo, hi + 1));
+      }
+    }
+  }
+  if (!activeSteps.length) return false;
+  activeSteps.sort((a, b) => a.stepIdx - b.stepIdx);
+
+  const stepDirEps = st => {
+    if (!Array.isArray(st.raw) || st.raw.length < 2) return { start: null, end: null };
+    const lo = Math.max(0, Math.min(st.raw.length - 1, st.lo));
+    const hi = Math.max(0, Math.min(st.raw.length - 1, st.hi));
+    return st.rev ? { start: st.raw[hi], end: st.raw[lo] } : { start: st.raw[lo], end: st.raw[hi] };
+  };
+  const stepNormMode = st => {
+    const rawM = (st.style && st.style.mode) || (st.refType === 'w' ? 'walk' : st.refType === 'l' ? 'lift' : 'car');
+    return rawM === 'xfer' ? 'walk' : rawM;
+  };
+
+  const endPts = [];
+  const xferPts = [];
+  const sameModePts = [];
+  const firstEps = stepDirEps(activeSteps[0]);
+  const lastEps = stepDirEps(activeSteps[activeSteps.length - 1]);
+  if (firstEps.start) {
+    endPts.push(firstEps.start);
+    xferPts.push(firstEps.start);
+  }
+  if (lastEps.end) {
+    endPts.push(lastEps.end);
+    xferPts.push(lastEps.end);
+  }
+  for (let i = 0; i < activeSteps.length - 1; i++) {
+    const curSt = activeSteps[i];
+    const nxtSt = activeSteps[i + 1];
+    const curM = stepNormMode(curSt);
+    const nxtM = stepNormMode(nxtSt);
+    const curEps = stepDirEps(curSt);
+    const nxtEps = stepDirEps(nxtSt);
+    if (curM !== nxtM) {
+      if (curEps.end) {
+        xferPts.push(curEps.end);
+        endPts.push(curEps.end);
+      }
+      if (nxtEps.start) {
+        xferPts.push(nxtEps.start);
+        endPts.push(nxtEps.start);
+      }
+    } else if (curM !== 'walk' && curM !== 'car' && curSt.refIdx !== nxtSt.refIdx) {
+      if (curEps.end) sameModePts.push(curEps.end);
+      if (nxtEps.start) sameModePts.push(nxtEps.start);
+    }
+  }
+
+  const hiSet = new Set();
+  const xferMarkers = [];
+  const markerPts = new Map();
+  for (let i = 0; i < allMarkers.length; i++) {
+    const m = allMarkers[i];
+    const mll = m.getLatLng();
+    if (!mll) continue;
+    const pt = [mll.lat, mll.lng];
+    markerPts.set(m, pt);
+    if (m._isXfer) xferMarkers.push({ m, pt });
+  }
+
+  const addClosestXferAt = (pt, maxKm = 0.085) => {
+    let bestD = Infinity;
+    for (let i = 0; i < xferMarkers.length; i++) {
+      const d = hv(xferMarkers[i].pt, pt);
+      if (d < bestD) bestD = d;
+    }
+    if (bestD > maxKm) return;
+    for (let i = 0; i < xferMarkers.length; i++) {
+      const d = hv(xferMarkers[i].pt, pt);
+      if (d <= bestD + 0.008 && d <= maxKm) hiSet.add(xferMarkers[i].m);
+    }
+  };
+
+  for (let i = 0; i < xferPts.length; i++) addClosestXferAt(xferPts[i], 0.085);
+  for (let i = 0; i < activeLiftEps.length; i++) addClosestXferAt(activeLiftEps[i], 0.085);
+
+  for (let pi = 0; pi < sameModePts.length; pi++) {
+    const pt = sameModePts[pi];
+    let bestD = Infinity;
+    for (let i = 0; i < xferMarkers.length; i++) {
+      const d = hv(xferMarkers[i].pt, pt);
+      if (d < bestD) bestD = d;
+    }
+    if (bestD > 0.085) continue;
+    for (let i = 0; i < xferMarkers.length; i++) {
+      const d = hv(xferMarkers[i].pt, pt);
+      if (d > bestD + 0.008 || d > 0.085) continue;
+      const m = xferMarkers[i].m;
+      const xfCodes = extractSchCodes(normSch(String(m._xfRawName || '')));
+      if (xfCodes.length >= 2 || xfCodes.length === 0) hiSet.add(m);
+    }
+  }
+
+  for (let i = 0; i < allMarkers.length; i++) {
+    const m = allMarkers[i];
+    if (m._isXfer || hiSet.has(m)) continue;
+    const pt = markerPts.get(m);
+    if (!pt) continue;
+    if (activeLiftIdxs.size && m._liftIdx != null && activeLiftIdxs.has(m._liftIdx)) {
+      hiSet.add(m);
+      continue;
+    }
+    if (m._isPk) {
+      for (let j = 0; j < activeStepEps.length; j++) {
+        if (hv(pt, activeStepEps[j]) <= 0.09) {
+          hiSet.add(m);
+          break;
+        }
+      }
+      continue;
+    }
+    let hitEnd = false;
+    for (let j = 0; j < endPts.length; j++) {
+      if (hv(pt, endPts[j]) <= 0.12) {
+        hitEnd = true;
+        break;
+      }
+    }
+    if (hitEnd) {
+      hiSet.add(m);
+      continue;
+    }
+    if (activeWalkPolys.length) {
+      for (let j = 0; j < activeWalkPolys.length; j++) {
+        if (ptToPolyKm(pt, activeWalkPolys[j]) <= 0.085) {
+          hiSet.add(m);
+          break;
+        }
+      }
+    }
+  }
+
+  const origZ = new Map();
+  const touchedEls = new Set();
+  const forcedTips = new Map();
+  for (let i = 0; i < allMarkers.length; i++) {
+    const m = allMarkers[i];
+    const el = m.getElement();
+    if (!el) continue;
+    const tt = typeof m.getTooltip === 'function' ? m.getTooltip() : null;
+    const tel = tt && typeof tt.getElement === 'function' ? tt.getElement() : null;
+    if (hiSet.has(m)) {
+      const baseZ = (m.options && m.options.zIndexOffset) || 0;
+      origZ.set(m, baseZ);
+      if (typeof m.setZIndexOffset === 'function') m.setZIndexOffset(baseZ + 1000);
+      el.classList.remove('mk-wait', 'mk-pop', 'mk-sch-dim', 'dc-zh');
+      el.classList.add('mk-sch-hi');
+      touchedEls.add(el);
+      if (tt && tel) {
+        forcedTips.set(tt, !!tt._segForceShow);
+        tt._segForceShow = true;
+        tel._segForceShow = true;
+        tel.classList.remove('mk-wait', 'mk-pop', 'mk-sch-dim', 'dc-zh');
+        tel.classList.add('mk-sch-hi');
+        touchedEls.add(tel);
+      }
+    } else {
+      el.classList.remove('mk-sch-hi');
+      el.classList.add('mk-sch-dim');
+      touchedEls.add(el);
+      if (tel) {
+        tel.classList.remove('mk-sch-hi');
+        tel.classList.add('mk-sch-dim');
+        touchedEls.add(tel);
+      }
+    }
+  }
+
+  _rangeMkState = { origZ, touchedEls, forcedTips };
+  return true;
+}
+
 function clearRouteHighlightState() {
   stopRouteWave();
+  clearRangeMarkerEmphasis();
   if (_hlGrp && S.lyrRoute && S.lyrRoute.hasLayer(_hlGrp)) {
     S.lyrRoute.removeLayer(_hlGrp);
   }
@@ -2207,10 +2461,12 @@ export function highlightTimelineRange(key, tiRange, opts = {}) {
   const wantWave = !!(opts && opts.wave);
   const strictHide = opts && opts.strictHide !== undefined ? !!opts.strictHide : true;
   const keepHiddenPills = !!(opts && opts.keepHiddenPills);
+  const fromSchedule = !!(opts && opts.fromSchedule);
   const clearReq = !Array.isArray(tiRange) || tiRange.length < 2;
   if (clearReq) {
     if (key != null && _hlState && _hlState.key !== key) return;
     stopRouteWave();
+    const mkCleared = !fromSchedule ? clearRangeMarkerEmphasis() : false;
     const hadHl = !!(_hlGrp || _hlState || _dimMode !== 'none');
     if (_hlGrp && S.lyrRoute && S.lyrRoute.hasLayer(_hlGrp)) {
       S.lyrRoute.removeLayer(_hlGrp);
@@ -2223,12 +2479,16 @@ export function highlightTimelineRange(key, tiRange, opts = {}) {
     }
     const pillsChanged = !_scrubState && !keepHiddenPills ? setForcedRoutePills(null, null, null) : false;
     if (hadHl) flushStaticCanvas();
-    if (pillsChanged) schedDeclutter(0);
+    if (pillsChanged || mkCleared) schedDeclutter(0);
     return;
   }
 
   if (!_activeRouteCtx || !S.map || !S.lyrRoute || !S.rdStatic) return;
   if (key != null && _activeRouteCtx.key !== key) return;
+
+  if (!fromSchedule && _schState) {
+    clearScheduleHighlight({ silent: true });
+  }
 
   const rawA = Math.trunc(Number(tiRange[0]));
   const rawB = Math.trunc(Number(tiRange[1]));
@@ -2242,6 +2502,7 @@ export function highlightTimelineRange(key, tiRange, opts = {}) {
     _hlState.range[0] === startIdx &&
     _hlState.range[1] === endIdx
   ) {
+    let needDc = false;
     if (wantWave && !_scrubState) {
       startRouteWave(S.map, _activeRouteCtx.plan, [startIdx, endIdx]);
       _hlState.wave = true;
@@ -2252,9 +2513,14 @@ export function highlightTimelineRange(key, tiRange, opts = {}) {
     if (strictHide && !_hlState.strictHide) {
       _hlState.strictHide = true;
       if (setForcedRoutePills(_hlState.hlRefs, _hlState.hideRefs, _hlState.rangeInfo, { strictHide: true })) {
-        schedDeclutter(0);
+        needDc = true;
       }
     }
+    if (!fromSchedule && !_schState && !_rangeMkState) {
+      const stepsNow = (_activeRouteCtx.plan && _activeRouteCtx.plan.steps) || [];
+      if (applyRangeMarkerEmphasis(stepsNow, startIdx, endIdx)) needDc = true;
+    }
+    if (needDc) schedDeclutter(0);
     return;
   }
 
@@ -2309,7 +2575,11 @@ export function highlightTimelineRange(key, tiRange, opts = {}) {
   if (wantWave && !_scrubState) {
     startRouteWave(S.map, _activeRouteCtx.plan, [startIdx, endIdx]);
   }
-  if (setForcedRoutePills(hlRefs, hideRefs, rangeInfo, { strictHide })) schedDeclutter(0);
+  let needDc = setForcedRoutePills(hlRefs, hideRefs, rangeInfo, { strictHide });
+  if (!fromSchedule && !_schState) {
+    if (applyRangeMarkerEmphasis(steps, startIdx, endIdx)) needDc = true;
+  }
+  if (needDc) schedDeclutter(0);
 }
 
 export function setRouteScrub(key, opts) {
@@ -2403,7 +2673,7 @@ export function clearRouteScrub() {
       startRouteWave(S.map, _activeRouteCtx.plan, _hlState.range);
     }
   } else if (_schState && _schState.routeHl && _schState.legTi && _activeRouteCtx && _schState.key === _activeRouteCtx.key) {
-    highlightTimelineRange(_schState.key, _schState.legTi, { wave: _schState.wave !== false });
+    highlightTimelineRange(_schState.key, _schState.legTi, { wave: _schState.wave !== false, fromSchedule: true });
     return;
   } else {
     dimChanged = applyRouteDim('none', true);
@@ -4600,12 +4870,24 @@ export function renderDay(anim = true) {
       const wElevCands = resolveElevCandidatesForRef(dayKey, planSteps, 'w', wi);
       const wSubRanges =
         Array.isArray(w.c) && w.c.length >= 2 ? [{ refType: 'w', refIdx: wi, lo: 0, hi: w.c.length - 1 }] : null;
+      const customElevCands =
+        Array.isArray(w.eh) && w.eh.length >= 2 && wSteps.length
+          ? wSteps.map(st => ({
+              n: walkLbl,
+              m: 'walk',
+              cc,
+              km: Number(w.km) || 0,
+              ti: [st.stepIdx, st.stepIdx],
+              h: st.rev ? w.eh.slice().reverse() : w.eh
+            }))
+          : null;
       const pillMeta = computeSegMeta(w.c, isXfer ? 'xfer' : 'walk', 'w', wi, {
         homeLl: w.m,
         chrono: wChrono,
         modeGrp: 'walk',
         elevSegIdx: wElevCands.length ? wElevCands[0] : -1,
         elevSegCandidates: wElevCands.length ? wElevCands : null,
+        customElevCands,
         elevKey: dayKey,
         subRanges: wSubRanges
       });
