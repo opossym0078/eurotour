@@ -479,6 +479,21 @@ export async function switchTrip(tripId, opts = {}) {
   return true;
 }
 
+function closeActiveWindowsForFit({ skipStripRestore = false } = {}) {
+  for (let k = 0; k < 4 && closeVaultOverlay(); k++) {}
+  closeBookingPopover();
+  const sheetEl = $('#sheet');
+  const hasSheetOrSch =
+    (sheetEl && sheetEl.classList.contains('on')) ||
+    hasMobileScheduleReturn() ||
+    document.body.classList.contains('sheet-open');
+  closeSheet({ restoreBaseView: false, skipStripRestore });
+  const popEl = $('#pop');
+  if (S.POPLL || (popEl && popEl.classList.contains('on'))) {
+    hidePop({ instant: Boolean(S.DAY || S.LEGM || hasSheetOrSch) });
+  }
+}
+
 function handleVaultBtnClick(originBtn = null) {
   if (WIDE() && S.POPLL) hidePop();
   const btn =
@@ -565,7 +580,7 @@ function initInlineBarEvents() {
       }
 
       if (act === 'fit') {
-        if (WIDE() && S.POPLL) hidePop();
+        closeActiveWindowsForFit({ skipStripRestore: true });
         if (WIDE()) {
           morphToTripCard(barTripId, 0, { anim: true, minDurMs: 560 });
           return;
@@ -908,7 +923,9 @@ async function boot() {
   const fitBtn = $('#fitBtn');
   if (fitBtn) {
     fitBtn.onclick = () => {
-      if (WIDE() && S.POPLL) hidePop();
+      closeActiveWindowsForFit({
+        skipStripRestore: Boolean(S.DAY || S.LEGM || S.cur > 0 || S.OV_CTRY || S.LEG)
+      });
       goCard(0);
     };
   }

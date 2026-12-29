@@ -1390,14 +1390,14 @@ export function dismissScheduleFocus() {
   return true;
 }
 
-function stopScheduleSync({ silent = true } = {}) {
+function stopScheduleSync({ silent = true, restoreBaseView = true } = {}) {
   if (_schRaf) {
     cancelAnimationFrame(_schRaf);
     _schRaf = 0;
   }
   clearScheduleRowClasses();
   _schRows = [];
-  clearScheduleHighlight({ silent });
+  clearScheduleHighlight({ silent, restoreBaseView });
 }
 
 function extractScheduleRowPayload(srEl) {
@@ -5106,6 +5106,8 @@ export function closeSheet(opts = {}) {
   const keepFilter = Boolean(opts && (opts.keepFilter || opts._fromFold));
   const instant = Boolean(opts && opts.instant);
   const fromFold = Boolean(opts && opts._fromFold);
+  const restoreBaseView = opts && opts.restoreBaseView !== undefined ? Boolean(opts.restoreBaseView) : true;
+  const skipStripRestore = Boolean(opts && opts.skipStripRestore);
   const sheet = $('#sheet');
   if (WIDE() && S.POPLL) hidePop();
 
@@ -5147,12 +5149,13 @@ export function closeSheet(opts = {}) {
     resetSheetFilters();
     _plFilterCtx = '';
   }
+  if (skipStripRestore) _sheetStripActive = false;
   const willAnimClose = Boolean(sheet && !instant && sheet.classList.contains('on') && !RM());
   if (!willAnimClose) restoreSheetStrip();
   if (!keepSchedule) {
     hideMobileSchedulePill();
     _mobileSchReturn = null;
-    stopScheduleSync({ silent: true });
+    stopScheduleSync({ silent: true, restoreBaseView });
   } else {
     if (_schRaf) {
       cancelAnimationFrame(_schRaf);

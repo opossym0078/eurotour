@@ -68,7 +68,7 @@ let _resizeObs = null;
 const OUTSIDE_IGNORE_SEL =
   '.leaflet-tooltip.lb.lleg, .leaflet-tooltip.lb.lwk, .leaflet-tooltip.lb.lxfer, .leaflet-tooltip.lb.llift, .leaflet-control-zoom, #themeBtn';
 const NO_RESTORE_SEL =
-  '.dn, .sm, .pk, .xf, .vp, .bm, .dy, [data-day], [data-xday], [data-seq], [data-lg], [data-xleg], [data-go], [data-gob], #fitBtn, #todayBtn, [data-trip], .trip-arr, .trip-peek';
+  '.dn, .sm, .pk, .xf, .vp, .bm, .dy, [data-day], [data-xday], [data-seq], [data-lg], [data-xleg], [data-go], [data-gob], #fitBtn, [data-ib="fit"], #todayBtn, [data-trip], .trip-arr, .trip-peek';
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
