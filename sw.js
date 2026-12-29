@@ -1,5 +1,5 @@
-// Eurotour · офлайн-режим (atomic shell v168 + strict cache-first tiles)
-const V = 'eurotour-shell-v168';
+// Eurotour · офлайн-режим (atomic shell v169 + strict cache-first tiles)
+const V = 'eurotour-shell-v169';
 const PRE = 'tiles-pre';
 const RT = 'tiles-rt';
 const MAX_RT = 1500;
@@ -60,14 +60,17 @@ const SHELL = [
   './data/vault/a_22a4ccc144d2.enc',
   './data/vault/a_315e544e078f.enc',
   './data/vault/a_3655715b18be.enc',
+  './data/vault/a_428afaa578d0.enc',
   './data/vault/a_4766374a6910.enc',
   './data/vault/a_52a32bbed29c.enc',
   './data/vault/a_6176009bb311.enc',
+  './data/vault/a_62141ad8d15b.enc',
   './data/vault/a_665ac840c805.enc',
   './data/vault/a_6eba2c4ab4f3.enc',
   './data/vault/a_725532c7da63.enc',
   './data/vault/a_73ab536fd80c.enc',
   './data/vault/a_7a33d0d02766.enc',
+  './data/vault/a_7baf3fd9bf2b.enc',
   './data/vault/a_7bffec05b824.enc',
   './data/vault/a_7d42491caa77.enc',
   './data/vault/a_847521861689.enc',
@@ -83,6 +86,7 @@ const SHELL = [
   './data/vault/a_d3e811e1022e.enc',
   './data/vault/a_df06f5b82d2f.enc',
   './data/vault/a_df08beedee0e.enc',
+  './data/vault/a_e72f31687eab.enc',
   './data/vault/a_f0c29068f510.enc',
   './data/vault/index.enc',
 ];
