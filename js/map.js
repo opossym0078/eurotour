@@ -7010,7 +7010,6 @@ function parseBookingPopoverData(placeName) {
   const bi = idx && Number.isFinite(idx.bi) ? idx.bi : 0;
   const dArr = (D.DESC && D.DESC[placeName]) || null;
   const legacyPr = (D.PRICE && D.PRICE[placeName]) || '';
-  const siteUrl = (D.SITE && D.SITE[placeName]) || '';
   const isFood = Boolean(s && (s[3] === 'fod' || s[3] === 'cof'));
   const cc = s ? ctP(s, bi) : document.documentElement.dataset.ctry || (S.TRIP && S.TRIP.cc) || 'fr';
 
@@ -7261,7 +7260,6 @@ function parseBookingPopoverData(placeName) {
     phoneHref,
     codes,
     notes: noteList,
-    siteUrl,
     vaultItem,
     vaultHint
   };
@@ -7549,12 +7547,6 @@ export function openBookingPopover(placeName, triggerEl = null) {
   if (info.phoneHref) {
     footBtns.push(
       `<a class="btn ${hasPrimary ? 'btn-secondary' : 'btn-primary'} bkp-btn" href="tel:${escAttr(info.phoneHref)}">${svgI('phone', 'ic')}<span>Позвонить</span></a>`
-    );
-    if (!hasPrimary) hasPrimary = true;
-  }
-  if (info.siteUrl) {
-    footBtns.push(
-      `<a class="btn btn-secondary bkp-btn" href="${escAttr(info.siteUrl)}" target="_blank" rel="noopener">${svgI('web', 'ic')}<span>Сайт</span></a>`
     );
   }
   const footHtml = footBtns.length ? `<div class="bkp-foot">${footBtns.join('')}</div>` : '';
