@@ -178,6 +178,7 @@ let _bgRouteOp = 0.7;
 let _tileLayer = null;
 let _tripFlightSeq = 0;
 let _tripFlightCleanup = null;
+let _tripFlightTarget = null;
 
 // Lazy offline vector basemap state
 let _baseGrp = null;
@@ -280,6 +281,7 @@ function patchLeaflet() {
 
 export function cancelTripFlight() {
   _tripFlightSeq++;
+  _tripFlightTarget = null;
   if (_tripFlightCleanup) {
     const fn = _tripFlightCleanup;
     _tripFlightCleanup = null;
@@ -1637,7 +1639,10 @@ function ensureSchedulePreviewDay(dayKey) {
   if (_activeRouteCtx && _activeRouteCtx.key === dayKey) return true;
   if (!S.DAY && !_schBaseSavedView) {
     try {
-      _schBaseSavedView = { center: S.map.getCenter(), zoom: S.map.getZoom() };
+      _schBaseSavedView =
+        S.map._tripFlightActive && _tripFlightTarget
+          ? { center: _tripFlightTarget.center, zoom: _tripFlightTarget.zoom }
+          : { center: S.map.getCenter(), zoom: S.map.getZoom() };
     } catch (e) {}
   }
   renderDay(false, { dayKey });
@@ -3393,6 +3398,7 @@ function glideMap(map, target, { anim = true, onDone = null } = {}) {
   };
 
   map._tripFlightActive = true;
+  _tripFlightTarget = { center: dstCenter, zoom: dstZoom };
   map._moveStart(true, false);
 
   // Pre-warm apex overview tile level underneath current tiles so the flight corridor never shows grey voids
@@ -3434,6 +3440,7 @@ function glideMap(map, target, { anim = true, onDone = null } = {}) {
     }
 
     _tripFlightCleanup = null;
+    _tripFlightTarget = null;
     map._move(dstCenter, dstZoom, { pinch: true });
     try {
       if (_tileLayer && typeof _tileLayer._setView === 'function') {

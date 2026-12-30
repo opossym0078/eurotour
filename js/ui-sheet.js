@@ -1291,6 +1291,7 @@ function collapseSheetToSchedulePill(ctx) {
   const sheetRect = sheet.getBoundingClientRect();
   const targetTop = topRect && topRect.height > 0 ? topRect.bottom + 8 : (S.topH || 90) + 8;
   const dy = Math.round(targetTop - sheetRect.top);
+  S.actions.flushSheetCardSync && S.actions.flushSheetCardSync();
   document.body.classList.remove('sheet-open', 'sheet-settled');
   sheet.classList.add('sheet-anim');
   sheet.style.transformOrigin = '50% 0%';
@@ -5169,6 +5170,11 @@ export function closeSheet(opts = {}) {
     _sheetPopTimer = null;
   }
 
+  if (skipStripRestore) {
+    S.actions.cancelSheetCardSync && S.actions.cancelSheetCardSync();
+  } else {
+    S.actions.flushSheetCardSync && S.actions.flushSheetCardSync();
+  }
   document.body.classList.remove('sheet-open', 'sheet-settled');
   S.SGUIDE = false;
   if (!sheet) {

@@ -198,6 +198,35 @@ let _dmDragRaf = 0;
 let _dmDragPendingP = 0;
 let _dmSuppressClickUntil = 0;
 let _dmFontsHooked = false;
+let _sheetCardSyncTimer = null;
+let _sheetCardSyncTarget = null;
+
+function cancelSheetCardSync() {
+  if (_sheetCardSyncTimer) {
+    clearTimeout(_sheetCardSyncTimer);
+    _sheetCardSyncTimer = null;
+  }
+  _sheetCardSyncTarget = null;
+}
+
+function flushSheetCardSync() {
+  if (!_sheetCardSyncTarget) return;
+  const { c, tripId } = _sheetCardSyncTarget;
+  cancelSheetCardSync();
+  if (!S.DAY && !S.LEGM && S.cur === c && curTripId() === tripId) {
+    toCard(c, false);
+  }
+}
+
+function scheduleSheetCardSync(c, tripId) {
+  cancelSheetCardSync();
+  _sheetCardSyncTarget = { c, tripId };
+  if (RM() || !WIDE()) {
+    flushSheetCardSync();
+    return;
+  }
+  _sheetCardSyncTimer = setTimeout(flushSheetCardSync, 240);
+}
 
 const dmClamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const dmLerp = (a, b, t) => a + (b - a) * t;
@@ -1025,6 +1054,7 @@ function morphToCard(
   targetC,
   { anim = true, preserveBridge = false, keepClosingDay = false, onMorphDone = null } = {}
 ) {
+  cancelSheetCardSync();
   closeBookingPopover();
   if (WIDE() && S.POPLL) hidePop();
   cancelAllMorphInput({ clearCoast: true });
@@ -1067,6 +1097,7 @@ export function morphToTripCard(
   { anim = true, minDurMs = 560, preserveBridge = false } = {}
 ) {
   if (!tripId) return false;
+  cancelSheetCardSync();
   closeBookingPopover();
   if (WIDE() && S.POPLL) hidePop();
   if (!isUnifiedRail()) {
@@ -4523,6 +4554,7 @@ function runDayOrLegClose({ targetIdx, prevDayBase, prevDayTrip, prevFrontH, ani
 
 export function selectDay(k, anim = true) {
   if (!D.DAYPLAN[k]) return;
+  cancelSheetCardSync();
   const keepSpring = S.DAY || S.LEGM ? _dmTabSpring : null;
   closeBookingPopover();
   cancelAllMorphInput({ clearCoast: true });
@@ -4614,6 +4646,7 @@ export function selectDay(k, anim = true) {
 }
 
 export function exitDay(i = 0, anim = true) {
+  cancelSheetCardSync();
   closeBookingPopover();
   cancelAllMorphInput({ clearCoast: true });
   const prevDayBase = _dmDayBase != null ? _dmDayBase : activeDayBaseIdx();
@@ -4635,6 +4668,7 @@ export function exitDay(i = 0, anim = true) {
 
 export function openLeg(i, anim = true, fromDay = true) {
   if (isSingleBase() || !legB(i) || i < 1) return;
+  cancelSheetCardSync();
   const keepSpring = S.DAY || S.LEGM ? _dmTabSpring : null;
   closeBookingPopover();
   cancelAllMorphInput({ clearCoast: true });
@@ -4719,6 +4753,7 @@ export function openLeg(i, anim = true, fromDay = true) {
 }
 
 export function exitLeg(c) {
+  cancelSheetCardSync();
   closeBookingPopover();
   cancelAllMorphInput({ clearCoast: true });
   const prevDayBase = _dmDayBase != null ? _dmDayBase : activeDayBaseIdx();
@@ -4798,6 +4833,7 @@ function selectOverviewCountry(cc) {
 }
 
 export function focus(i, anim = true, leg = false) {
+  cancelSheetCardSync();
   closeBookingPopover();
   cancelPendingMorphFocus();
   _dayBrowseBridge = null;
@@ -5315,6 +5351,8 @@ export function initCards() {
   S.actions.exitLeg = exitLeg;
   S.actions.focus = focus;
   S.actions.toCard = toCard;
+  S.actions.flushSheetCardSync = flushSheetCardSync;
+  S.actions.cancelSheetCardSync = cancelSheetCardSync;
   S.actions.refreshDayCard = () => {
     const cards = $('#cards');
     if (!cards || !S.DAY) return;
@@ -5654,8 +5692,12 @@ export function initCards() {
       return;
     }
     if (sh) {
+      const targetC = shLeg ? (clickedC != null ? clickedC : shIdx) : shIdx + 1;
       if (clickedTrip && clickedTrip !== curTripId()) {
-        await ensureTrip(false, { targetC: clickedC != null ? clickedC : 0 });
+        await ensureTrip(false, { targetC });
+      } else if (!shLeg && !S.DAY && !S.LEGM && (S.cur !== targetC || S.OV_CTRY || S.LEG)) {
+        focus(targetC, true, false);
+        scheduleSheetCardSync(targetC, curTripId());
       }
       S.SLEG = shLeg ? 1 : shIdx > 0 ? 2 : 0;
       openSheet(shIdx, shTab, null, { originEl: sh });
