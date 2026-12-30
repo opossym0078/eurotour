@@ -1,6 +1,7 @@
 // Eurotour · Zero-dependency Web Crypto AES-256-GCM Vault, Wallet & Offline Ticket/PDF Viewer
 
 import { S, $, escH, escAttr, lsGet, lsSet, showToast, getNowMs } from './state.js';
+import { getTripCore } from './data.js';
 import { svgI } from './icons.js';
 
 const STORAGE_KEY = 'eurotour_vault_key';
@@ -1153,10 +1154,105 @@ function normalizeWalletArgs(arg1, arg2) {
   };
 }
 
-export function getWalletFilterItems(pendingBkHtml = '') {
+const VALID_CC = new Set(['fr', 'de', 'ch', 'li', 'at', 'it', 'hu', 'tr']);
+
+function resolveWalletTripId(tripId = null) {
+  return tripId || (S.TRIP && S.TRIP.id) || null;
+}
+
+function filterItemsForTrip(items, tripId = null) {
+  const list = Array.isArray(items) ? items : [];
+  const tid = resolveWalletTripId(tripId);
+  if (!tid) return list;
+  return list.filter(it => it && (!Array.isArray(it.trips) || !it.trips.length || it.trips.includes(tid)));
+}
+
+function filterStaysForTrip(stays, tripId = null) {
+  const list = Array.isArray(stays) ? stays : [];
+  const tid = resolveWalletTripId(tripId);
+  if (!tid) return list;
+  return list.filter(st => st && (!st.trip || st.trip === tid));
+}
+
+function resolveStayCountry(st) {
+  if (!st) return (S.TRIP && S.TRIP.cc) || 'fr';
+  const explicit = String(st.cc || '').trim().toLowerCase();
+  if (VALID_CC.has(explicit)) return explicit;
+  const tid = st.trip || (S.TRIP && S.TRIP.id) || 'eurotour';
+  const core = getTripCore(tid);
+  const bi = Number(st.baseIdx);
+  if (core && Array.isArray(core.B) && Number.isFinite(bi) && core.B[bi] && VALID_CC.has(core.B[bi].cc)) {
+    return core.B[bi].cc;
+  }
+  const hay = `${st.city || ''} ${st.name || ''} ${st.address || ''}`;
+  if (/стамбул|istanbul|турц/i.test(hay)) return 'tr';
+  if (/париж|paris|франц/i.test(hay)) return 'fr';
+  if (/гриндельвальд|grindelwald|базел|basel|швейцар|swiss/i.test(hay)) return 'ch';
+  if (/вадуц|vaduz|лихтенштейн/i.test(hay)) return 'li';
+  if (/ортизеи|ortisei|доббьяко|dobbiaco|доломит|итал|italy/i.test(hay)) return 'it';
+  if (/лёррах|lörrach|lorrach|фрайлассинг|freilassing|мюнхен|герман|germany/i.test(hay)) return 'de';
+  if (/будапешт|budapest|венгр|hungary/i.test(hay)) return 'hu';
+  if (/ленгенфельд|längenfeld|зальцбург|salzburg|санкт-гильген|gilgen|вена|вене|wien|vienna|австр|austria/i.test(hay)) {
+    return 'at';
+  }
+  return tid === 'istanbul' ? 'tr' : 'fr';
+}
+
+function resolveItemCountry(it) {
+  if (!it) return (S.TRIP && S.TRIP.cc) || 'fr';
+  const explicit = String(it.cc || '').trim().toLowerCase();
+  if (VALID_CC.has(explicit)) return explicit;
+
+  const title = String(it.title || '');
+  const sub = String(it.sub || '');
+  const hay = `${title} ${sub}`;
+
+  // Rental car picked up & returned in Germany (Sixt Lörrach <-> Freilassing)
+  if (/(?:lörrach|lorrach|лёррах|freilassing|фрайлассинг)/i.test(hay)) return 'de';
+
+  // Cross-border route with explicit destination ("SVO → IST", "IST → CDG", "Париж → Базель", "Wien Hbf → Budapest")
+  const arrowMatch = /(?:→|->)\s*([^·(]+)/.exec(title);
+  if (arrowMatch) {
+    const dest = arrowMatch[1];
+    if (/\bist\b|стамбул|istanbul/i.test(dest)) return 'tr';
+    if (/\bcdg\b|\bory\b|париж|paris/i.test(dest)) return 'fr';
+    if (/базел|basel|цюрих|zurich|гриндельвальд|швейцар/i.test(dest)) return 'ch';
+    if (/вадуц|vaduz|лихтенштейн/i.test(dest)) return 'li';
+    if (/лёррах|lörrach|фрайлассинг|freilassing|мюнхен|munich/i.test(dest)) return 'de';
+    if (/вена|вене|wien|vienna|зальцбург|salzburg|инсбрук|innsbruck/i.test(dest)) return 'at';
+    if (/ортизеи|ortisei|доббьяко|dobbiaco|больцано|bolzano|милан|венец/i.test(dest)) return 'it';
+    if (/\bbud\b|будапешт|budapest/i.test(dest)) return 'hu';
+  }
+
+  // Resolve via trip core DAYPLAN[day].b -> B[b].cc (matches Day & Leg card colors across the app)
+  const trips = Array.isArray(it.trips) && it.trips.length ? it.trips : [(S.TRIP && S.TRIP.id) || 'eurotour'];
+  const days = Array.isArray(it.days) ? it.days : [];
+  const prefTrip = trips.length > 1 && trips.includes('eurotour') ? 'eurotour' : trips[0];
+  const core = getTripCore(prefTrip);
+  if (core && core.DAYPLAN && Array.isArray(core.B) && days.length) {
+    for (let i = 0; i < days.length; i++) {
+      const dk = normDay(days[i]);
+      const dp = core.DAYPLAN[dk];
+      if (dp && core.B[dp.b] && VALID_CC.has(core.B[dp.b].cc)) {
+        return core.B[dp.b].cc;
+      }
+    }
+  }
+
+  if (/\bist\b|стамбул|istanbul|турц/i.test(hay)) return 'tr';
+  if (/\bcdg\b|париж|paris|invalides|triomphe|vinosfera|франц/i.test(hay)) return 'fr';
+  if (/гриндельвальд|базел|basel|швейцар/i.test(hay)) return 'ch';
+  if (/вадуц|vaduz|лихтенштейн/i.test(hay)) return 'li';
+  if (/ортизеи|доббьяко|доломит|итал/i.test(hay)) return 'it';
+  if (/\bbud\b|будапешт|budapest|legenda|danube|венгр/i.test(hay)) return 'hu';
+  if (/aqua\s*dome|ленгенфельд|зальцбург|salzburg|вена|вене|wien|vienna|\bkhm\b|öbb|австр/i.test(hay)) return 'at';
+  return prefTrip === 'istanbul' ? 'tr' : 'fr';
+}
+
+export function getWalletFilterItems(pendingBkHtml = '', tripId = null) {
   if (!_unlocked || !_data) return [];
-  const items = Array.isArray(_data.items) ? _data.items : [];
-  const stays = Array.isArray(_data.stays) ? _data.stays : [];
+  const items = filterItemsForTrip(_data.items, tripId);
+  const stays = filterStaysForTrip(_data.stays, tripId);
   const passengers = Array.isArray(_data.passengers) ? _data.passengers : [];
 
   const counts = {
@@ -1261,8 +1357,9 @@ function renderNearestCard() {
         : '';
     const footHtml = codeHtml || openBtn ? `<div class="vw-bd vw-next-foot">${codeHtml}${openBtn}</div>` : '';
 
+    const cc = resolveItemCountry(it);
     return (
-      `<article class="vw-card vw-next${canOpen ? ' is-openable' : ''}"${canOpen ? ` data-vault-open-card="${escAttr(it.id)}"` : ''}>` +
+      `<article class="vw-card vw-next${canOpen ? ' is-openable' : ''}" data-ctry="${escAttr(cc)}"${canOpen ? ` data-vault-open-card="${escAttr(it.id)}"` : ''}>` +
       `<div class="vw-hero">` +
       `<div class="vw-htop vw-next-htop">` +
       `<div class="vw-ico">${vIco('clock', '')}</div>` +
@@ -1286,8 +1383,9 @@ function renderNearestCard() {
     : '';
   const codeHtml = st.code ? renderCodeChip({ label: st.codeLabel || 'Код', value: st.code }) : '';
   const footHtml = codeHtml || urlBtn ? `<div class="vw-bd vw-next-foot">${codeHtml}${urlBtn}</div>` : '';
+  const cc = resolveStayCountry(st);
   return (
-    `<article class="vw-card vw-next">` +
+    `<article class="vw-card vw-next" data-ctry="${escAttr(cc)}">` +
     `<div class="vw-hero">` +
     `<div class="vw-htop vw-next-htop">` +
     `<div class="vw-ico">${vIco('clock', '')}</div>` +
@@ -1351,8 +1449,9 @@ function renderItemCard(it) {
   const bdInner = subHtml + warnHtml + codesHtml;
   const bdHtml = bdInner ? `<div class="vw-bd">${bdInner}</div>` : '';
 
+  const cc = resolveItemCountry(it);
   return (
-    `<article class="vw-card${canOpen ? ' is-openable' : ''}" data-item-id="${escAttr(it.id)}"${canOpen ? ` data-vault-open-card="${escAttr(it.id)}"` : ''}>` +
+    `<article class="vw-card${canOpen ? ' is-openable' : ''}" data-ctry="${escAttr(cc)}" data-item-id="${escAttr(it.id)}"${canOpen ? ` data-vault-open-card="${escAttr(it.id)}"` : ''}>` +
     `<div class="vw-hero">` +
     `<div class="vw-htop">` +
     `<div class="vw-ico">${svgI(itemIconKey(it), '')}</div>` +
@@ -1442,8 +1541,9 @@ function renderStayCard(st) {
   const bdInner = tblHtml + noteHtml;
   const bdHtml = bdInner ? `<div class="vw-bd">${bdInner}</div>` : '';
 
+  const cc = resolveStayCountry(st);
   return (
-    `<article class="vw-card vw-stay" data-stay-id="${escAttr(st.id || '')}">` +
+    `<article class="vw-card vw-stay" data-ctry="${escAttr(cc)}" data-stay-id="${escAttr(st.id || '')}">` +
     `<div class="vw-hero">` +
     `<div class="vw-htop">` +
     `<div class="vw-ico">${svgI('bed', '')}</div>` +
@@ -1459,7 +1559,7 @@ function renderStayCard(st) {
   );
 }
 
-function renderPassportsView() {
+function renderPassportsView(tripId = null) {
   const pax = Array.isArray(_data && _data.passengers) ? _data.passengers : [];
   if (!pax.length) return '<div class="vw-empty">Данные пассажиров не добавлены</div>';
 
@@ -1515,8 +1615,9 @@ function renderPassportsView() {
     })
     .join('');
 
-  // Compact baggage summary across all flights
-  const flights = (_data.items || []).filter(it => it && it.cat === 'flight');
+  // Compact baggage summary for the active trip's flights (fallback to all flights)
+  const tripFlights = filterItemsForTrip(_data.items, tripId).filter(it => it && it.cat === 'flight');
+  const flights = tripFlights.length ? tripFlights : (_data.items || []).filter(it => it && it.cat === 'flight');
   const bagRows = flights
     .map(fl => {
       const bagDetail = (fl.details || []).find(d => Array.isArray(d) && /багаж/i.test(d[0]));
@@ -1537,16 +1638,16 @@ function renderPassportsView() {
   return cards + bagCard;
 }
 
-function renderWalletBody(filter, pendingBkHtml) {
+function renderWalletBody(filter, pendingBkHtml, tripId = null) {
   if (!_data) return '';
-  const items = Array.isArray(_data.items) ? _data.items : [];
-  const stays = Array.isArray(_data.stays) ? _data.stays : [];
+  const items = filterItemsForTrip(_data.items, tripId);
+  const stays = filterStaysForTrip(_data.stays, tripId);
 
   if (filter === 'pending') {
     return pendingBkHtml || '<div class="vw-empty">Список запланированных броней пуст</div>';
   }
   if (filter === 'passports') {
-    return renderPassportsView();
+    return renderPassportsView(tripId);
   }
   if (filter === 'stays') {
     return stays.length ? stays.map(renderStayCard).join('') : '<div class="vw-empty">Нет подтверждённого жилья</div>';
@@ -1589,7 +1690,8 @@ export function applyWalletFilter(rootEl, filterId, pendingBkHtml = '') {
       : (vw && vw.querySelector('.vw-body')) ||
         (rootEl && typeof rootEl.querySelector === 'function' ? rootEl.querySelector('.vw-body') : null);
   const pendingStr = extractPendingHtml(pendingBkHtml) || (vw && vw._pendingBkHtml) || '';
-  const available = getWalletFilterItems(pendingStr);
+  const tid = (vw && vw.dataset && vw.dataset.tripId) || resolveWalletTripId();
+  const available = getWalletFilterItems(pendingStr, tid);
   const next = available.some(f => f.id === filterId) ? filterId : 'all';
   _walletFilter = next;
 
@@ -1602,7 +1704,7 @@ export function applyWalletFilter(rootEl, filterId, pendingBkHtml = '') {
     });
   }
   if (bodyEl) {
-    bodyEl.innerHTML = renderWalletBody(_walletFilter, pendingStr);
+    bodyEl.innerHTML = renderWalletBody(_walletFilter, pendingStr, tid);
   }
   return _walletFilter;
 }
@@ -1617,7 +1719,8 @@ export function renderWalletHtml(pendingBkHtmlOrOpts = '', initialFilter = null)
     _walletFilter = args.activeTab;
   }
 
-  const filterItems = getWalletFilterItems(args.pendingBkHtml);
+  const tid = resolveWalletTripId(args.tripId);
+  const filterItems = getWalletFilterItems(args.pendingBkHtml, tid);
   const pillsHtml = args.externalFilters
     ? ''
     : `<div class="vw-pills" role="tablist" aria-label="Разделы кошелька">${filterItems
@@ -1628,9 +1731,9 @@ export function renderWalletHtml(pendingBkHtmlOrOpts = '', initialFilter = null)
         .join('')}</div>`;
 
   return (
-    `<div class="vw-root${args.externalFilters ? ' vw-ext-flt' : ''}">` +
+    `<div class="vw-root${args.externalFilters ? ' vw-ext-flt' : ''}"${tid ? ` data-trip-id="${escAttr(tid)}"` : ''}>` +
     pillsHtml +
-    `<div class="vw-body">${renderWalletBody(_walletFilter, args.pendingBkHtml)}</div>` +
+    `<div class="vw-body">${renderWalletBody(_walletFilter, args.pendingBkHtml, tid)}</div>` +
     `</div>`
   );
 }
@@ -2238,6 +2341,7 @@ export function openTicketViewer(itemId, originEl = null) {
 
   const isNew = !$('#vaultViewer');
   const el = ensureViewerEl();
+  el.dataset.ctry = resolveItemCountry(item);
   _viewerState = {
     item,
     tab: !hasQrs && !hasDetails && hasPages ? 'pages' : 'details',
